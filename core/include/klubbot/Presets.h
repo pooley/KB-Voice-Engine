@@ -1,5 +1,9 @@
 #pragma once
+#include <array>
+#include <cstring>
+
 #include "klubbot/Compressor.h"
+#include "klubbot/Engine.h"
 #include "klubbot/Filter.h"
 #include "klubbot/Pitch.h"
 #include "klubbot/Resonator.h"
@@ -85,4 +89,54 @@ inline ResonatorParams resonator() {
 }
 
 }  // namespace klubbot_original
+
+/// KlubBot Original au complet.
+inline EngineParams klubbotOriginal() {
+    EngineParams e;
+    e.pitch = klubbot_original::pitch();
+    e.compressor = klubbot_original::compressor();
+    e.filter = klubbot_original::filter();
+    e.ringModulator = klubbot_original::ringModulator();
+    e.resonator = klubbot_original::resonator();
+    return e;
+}
+
+/// Assistante douce : voix lisse et numérique, dans l'esprit d'une assistante de science-fiction. Les bases de
+/// KlubBot Original, avec une correction qui glisse plus doucement, des formants un peu moins « petits », un
+/// anneau aigu et discret, une résonance à l'octave supérieure : 8,5 dB de grésillement en moins.
+inline EngineParams assistanteDouce() {
+    EngineParams e = klubbotOriginal();
+    e.pitch.formantFollow = 0.75;
+    e.pitch.correction.amount = 0.85;
+    e.pitch.correction.smoothingMs = 90.0;
+    e.ringModulator.frequencyHz = 210.0;
+    e.ringModulator.mix = 0.25;
+    e.resonator.frequencyHz = 239.174;
+    e.resonator.dry = 0.6;
+    e.resonator.wet = 0.5;
+    return e;
+}
+
+/// Preset d'usine : identifiant stable (enregistré par les hôtes), nom affiché, réglages.
+struct FactoryPreset {
+    const char* id;
+    const char* name;
+    EngineParams (*make)();
+};
+
+inline const std::array<FactoryPreset, 2>& factoryPresets() {
+    static const std::array<FactoryPreset, 2> list = {{
+        {"klubbot_original", "KlubBot Original", &klubbotOriginal},
+        {"assistante_douce", "Assistante douce", &assistanteDouce},
+    }};
+    return list;
+}
+
+/// Preset d'usine par identifiant ; nullptr s'il n'existe pas.
+inline const FactoryPreset* findPreset(const char* id) {
+    for (const FactoryPreset& p : factoryPresets())
+        if (std::strcmp(p.id, id) == 0) return &p;
+    return nullptr;
+}
+
 }  // namespace klubbot::presets

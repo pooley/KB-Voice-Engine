@@ -14,6 +14,7 @@
 
 #include "klubbot/Chain.h"
 #include "klubbot/Compressor.h"
+#include "klubbot/Engine.h"
 #include "klubbot/Filter.h"
 #include "klubbot/Pitch.h"
 #include "klubbot/PitchCorrector.h"
@@ -349,6 +350,48 @@ void testRingModulatorSpectrum() {
     }
 }
 
+void testEngineAndPresets() {
+    // Le moteur réglé sur KlubBot Original = la chaîne des mêmes modules, au bit près.
+    const Signal input = testSignal(2, 20000);
+    KlubBotModules m;
+    const Signal expected = render([&](klubbot::Chain& c) { m.addTo(c); }, input, 512);
+    klubbot::Engine engine;
+    engine.setParams(klubbot::presets::klubbotOriginal());
+    engine.prepare({kRate, 512, 2});
+    Signal out = input;
+    std::vector<float*> p = {out[0].data(), out[1].data()};
+    for (int start = 0; start < 20000; start += 512) {
+        float* blockPtrs[2] = {p[0] + start, p[1] + start};
+        engine.process(blockPtrs, 2, std::min(512, 20000 - start));
+    }
+    CHECK(identical(out, expected));
+    CHECK(engine.latencySamples() == klubbot::Compressor::kBlock + m.pitch.latencySamples());
+
+    // Chaque preset d'usine : silence en entrée = silence en sortie, rien de non fini sur un signal fort.
+    for (const auto& preset : klubbot::presets::factoryPresets()) {
+        klubbot::Engine e;
+        e.setParams(preset.make());
+        e.prepare({kRate, 512, 2});
+        Signal silence(2, std::vector<float>(8000, 0.0f));
+        Signal loud = testSignal(2, 8000);
+        for (auto& ch : loud)
+            for (float& v : ch) v *= 3.0f;
+        bool zero = true, finite = true;
+        for (Signal* s : {&silence, &loud}) {
+            e.reset();
+            float* ptrs[2] = {(*s)[0].data(), (*s)[1].data()};
+            e.process(ptrs, 2, 8000);
+        }
+        for (const auto& ch : silence)
+            for (float v : ch) zero = zero && v == 0.0f;
+        for (const auto& ch : loud)
+            for (float v : ch) finite = finite && std::isfinite(v);
+        CHECK(zero);
+        CHECK(finite);
+        if (!zero || !finite) std::fprintf(stderr, "   (preset %s)\n", preset.id);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -363,6 +406,7 @@ int main() {
     testCompressorCurve();
     testResonatorImpulse();
     testRingModulatorSpectrum();
+    testEngineAndPresets();
     if (g_failures == 0) std::printf("Tous les tests passent (%d vérifications).\n", g_checks);
     else std::fprintf(stderr, "%d échec(s) sur %d vérifications.\n", g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;

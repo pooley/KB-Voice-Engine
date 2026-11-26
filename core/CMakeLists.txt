@@ -3,6 +3,7 @@
 add_library(klubbot_core STATIC
   src/Chain.cpp
   src/Compressor.cpp
+  src/Engine.cpp
   src/Filter.cpp
   src/Pitch.cpp
   src/PitchCorrector.cpp

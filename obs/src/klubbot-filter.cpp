@@ -16,7 +16,7 @@ You should have received a copy of the GNU General Public License along
 with this program. If not, see <https://www.gnu.org/licenses/>
 */
 
-// Couche OBS du moteur : un filtre audio qui fait passer le son de la source dans la chaîne du cœur.
+// Couche OBS du moteur : un filtre audio qui fait passer le son de la source dans le moteur du cœur.
 // Tout le traitement est dans le cœur (core/) ; ici, seulement le lien avec OBS :
 // - réglages décrits à OBS, qui dessine lui-même leur fenêtre (preset, modules actifs) ;
 // - réglages transmis du fil de l'interface au fil audio sans jamais bloquer ce dernier ;
@@ -31,13 +31,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <mutex>
 #include <new>
 
-#include "klubbot/Chain.h"
-#include "klubbot/Compressor.h"
-#include "klubbot/Filter.h"
-#include "klubbot/Pitch.h"
+#include "klubbot/Engine.h"
 #include "klubbot/Presets.h"
-#include "klubbot/Resonator.h"
-#include "klubbot/RingModulator.h"
 #include "plugin-support.h"
 
 namespace {
@@ -48,70 +43,33 @@ constexpr const char *kSettingCompressor = "compressor";
 constexpr const char *kSettingFilter = "filter";
 constexpr const char *kSettingRingModulator = "ring_modulator";
 constexpr const char *kSettingResonator = "resonator";
-constexpr const char *kPresetKlubBotOriginal = "klubbot_original";
 
-/// Réglages des modules, calculés depuis les réglages OBS de la source.
-struct ModuleSettings {
-	klubbot::PitchParams pitch;
-	klubbot::CompressorParams compressor;
-	klubbot::FilterParams filter;
-	klubbot::RingModulatorParams ringModulator;
-	klubbot::ResonatorParams resonator;
-};
-
-/// Un module désactivé est contourné par ses propres réglages (dosage à zéro, filtre ouvert), lissés
-/// sur 20 ms : l'activer ou le désactiver en direct ne fait pas de clic. Le module de hauteur garde sa
-/// latence quand il est contourné : la voix ne saute pas dans le temps.
-ModuleSettings moduleSettingsFrom(obs_data_t *settings)
+/// Réglages du moteur d'après les réglages OBS de la source : le preset choisi, puis les modules
+/// coupés par l'utilisateur (un module coupé dans le preset le reste).
+klubbot::EngineParams engineParamsFrom(obs_data_t *settings)
 {
-	ModuleSettings s;
-	// Un seul preset pour l'instant : KlubBot Original.
-	s.pitch = klubbot::presets::klubbot_original::pitch();
-	s.compressor = klubbot::presets::klubbot_original::compressor();
-	s.filter = klubbot::presets::klubbot_original::filter();
-	s.ringModulator = klubbot::presets::klubbot_original::ringModulator();
-	s.resonator = klubbot::presets::klubbot_original::resonator();
-	if (!obs_data_get_bool(settings, kSettingPitch))
-		s.pitch.mix = 0.0;
-	if (!obs_data_get_bool(settings, kSettingCompressor))
-		s.compressor.amount = 0.0;
-	if (!obs_data_get_bool(settings, kSettingFilter)) {
-		s.filter.frequencyHz = 1.0;
-		s.filter.outputDb = 0.0;
-	}
-	if (!obs_data_get_bool(settings, kSettingRingModulator))
-		s.ringModulator.mix = 0.0;
-	if (!obs_data_get_bool(settings, kSettingResonator)) {
-		s.resonator.dry = 1.0;
-		s.resonator.wet = 0.0;
-	}
-	return s;
+	const klubbot::presets::FactoryPreset *preset = klubbot::presets::findPreset(obs_data_get_string(settings, kSettingPreset));
+	if (!preset)
+		preset = &klubbot::presets::factoryPresets()[0];
+	klubbot::EngineParams e = preset->make();
+	e.pitchEnabled = e.pitchEnabled && obs_data_get_bool(settings, kSettingPitch);
+	e.compressorEnabled = e.compressorEnabled && obs_data_get_bool(settings, kSettingCompressor);
+	e.filterEnabled = e.filterEnabled && obs_data_get_bool(settings, kSettingFilter);
+	e.ringModulatorEnabled = e.ringModulatorEnabled && obs_data_get_bool(settings, kSettingRingModulator);
+	e.resonatorEnabled = e.resonatorEnabled && obs_data_get_bool(settings, kSettingResonator);
+	return e;
 }
 
 struct KlubBotFilter {
 	obs_source_t *context = nullptr;
-	klubbot::Pitch pitch;
-	klubbot::Compressor compressor;
-	klubbot::Filter filter;
-	klubbot::RingModulator ringModulator;
-	klubbot::Resonator resonator;
-	klubbot::Chain chain;
+	klubbot::Engine engine;
 	int channels = 2;
 
 	// Réglages en attente pour le fil audio. Le fil de l'interface les copie sous verrou ; le fil
 	// audio ne tente le verrou que si un réglage attend, et réessaie au bloc suivant s'il est pris.
 	std::mutex pendingMutex;
-	ModuleSettings pending;
+	klubbot::EngineParams pending;
 	std::atomic<bool> hasPending{false};
-
-	void apply(const ModuleSettings &s) noexcept
-	{
-		pitch.setParams(s.pitch);
-		compressor.setParams(s.compressor);
-		filter.setParams(s.filter);
-		ringModulator.setParams(s.ringModulator);
-		resonator.setParams(s.resonator);
-	}
 };
 
 const char *filterName(void *)
@@ -131,16 +89,11 @@ void *filterCreate(obs_data_t *settings, obs_source_t *source)
 	f->channels = static_cast<int>(audio_output_get_channels(audio));
 
 	// Réglages de départ appliqués avant tout traitement : aucune transition au démarrage.
-	f->apply(moduleSettingsFrom(settings));
-	f->chain.add(f->pitch);  // ordre du preset KlubBot Original
-	f->chain.add(f->compressor);
-	f->chain.add(f->filter);
-	f->chain.add(f->ringModulator);
-	f->chain.add(f->resonator);
-	f->chain.prepare({sampleRate, AUDIO_OUTPUT_FRAMES, f->channels});
+	f->engine.setParams(engineParamsFrom(settings));
+	f->engine.prepare({sampleRate, AUDIO_OUTPUT_FRAMES, f->channels});
 
 	obs_log(LOG_INFO, "filtre créé : %.0f Hz, %d canaux, latence %d échantillons", sampleRate, f->channels,
-		f->chain.latencySamples());
+		f->engine.latencySamples());
 	return f;
 }
 
@@ -152,10 +105,10 @@ void filterDestroy(void *data)
 void filterUpdate(void *data, obs_data_t *settings)
 {
 	auto *f = static_cast<KlubBotFilter *>(data);
-	const ModuleSettings s = moduleSettingsFrom(settings);
+	const klubbot::EngineParams params = engineParamsFrom(settings);
 	{
 		std::lock_guard<std::mutex> lock(f->pendingMutex);
-		f->pending = s;
+		f->pending = params;
 	}
 	f->hasPending.store(true, std::memory_order_release);
 }
@@ -167,7 +120,7 @@ struct obs_audio_data *filterAudio(void *data, struct obs_audio_data *audio)
 	if (f->hasPending.load(std::memory_order_acquire)) {
 		std::unique_lock<std::mutex> lock(f->pendingMutex, std::try_to_lock);
 		if (lock.owns_lock()) {
-			f->apply(f->pending);
+			f->engine.setParams(f->pending);
 			f->hasPending.store(false, std::memory_order_relaxed);
 		}
 	}
@@ -179,13 +132,13 @@ struct obs_audio_data *filterAudio(void *data, struct obs_audio_data *audio)
 		++count;
 	}
 	if (count > 0 && audio->frames > 0)
-		f->chain.process(planes, count, static_cast<int>(audio->frames));
+		f->engine.process(planes, count, static_cast<int>(audio->frames));
 	return audio;
 }
 
 void filterDefaults(obs_data_t *settings)
 {
-	obs_data_set_default_string(settings, kSettingPreset, kPresetKlubBotOriginal);
+	obs_data_set_default_string(settings, kSettingPreset, klubbot::presets::factoryPresets()[0].id);
 	for (const char *module : {kSettingPitch, kSettingCompressor, kSettingFilter, kSettingRingModulator, kSettingResonator})
 		obs_data_set_default_bool(settings, module, true);
 }
@@ -195,7 +148,8 @@ obs_properties_t *filterProperties(void *)
 	obs_properties_t *props = obs_properties_create();
 	obs_property_t *preset = obs_properties_add_list(props, kSettingPreset, obs_module_text("Preset"),
 							 OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
-	obs_property_list_add_string(preset, obs_module_text("Preset.KlubBotOriginal"), kPresetKlubBotOriginal);
+	for (const auto &p : klubbot::presets::factoryPresets())
+		obs_property_list_add_string(preset, p.name, p.id);
 	obs_properties_add_bool(props, kSettingPitch, obs_module_text("Pitch"));
 	obs_properties_add_bool(props, kSettingCompressor, obs_module_text("Compressor"));
 	obs_properties_add_bool(props, kSettingFilter, obs_module_text("Filter"));
