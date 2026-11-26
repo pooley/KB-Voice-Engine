@@ -1,0 +1,32 @@
+#pragma once
+#include <vector>
+
+#include "klubbot/Module.h"
+
+namespace klubbot {
+
+/// Chaîne de modules traités dans l'ordre d'ajout : c'est le moteur vu par un hôte.
+/// La chaîne ne possède pas les modules : leur propriétaire (preset, hôte) les garde en vie.
+class Chain {
+public:
+    /// Ajoute un module en fin de chaîne (hors fil audio, avant prepare()).
+    void add(Module& module) { modules_.push_back(&module); }
+    void clear() noexcept { modules_.clear(); }
+    bool empty() const noexcept { return modules_.empty(); }
+
+    void prepare(const ProcessSpec& spec);
+    void reset() noexcept;
+
+    /// Traite en place. Les blocs plus longs que maxBlockSize sont découpés, sans effet sur le
+    /// résultat puisque chaque module est indépendant du découpage. Dénormalisés désactivés.
+    void process(float* const* channels, int numChannels, int numFrames) noexcept;
+
+    /// Latence totale de la chaîne, en échantillons.
+    int latencySamples() const noexcept;
+
+private:
+    std::vector<Module*> modules_;
+    ProcessSpec spec_;
+};
+
+}  // namespace klubbot

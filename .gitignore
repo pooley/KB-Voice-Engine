@@ -1,0 +1,32 @@
+# Constructions
+build/
+build_*/
+build-*/
+obs/.deps/
+obs/release/
+
+# Données locales de développement, gardées hors du dépôt public :
+# fichiers audio de test, outils de mesure, enregistrements et captures d'écran.
+corpus/
+tools/lab/
+*.wav
+*.flac
+*.mkv
+/capture.png
+/ordre.png
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Éditeurs
+.vs/
+.vscode/
+*.user
+
+# Journaux
+*.log
+
+# Compteur de construction régénéré à chaque configuration du filtre OBS
+obs/cmake/.CMakeBuildNumber

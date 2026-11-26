@@ -1,0 +1,256 @@
+// Tests du cœur DSP KlubBot.
+// - Règles communes : sortie indépendante du découpage en blocs, remise à zéro reproductible,
+//   silence en entrée = silence en sortie, aucune valeur non finie même sur une entrée extrême.
+// - Valeurs de référence du preset KlubBot Original : réponse impulsionnelle du filtre et du
+//   résonateur, gains du compresseur, composition spectrale du modulateur en anneau. Ce sont des
+//   tests de non-régression du son.
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <vector>
+
+#include "klubbot/Chain.h"
+#include "klubbot/Compressor.h"
+#include "klubbot/Filter.h"
+#include "klubbot/Presets.h"
+#include "klubbot/Resonator.h"
+#include "klubbot/RingModulator.h"
+
+namespace {
+
+int g_failures = 0;
+int g_checks = 0;
+
+#define CHECK(cond)                                                                    \
+    do {                                                                               \
+        ++g_checks;                                                                    \
+        if (!(cond)) {                                                                 \
+            ++g_failures;                                                              \
+            std::fprintf(stderr, "ÉCHEC %s:%d : %s\n", __FILE__, __LINE__, #cond);     \
+        }                                                                              \
+    } while (0)
+
+#define CHECK_NEAR(a, b, tol)                                                                          \
+    do {                                                                                               \
+        ++g_checks;                                                                                    \
+        const double va_ = (a), vb_ = (b);                                                             \
+        if (!(std::fabs(va_ - vb_) <= (tol))) {                                                        \
+            ++g_failures;                                                                              \
+            std::fprintf(stderr, "ÉCHEC %s:%d : %s = %.6f, attendu %.6f ± %g\n", __FILE__, __LINE__, #a, \
+                         va_, vb_, static_cast<double>(tol));                                          \
+        }                                                                                              \
+    } while (0)
+
+constexpr double kRate = 44100.0;
+constexpr double kPi = 3.14159265358979323846;
+
+using Signal = std::vector<std::vector<float>>;  // [canal][échantillon]
+
+/// Bruit pseudo-aléatoire reproductible + sinus : signal de test riche et non muet.
+Signal testSignal(int channels, int frames) {
+    Signal s(static_cast<std::size_t>(channels), std::vector<float>(static_cast<std::size_t>(frames)));
+    std::uint32_t state = 12345;
+    for (int i = 0; i < frames; ++i) {
+        for (int c = 0; c < channels; ++c) {
+            state = state * 1664525u + 1013904223u;
+            const float noise = static_cast<float>(state >> 8) / 16777216.0f - 0.5f;
+            // enveloppe lente : le compresseur passe par toute sa courbe
+            const float level = 0.5f * (1.0f + static_cast<float>(std::sin(2.0 * kPi * 3.0 * i / kRate)));
+            s[static_cast<std::size_t>(c)][static_cast<std::size_t>(i)] =
+                level * (0.3f * noise + 0.4f * static_cast<float>(std::sin(2.0 * kPi * 220.0 * i / kRate + c)));
+        }
+    }
+    return s;
+}
+
+Signal sine(int channels, int frames, double freq, double amplitude) {
+    Signal s(static_cast<std::size_t>(channels), std::vector<float>(static_cast<std::size_t>(frames)));
+    for (int i = 0; i < frames; ++i)
+        for (auto& ch : s) ch[static_cast<std::size_t>(i)] = static_cast<float>(amplitude * std::sin(2.0 * kPi * freq * i / kRate));
+    return s;
+}
+
+/// Traite un signal avec une chaîne fraîchement préparée, en blocs de `block` échantillons.
+Signal render(const std::function<void(klubbot::Chain&)>& build, Signal s, int block) {
+    klubbot::Chain chain;
+    build(chain);
+    const int channels = static_cast<int>(s.size());
+    const int frames = static_cast<int>(s[0].size());
+    chain.prepare({kRate, block, channels});
+    std::vector<float*> p(s.size());
+    for (int start = 0; start < frames; start += block) {
+        const int n = std::min(block, frames - start);
+        for (std::size_t c = 0; c < s.size(); ++c) p[c] = s[c].data() + start;
+        chain.process(p.data(), channels, n);
+    }
+    return s;
+}
+
+bool identical(const Signal& a, const Signal& b) {
+    for (std::size_t c = 0; c < a.size(); ++c)
+        if (std::memcmp(a[c].data(), b[c].data(), a[c].size() * sizeof(float)) != 0) return false;
+    return true;
+}
+
+/// Amplitude de la composante à `freq` (Hz) sur `frames` échantillons à partir de `start` (projection exacte).
+double amplitudeAt(const std::vector<float>& x, double freq, int start, int frames) {
+    double re = 0.0, im = 0.0;
+    for (int i = 0; i < frames; ++i) {
+        const double ph = 2.0 * kPi * freq * i / kRate;
+        re += x[static_cast<std::size_t>(start + i)] * std::cos(ph);
+        im += x[static_cast<std::size_t>(start + i)] * std::sin(ph);
+    }
+    return 2.0 * std::sqrt(re * re + im * im) / frames;
+}
+
+// Modules du preset KlubBot, recréés pour chaque rendu (état de départ identique).
+struct KlubBotModules {
+    klubbot::Filter filter;
+    klubbot::Compressor compressor;
+    klubbot::RingModulator ringModulator;
+    klubbot::Resonator resonator;
+    KlubBotModules() {
+        filter.setParams(klubbot::presets::klubbot_original::filter());
+        compressor.setParams(klubbot::presets::klubbot_original::compressor());
+        ringModulator.setParams(klubbot::presets::klubbot_original::ringModulator());
+        resonator.setParams(klubbot::presets::klubbot_original::resonator());
+    }
+    void addTo(klubbot::Chain& c) {
+        c.add(filter);
+        c.add(compressor);
+        c.add(ringModulator);
+        c.add(resonator);
+    }
+};
+
+void testBlockSizeIndependence() {
+    const Signal input = testSignal(2, 20000);
+    KlubBotModules ref;
+    const Signal expected = render([&](klubbot::Chain& c) { ref.addTo(c); }, input, 20000);
+    for (int block : {1, 7, 64, 441, 480, 512, 1024, 4096}) {
+        KlubBotModules m;
+        const Signal out = render([&](klubbot::Chain& c) { m.addTo(c); }, input, block);
+        CHECK(identical(out, expected));
+        if (!identical(out, expected)) std::fprintf(stderr, "   (blocs de %d)\n", block);
+    }
+}
+
+void testResetReproducible() {
+    KlubBotModules m;
+    klubbot::Chain chain;
+    m.addTo(chain);
+    chain.prepare({kRate, 512, 2});
+    Signal a = testSignal(2, 8000), b = a;
+    std::vector<float*> pa = {a[0].data(), a[1].data()}, pb = {b[0].data(), b[1].data()};
+    chain.process(pa.data(), 2, 8000);
+    chain.reset();
+    chain.process(pb.data(), 2, 8000);
+    CHECK(identical(a, b));
+}
+
+void testSilenceAndExtremes() {
+    KlubBotModules m;
+    Signal silence(2, std::vector<float>(5000, 0.0f));
+    const Signal outSilence = render([&](klubbot::Chain& c) { m.addTo(c); }, silence, 512);
+    bool allZero = true;
+    for (const auto& ch : outSilence)
+        for (float v : ch) allZero = allZero && v == 0.0f;
+    CHECK(allZero);
+
+    KlubBotModules m2;
+    Signal loud(2, std::vector<float>(20000));
+    for (std::size_t i = 0; i < loud[0].size(); ++i) loud[0][i] = loud[1][i] = (i % 2 ? 1.0e6f : -1.0e6f);
+    const Signal outLoud = render([&](klubbot::Chain& c) { m2.addTo(c); }, loud, 512);
+    bool finite = true;
+    for (const auto& ch : outLoud)
+        for (float v : ch) finite = finite && std::isfinite(v);
+    CHECK(finite);
+}
+
+void testLatency() {
+    KlubBotModules m;
+    klubbot::Chain chain;
+    m.addTo(chain);
+    chain.prepare({kRate, 512, 2});
+    CHECK(chain.latencySamples() == klubbot::Compressor::kBlock);
+}
+
+void testFilterImpulse() {
+    // Réponse de référence du coupe-bas KlubBot à 44,1 kHz : 0,66060 / -0,02134 / -0,02097.
+    klubbot::Filter filter;
+    filter.setParams(klubbot::presets::klubbot_original::filter());
+    Signal impulse(1, std::vector<float>(64, 0.0f));
+    impulse[0][0] = 1.0f;
+    const Signal h = render([&](klubbot::Chain& c) { c.add(filter); }, impulse, 512);
+    CHECK_NEAR(h[0][0], 0.66060, 3e-4);
+    CHECK_NEAR(h[0][1], -0.02134, 3e-4);
+    CHECK_NEAR(h[0][2], -0.02097, 3e-4);
+}
+
+void testCompressorCurve() {
+    // Sinus de 1 kHz : à -43,46 dBFS de crête, gain de référence +7,22 dB ; à -23,46 dBFS, -1,36 dB.
+    for (const auto& [level, expected] : {std::pair<double, double>{-43.46, 7.22}, {-23.46, -1.36}}) {
+        klubbot::Compressor compressor;
+        compressor.setParams(klubbot::presets::klubbot_original::compressor());
+        const double amplitude = std::pow(10.0, level / 20.0);
+        const Signal y = render([&](klubbot::Chain& c) { c.add(compressor); },
+                                sine(1, 2 * static_cast<int>(kRate), 1000.0, amplitude), 512);
+        const double gainDb = 20.0 * std::log10(amplitudeAt(y[0], 1000.0, static_cast<int>(kRate), static_cast<int>(kRate)) / amplitude);
+        CHECK_NEAR(gainDb, expected, 0.4);
+    }
+}
+
+void testResonatorImpulse() {
+    // Réponse impulsionnelle de référence (preset KlubBot Original, 44,1 kHz) : 0,3074 au départ, rien
+    // avant le premier écho, puis -0,0556 / +0,5467 / +0,3076 / -0,0348 autour de 184,38 échantillons.
+    klubbot::Resonator resonator;
+    resonator.setParams(klubbot::presets::klubbot_original::resonator());
+    Signal impulse(1, std::vector<float>(1000, 0.0f));
+    impulse[0][0] = 1.0f;
+    const Signal h = render([&](klubbot::Chain& c) { c.add(resonator); }, impulse, 512);
+    CHECK_NEAR(h[0][0], 0.30735, 1e-5);
+    bool quiet = true;
+    for (int i = 1; i < 183; ++i) quiet = quiet && h[0][static_cast<std::size_t>(i)] == 0.0f;
+    CHECK(quiet);
+    CHECK_NEAR(h[0][183], -0.0556, 5e-4);
+    CHECK_NEAR(h[0][184], 0.5467, 5e-4);
+    CHECK_NEAR(h[0][185], 0.3076, 5e-4);
+    CHECK_NEAR(h[0][186], -0.0348, 5e-4);
+    CHECK_NEAR(h[0][369], -0.3422, 1e-3);  // deuxième écho, de signe opposé (rétroaction négative)
+}
+
+void testRingModulatorSpectrum() {
+    // Spectre de référence (preset KlubBot Original) pour un sinus à 1000 Hz d'amplitude 0,5 : raies à 930
+    // et 1070 Hz à 0,490 × l'amplitude d'entrée, part directe à 1000 Hz à 0,0873, harmonique 2 à 0,0042.
+    klubbot::RingModulator ringModulator;
+    ringModulator.setParams(klubbot::presets::klubbot_original::ringModulator());
+    const Signal y = render([&](klubbot::Chain& c) { c.add(ringModulator); },
+                            sine(2, 3 * static_cast<int>(kRate), 1000.0, 0.5), 512);
+    const int start = static_cast<int>(kRate), n = static_cast<int>(kRate);  // seconde du milieu : régime établi
+    for (int c = 0; c < 2; ++c) {
+        const auto& ch = y[static_cast<std::size_t>(c)];
+        CHECK_NEAR(amplitudeAt(ch, 1070.0, start, n) / 0.5, 0.4900, 2e-3);
+        CHECK_NEAR(amplitudeAt(ch, 930.0, start, n) / 0.5, 0.4900, 2e-3);
+        CHECK_NEAR(amplitudeAt(ch, 1000.0, start, n) / 0.5, 0.0873, 5e-4);
+        CHECK_NEAR(amplitudeAt(ch, 1140.0, start, n) / 0.5, 0.0042, 3e-4);
+    }
+}
+
+}  // namespace
+
+int main() {
+    testBlockSizeIndependence();
+    testResetReproducible();
+    testSilenceAndExtremes();
+    testLatency();
+    testFilterImpulse();
+    testCompressorCurve();
+    testResonatorImpulse();
+    testRingModulatorSpectrum();
+    if (g_failures == 0) std::printf("Tous les tests passent (%d vérifications).\n", g_checks);
+    else std::fprintf(stderr, "%d échec(s) sur %d vérifications.\n", g_failures, g_checks);
+    return g_failures == 0 ? 0 : 1;
+}

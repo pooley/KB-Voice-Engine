@@ -1,0 +1,43 @@
+# KlubBot Voice Engine : moteur de voix de robot (cœur DSP portable + hôtes)
+#
+# Cibles :
+#   klubbot_core    cœur DSP, sans dépendance (ni OBS, ni framework audio)
+#   klubbot-render  outil en ligne de commande : traite un fichier WAV avec le moteur
+#   klubbot_tests   tests du cœur (ctest)
+#
+# Construction (Windows, Visual Studio 2022 Build Tools) :
+#   cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+#   cmake --build build --config Release
+#   ctest --test-dir build -C Release
+cmake_minimum_required(VERSION 3.21...4.4)
+
+project(KlubBotVoiceEngine VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+# Bibliothèque d'exécution C++ intégrée aux binaires : un plugin livré ne dépend d'aucun
+# redistribuable Visual C++ installé chez l'utilisateur.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+option(KLUBBOT_BUILD_CLI "Construire l'outil en ligne de commande klubbot-render" ON)
+option(KLUBBOT_BUILD_TESTS "Construire les tests du cœur DSP" ON)
+
+if(MSVC)
+  # /utf-8 : sources et commentaires en UTF-8 ; /fp:precise (défaut) gardé volontairement :
+  # le même calcul doit donner le même résultat dans tous les hôtes.
+  add_compile_options(/W4 /permissive- /utf-8)
+else()
+  add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+
+add_subdirectory(core)
+
+if(KLUBBOT_BUILD_CLI)
+  add_subdirectory(cli)
+endif()
+
+if(KLUBBOT_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
