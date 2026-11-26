@@ -15,9 +15,12 @@
 #include "klubbot/Chain.h"
 #include "klubbot/Compressor.h"
 #include "klubbot/Filter.h"
+#include "klubbot/Pitch.h"
+#include "klubbot/PitchCorrector.h"
 #include "klubbot/Presets.h"
 #include "klubbot/Resonator.h"
 #include "klubbot/RingModulator.h"
+#include "klubbot/util/PitchDetector.h"
 
 namespace {
 
@@ -110,21 +113,48 @@ double amplitudeAt(const std::vector<float>& x, double freq, int start, int fram
 struct KlubBotModules {
     klubbot::Filter filter;
     klubbot::Compressor compressor;
+    klubbot::Pitch pitch;
     klubbot::RingModulator ringModulator;
     klubbot::Resonator resonator;
     KlubBotModules() {
         filter.setParams(klubbot::presets::klubbot_original::filter());
         compressor.setParams(klubbot::presets::klubbot_original::compressor());
+        pitch.setParams(klubbot::presets::klubbot_original::pitch());
         ringModulator.setParams(klubbot::presets::klubbot_original::ringModulator());
         resonator.setParams(klubbot::presets::klubbot_original::resonator());
     }
-    void addTo(klubbot::Chain& c) {
-        c.add(filter);
+    void addTo(klubbot::Chain& c) {  // ordre du preset KlubBot Original
+        c.add(pitch);
         c.add(compressor);
+        c.add(filter);
         c.add(ringModulator);
         c.add(resonator);
     }
 };
+
+/// Son harmonique (fondamentale f0, 10 harmoniques décroissantes) : comme une voyelle tenue.
+Signal harmonicTone(int channels, int frames, double f0, double amplitude) {
+    Signal s(static_cast<std::size_t>(channels), std::vector<float>(static_cast<std::size_t>(frames)));
+    for (int i = 0; i < frames; ++i) {
+        double v = 0.0;
+        for (int k = 1; k <= 10; ++k) v += std::pow(0.7, k - 1) * std::sin(2.0 * kPi * k * f0 * i / kRate);
+        for (auto& ch : s) ch[static_cast<std::size_t>(i)] = static_cast<float>(amplitude * v / 2.5);
+    }
+    return s;
+}
+
+/// Fréquence dominante entre lo et hi (balayage fin de la projection exacte).
+double dominantFrequency(const std::vector<float>& x, int start, int frames, double lo, double hi) {
+    double best = lo, bestAmp = -1.0;
+    for (double f = lo; f <= hi; f += 0.05) {
+        const double a = amplitudeAt(x, f, start, frames);
+        if (a > bestAmp) {
+            bestAmp = a;
+            best = f;
+        }
+    }
+    return best;
+}
 
 void testBlockSizeIndependence() {
     const Signal input = testSignal(2, 20000);
@@ -175,7 +205,87 @@ void testLatency() {
     klubbot::Chain chain;
     m.addTo(chain);
     chain.prepare({kRate, 512, 2});
-    CHECK(chain.latencySamples() == klubbot::Compressor::kBlock);
+    CHECK(m.pitch.latencySamples() == 1041);  // deux périodes à 85 Hz (44,1 kHz), sous les 24,4 ms visés
+    CHECK(chain.latencySamples() == klubbot::Compressor::kBlock + m.pitch.latencySamples());
+}
+
+void testPitchDetector() {
+    // Sons harmoniques tenus : hauteur retrouvée à 3 cents près ; bruit et silence : non voisés.
+    for (double f0 : {95.0, 150.0, 220.0, 330.0, 500.0}) {
+        klubbot::PitchDetector detector;
+        detector.prepare(kRate, klubbot::Pitch::kMinHz, klubbot::Pitch::kMaxHz, klubbot::Pitch::kHop);
+        const Signal tone = harmonicTone(1, static_cast<int>(kRate), f0, 0.3);
+        std::vector<double> cents;
+        for (int i = 0; i < static_cast<int>(kRate); ++i) {
+            klubbot::PitchDetector::Estimate e;
+            if (detector.push(tone[0][static_cast<std::size_t>(i)], i, e) && e.voiced)
+                cents.push_back(1200.0 * std::log2(kRate / e.periodSamples / f0));
+        }
+        CHECK(cents.size() > 300);
+        std::sort(cents.begin(), cents.end());
+        const double median = cents.empty() ? 1e9 : cents[cents.size() / 2];
+        CHECK_NEAR(median, 0.0, 3.0);
+    }
+    klubbot::PitchDetector detector;
+    detector.prepare(kRate, klubbot::Pitch::kMinHz, klubbot::Pitch::kMaxHz, klubbot::Pitch::kHop);
+    std::uint32_t state = 7;
+    int estimates = 0, voiced = 0;
+    for (int i = 0; i < static_cast<int>(kRate); ++i) {
+        state = state * 1664525u + 1013904223u;
+        klubbot::PitchDetector::Estimate e;
+        if (detector.push(0.2f * (static_cast<float>(state >> 8) / 16777216.0f - 0.5f), i, e)) {
+            ++estimates;
+            voiced += e.voiced ? 1 : 0;
+        }
+    }
+    CHECK(voiced < estimates / 5);
+}
+
+void testPitchCorrector() {
+    // Règle KlubBot autour de ré3 (MIDI 50) : libre à moins de 0,25 demi-ton, collée au-delà.
+    const auto settle = [](klubbot::PitchCorrector& c, double midi) {
+        double offset = 0.0;
+        for (int k = 0; k < 2000; ++k) offset = c.update(true, midi);
+        return offset;
+    };
+    klubbot::PitchCorrector corrector;
+    corrector.prepare(kRate / klubbot::Pitch::kHop);
+    corrector.setParams(klubbot::presets::klubbot_original::pitch().correction);
+    for (double dev : {-0.8, -0.3, 0.3, 0.8, 1.8}) {
+        corrector.reset();
+        CHECK_NEAR(settle(corrector, 50.0 + dev), -dev, 0.01);
+    }
+    // Sans note en cours, 48,2 va sur si2 (47), la plus proche ; accrochée à ré3, la voix y reste.
+    corrector.reset();
+    CHECK_NEAR(settle(corrector, 48.2), -1.2, 0.01);
+    corrector.reset();
+    settle(corrector, 50.0);
+    CHECK_NEAR(settle(corrector, 48.2), 1.8, 0.01);
+    for (double dev : {-0.2, -0.1, 0.0, 0.1, 0.2}) {
+        corrector.reset();
+        CHECK_NEAR(settle(corrector, 50.0 + dev), 0.0, 0.01);
+    }
+    // Accroche : sur si2 (47), la voix montée à 49,5 reste sur si2 ; à 50, elle passe sur ré3.
+    corrector.reset();
+    settle(corrector, 47.0);
+    CHECK_NEAR(settle(corrector, 49.5), -2.5, 0.01);
+    CHECK_NEAR(settle(corrector, 50.0), 0.0, 0.01);
+}
+
+void testPitchShift() {
+    // Transposition seule de +4,44 demi-tons sur un son harmonique à 220 Hz : fondamentale à 284,3 Hz.
+    for (double formantFollow : {1.0, 0.0}) {
+        klubbot::Pitch pitch;
+        klubbot::PitchParams p;
+        p.shiftSemitones = 4.44;
+        p.formantFollow = formantFollow;
+        pitch.setParams(p);
+        const Signal y = render([&](klubbot::Chain& c) { c.add(pitch); },
+                                harmonicTone(1, 2 * static_cast<int>(kRate), 220.0, 0.3), 512);
+        const double expected = 220.0 * std::exp2(4.44 / 12.0);
+        CHECK_NEAR(dominantFrequency(y[0], static_cast<int>(kRate) / 2, static_cast<int>(kRate), expected - 4.0, expected + 4.0),
+                   expected, 0.3);
+    }
 }
 
 void testFilterImpulse() {
@@ -191,8 +301,8 @@ void testFilterImpulse() {
 }
 
 void testCompressorCurve() {
-    // Sinus de 1 kHz : à -43,46 dBFS de crête, gain de référence +7,22 dB ; à -23,46 dBFS, -1,36 dB.
-    for (const auto& [level, expected] : {std::pair<double, double>{-43.46, 7.22}, {-23.46, -1.36}}) {
+    // Sinus de 1 kHz : à -40 dBFS de crête, gain de référence +7,22 dB ; à -20 dBFS, -1,36 dB.
+    for (const auto& [level, expected] : {std::pair<double, double>{-40.0, 7.22}, {-20.0, -1.36}}) {
         klubbot::Compressor compressor;
         compressor.setParams(klubbot::presets::klubbot_original::compressor());
         const double amplitude = std::pow(10.0, level / 20.0);
@@ -246,6 +356,9 @@ int main() {
     testResetReproducible();
     testSilenceAndExtremes();
     testLatency();
+    testPitchDetector();
+    testPitchCorrector();
+    testPitchShift();
     testFilterImpulse();
     testCompressorCurve();
     testResonatorImpulse();

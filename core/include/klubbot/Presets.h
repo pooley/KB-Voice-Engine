@@ -1,14 +1,35 @@
 #pragma once
 #include "klubbot/Compressor.h"
 #include "klubbot/Filter.h"
+#include "klubbot/Pitch.h"
 #include "klubbot/Resonator.h"
 #include "klubbot/RingModulator.h"
 
 namespace klubbot::presets {
 
-/// Preset d'usine « KlubBot Original » : la voix de KlubBot. Ordre de la chaîne : filtre, compresseur,
-/// (hauteur et correction, à venir), modulateur en anneau, résonateur.
+/// Preset d'usine « KlubBot Original » : la voix de KlubBot. Ordre de la chaîne : hauteur, compresseur,
+/// filtre (coupe-bas et gain), modulateur en anneau, résonateur. Le coupe-bas vient après la transposition :
+/// il retire aussi le grave que la transposition peut laisser.
 namespace klubbot_original {
+
+/// Voix montée de 4,44 demi-tons, formants qui suivent ; correction douce et collante vers ré, fa# et si.
+inline PitchParams pitch() {
+    PitchParams p;
+    p.shiftSemitones = 4.44;
+    p.formantFollow = 1.0;
+    p.formantShiftSemitones = 0.0;
+    p.correctionEnabled = true;
+    p.correction.amount = 1.0;
+    p.correction.allowedNotes = (1u << 2) | (1u << 6) | (1u << 11);  // ré, fa#, si
+    p.correction.referenceHz = 440.0;
+    p.correction.snapMinSemitones = 0.25;
+    p.correction.snapMaxSemitones = 2.65;
+    p.correction.smoothingMs = 50.0;
+    p.correction.monotoneMidi = -1;
+    p.mix = 1.0;
+    p.outputDb = 1.15;  // la voix transposée de KlubBot ressort 1,15 dB plus forte que l'entrée
+    return p;
+}
 
 /// Coupe-bas de la voix : passe-haut d'ordre 2 à 154,35 Hz (Q 0,68), puis -3,46 dB.
 inline FilterParams filter() {
@@ -21,14 +42,15 @@ inline FilterParams filter() {
 }
 
 /// Compresseur : remonte les passages faibles (+14,9 dB dans le silence), atténue les forts
-/// (jusqu'à -2,7 dB), attaque en moins d'une milliseconde, retour rapide puis lent.
+/// (jusqu'à -2,7 dB), attaque en moins d'une milliseconde, retour rapide puis lent. Placé avant le gain
+/// de -3,46 dB du filtre : niveaux de la courbe exprimés pour le signal à pleine échelle.
 inline CompressorParams compressor() {
     CompressorParams p;
     constexpr double gains[] = {14.86, 14.86, 14.86, 14.86, 14.86, 14.86, 14.96, 14.59, 12.90, 10.71, 7.84,
                                 5.12,  2.07,  -0.01, -0.68, -1.26, -1.71, -2.06, -2.33, -2.52, -2.69};
     p.points = static_cast<int>(sizeof(gains) / sizeof(gains[0]));
     for (int k = 0; k < p.points; ++k) {
-        p.levelDb[static_cast<std::size_t>(k)] = -84.6433 + 4.0 * k;
+        p.levelDb[static_cast<std::size_t>(k)] = -81.1826 + 4.0 * k;  // -84,6433 dB + 3,4607 dB du gain qui suit
         p.gainDb[static_cast<std::size_t>(k)] = gains[k];
     }
     p.amount = 1.0;

@@ -31,6 +31,7 @@ charger.
 Dans les filtres d'une source audio : **+** → **KlubBot Voice Engine**.
 
 - **Preset** : KlubBot Original (d'autres viendront).
-- **Modulateur en anneau**, **Résonateur** : active ou coupe chaque module, sans clic.
+- **Hauteur et correction**, **Compresseur**, **Coupe-bas**, **Modulateur en anneau**, **Résonateur** : active ou
+  coupe chaque module, sans clic.
 
-La partie hauteur et correction arrivera dans une prochaine version.
+Latence : environ 24 ms (OBS ne la compense pas, comme pour tout filtre audio).

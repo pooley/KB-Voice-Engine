@@ -3,7 +3,11 @@
 //
 // Usage : klubbot-render <entrée.wav> <sortie.wav> [options]
 //   --modules=ringmod,resonator   modules de la chaîne, dans l'ordre (défaut : ringmod,resonator) ;
-//                                 disponibles : filter, compressor, ringmod, resonator
+//                                 disponibles : filter, compressor, pitch, ringmod, resonator
+//   --pitch-shift=4.44            transposition, en demi-tons
+//   --formant-follow=1            0..1 : les formants suivent la hauteur (1) ou restent en place (0)
+//   --no-correction               transposition seule, sans correction de hauteur
+//   --correction-smoothing=50     lissage de la correction, en ms
 //   --block=512                   taille des blocs passés au moteur (le résultat n'en dépend pas)
 //   --ringmod-phase=0             phase de départ de la porteuse, en cycles (comparaisons)
 //   --resonator-freq=119.587      fondamentale du résonateur, en Hz (ajustement sur le corpus)
@@ -20,6 +24,7 @@
 #include "klubbot/Chain.h"
 #include "klubbot/Compressor.h"
 #include "klubbot/Filter.h"
+#include "klubbot/Pitch.h"
 #include "klubbot/Presets.h"
 #include "klubbot/Resonator.h"
 #include "klubbot/RingModulator.h"
@@ -28,8 +33,9 @@ namespace {
 
 void usage() {
     std::fprintf(stderr,
-                 "Usage : klubbot-render <entree.wav> <sortie.wav> [--modules=ringmod,resonator] [--block=512]"
-                 " [--ringmod-phase=0] [--resonator-freq=119.587]\n");
+                 "Usage : klubbot-render <entree.wav> <sortie.wav> [--modules=filter,compressor,pitch,ringmod,resonator]"
+                 " [--block=512] [--pitch-shift=4.44] [--formant-follow=1] [--no-correction] [--ringmod-phase=0]"
+                 " [--resonator-freq=119.587]\n");
 }
 
 /// Valeur d'une option « --nom=valeur », ou nullptr si absente.
@@ -38,6 +44,13 @@ const char* option(int argc, char** argv, const std::string& name) {
     for (int i = 3; i < argc; ++i)
         if (std::string(argv[i]).rfind(prefix, 0) == 0) return argv[i] + prefix.size();
     return nullptr;
+}
+
+/// Présence d'une option sans valeur « --nom ».
+bool flag(int argc, char** argv, const std::string& name) {
+    for (int i = 3; i < argc; ++i)
+        if (std::string(argv[i]) == "--" + name) return true;
+    return false;
 }
 
 std::vector<std::string> split(const std::string& s, char sep) {
@@ -70,6 +83,13 @@ int main(int argc, char** argv) {
     filter.setParams(presets::klubbot_original::filter());
     Compressor compressor;
     compressor.setParams(presets::klubbot_original::compressor());
+    Pitch pitch;
+    PitchParams pitchParams = presets::klubbot_original::pitch();
+    if (const char* v = option(argc, argv, "pitch-shift")) pitchParams.shiftSemitones = std::atof(v);
+    if (const char* v = option(argc, argv, "formant-follow")) pitchParams.formantFollow = std::atof(v);
+    if (flag(argc, argv, "no-correction")) pitchParams.correctionEnabled = false;
+    if (const char* v = option(argc, argv, "correction-smoothing")) pitchParams.correction.smoothingMs = std::atof(v);
+    pitch.setParams(pitchParams);
     RingModulator ringModulator;
     ringModulator.setParams(presets::klubbot_original::ringModulator());
     if (phaseOpt) ringModulator.setStartPhase(std::atof(phaseOpt));
@@ -83,10 +103,11 @@ int main(int argc, char** argv) {
     for (const std::string& name : names) {
         if (name == "filter") chain.add(filter);
         else if (name == "compressor") chain.add(compressor);
+        else if (name == "pitch") chain.add(pitch);
         else if (name == "ringmod") chain.add(ringModulator);
         else if (name == "resonator") chain.add(resonator);
         else {
-            std::fprintf(stderr, "Module inconnu : %s (filter, compressor, ringmod, resonator)\n", name.c_str());
+            std::fprintf(stderr, "Module inconnu : %s (filter, compressor, pitch, ringmod, resonator)\n", name.c_str());
             return 2;
         }
     }

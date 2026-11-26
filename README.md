@@ -30,9 +30,11 @@ Tout le dépôt est sous licence MIT ([LICENSE](LICENSE)), sauf `obs/`, sous GPL
 
 | Module | État |
 |---|---|
+| Hauteur et correction : transposition à formants réglables, correction vers des notes ou monotone | fait |
+| Compresseur à courbe libre | fait |
+| Filtre (passe-haut, passe-bas, passe-bande, cloche) | fait |
 | Modulateur en anneau | fait |
 | Résonateur en peigne | fait |
-| Hauteur et correction (transposition, correction vers une gamme, compresseur, gate) | à venir |
 
 ## Construire
 

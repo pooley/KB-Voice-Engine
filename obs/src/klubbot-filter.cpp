@@ -32,6 +32,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <new>
 
 #include "klubbot/Chain.h"
+#include "klubbot/Compressor.h"
+#include "klubbot/Filter.h"
+#include "klubbot/Pitch.h"
 #include "klubbot/Presets.h"
 #include "klubbot/Resonator.h"
 #include "klubbot/RingModulator.h"
@@ -40,24 +43,42 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 namespace {
 
 constexpr const char *kSettingPreset = "preset";
+constexpr const char *kSettingPitch = "pitch";
+constexpr const char *kSettingCompressor = "compressor";
+constexpr const char *kSettingFilter = "filter";
 constexpr const char *kSettingRingModulator = "ring_modulator";
 constexpr const char *kSettingResonator = "resonator";
 constexpr const char *kPresetKlubBotOriginal = "klubbot_original";
 
 /// Réglages des modules, calculés depuis les réglages OBS de la source.
 struct ModuleSettings {
+	klubbot::PitchParams pitch;
+	klubbot::CompressorParams compressor;
+	klubbot::FilterParams filter;
 	klubbot::RingModulatorParams ringModulator;
 	klubbot::ResonatorParams resonator;
 };
 
-/// Un module désactivé est contourné par ses propres réglages (dosage à zéro), lissés sur 20 ms :
-/// l'activer ou le désactiver en direct ne fait pas de clic.
+/// Un module désactivé est contourné par ses propres réglages (dosage à zéro, filtre ouvert), lissés
+/// sur 20 ms : l'activer ou le désactiver en direct ne fait pas de clic. Le module de hauteur garde sa
+/// latence quand il est contourné : la voix ne saute pas dans le temps.
 ModuleSettings moduleSettingsFrom(obs_data_t *settings)
 {
 	ModuleSettings s;
-	// Un seul preset pour l'instant : KlubBot Original (partie hauteur et correction à venir).
+	// Un seul preset pour l'instant : KlubBot Original.
+	s.pitch = klubbot::presets::klubbot_original::pitch();
+	s.compressor = klubbot::presets::klubbot_original::compressor();
+	s.filter = klubbot::presets::klubbot_original::filter();
 	s.ringModulator = klubbot::presets::klubbot_original::ringModulator();
 	s.resonator = klubbot::presets::klubbot_original::resonator();
+	if (!obs_data_get_bool(settings, kSettingPitch))
+		s.pitch.mix = 0.0;
+	if (!obs_data_get_bool(settings, kSettingCompressor))
+		s.compressor.amount = 0.0;
+	if (!obs_data_get_bool(settings, kSettingFilter)) {
+		s.filter.frequencyHz = 1.0;
+		s.filter.outputDb = 0.0;
+	}
 	if (!obs_data_get_bool(settings, kSettingRingModulator))
 		s.ringModulator.mix = 0.0;
 	if (!obs_data_get_bool(settings, kSettingResonator)) {
@@ -69,6 +90,9 @@ ModuleSettings moduleSettingsFrom(obs_data_t *settings)
 
 struct KlubBotFilter {
 	obs_source_t *context = nullptr;
+	klubbot::Pitch pitch;
+	klubbot::Compressor compressor;
+	klubbot::Filter filter;
 	klubbot::RingModulator ringModulator;
 	klubbot::Resonator resonator;
 	klubbot::Chain chain;
@@ -79,6 +103,15 @@ struct KlubBotFilter {
 	std::mutex pendingMutex;
 	ModuleSettings pending;
 	std::atomic<bool> hasPending{false};
+
+	void apply(const ModuleSettings &s) noexcept
+	{
+		pitch.setParams(s.pitch);
+		compressor.setParams(s.compressor);
+		filter.setParams(s.filter);
+		ringModulator.setParams(s.ringModulator);
+		resonator.setParams(s.resonator);
+	}
 };
 
 const char *filterName(void *)
@@ -98,9 +131,10 @@ void *filterCreate(obs_data_t *settings, obs_source_t *source)
 	f->channels = static_cast<int>(audio_output_get_channels(audio));
 
 	// Réglages de départ appliqués avant tout traitement : aucune transition au démarrage.
-	const ModuleSettings s = moduleSettingsFrom(settings);
-	f->ringModulator.setParams(s.ringModulator);
-	f->resonator.setParams(s.resonator);
+	f->apply(moduleSettingsFrom(settings));
+	f->chain.add(f->pitch);  // ordre du preset KlubBot Original
+	f->chain.add(f->compressor);
+	f->chain.add(f->filter);
 	f->chain.add(f->ringModulator);
 	f->chain.add(f->resonator);
 	f->chain.prepare({sampleRate, AUDIO_OUTPUT_FRAMES, f->channels});
@@ -133,8 +167,7 @@ struct obs_audio_data *filterAudio(void *data, struct obs_audio_data *audio)
 	if (f->hasPending.load(std::memory_order_acquire)) {
 		std::unique_lock<std::mutex> lock(f->pendingMutex, std::try_to_lock);
 		if (lock.owns_lock()) {
-			f->ringModulator.setParams(f->pending.ringModulator);
-			f->resonator.setParams(f->pending.resonator);
+			f->apply(f->pending);
 			f->hasPending.store(false, std::memory_order_relaxed);
 		}
 	}
@@ -153,8 +186,8 @@ struct obs_audio_data *filterAudio(void *data, struct obs_audio_data *audio)
 void filterDefaults(obs_data_t *settings)
 {
 	obs_data_set_default_string(settings, kSettingPreset, kPresetKlubBotOriginal);
-	obs_data_set_default_bool(settings, kSettingRingModulator, true);
-	obs_data_set_default_bool(settings, kSettingResonator, true);
+	for (const char *module : {kSettingPitch, kSettingCompressor, kSettingFilter, kSettingRingModulator, kSettingResonator})
+		obs_data_set_default_bool(settings, module, true);
 }
 
 obs_properties_t *filterProperties(void *)
@@ -163,6 +196,9 @@ obs_properties_t *filterProperties(void *)
 	obs_property_t *preset = obs_properties_add_list(props, kSettingPreset, obs_module_text("Preset"),
 							 OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
 	obs_property_list_add_string(preset, obs_module_text("Preset.KlubBotOriginal"), kPresetKlubBotOriginal);
+	obs_properties_add_bool(props, kSettingPitch, obs_module_text("Pitch"));
+	obs_properties_add_bool(props, kSettingCompressor, obs_module_text("Compressor"));
+	obs_properties_add_bool(props, kSettingFilter, obs_module_text("Filter"));
 	obs_properties_add_bool(props, kSettingRingModulator, obs_module_text("RingModulator"));
 	obs_properties_add_bool(props, kSettingResonator, obs_module_text("Resonator"));
 	return props;
