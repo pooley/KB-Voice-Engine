@@ -1,10 +1,10 @@
-#include "klubbot/Chain.h"
+#include "kbve/Chain.h"
 
 #include <algorithm>
 
-#include "klubbot/util/ScopedNoDenormals.h"
+#include "kbve/util/ScopedNoDenormals.h"
 
-namespace klubbot {
+namespace kbve {
 
 namespace {
 constexpr int kMaxChannels = 32;  // pointeurs de sous-bloc sur la pile : aucune allocation dans le fil audio
@@ -38,4 +38,4 @@ int Chain::latencySamples() const noexcept {
     return total;
 }
 
-}  // namespace klubbot
+}  // namespace kbve

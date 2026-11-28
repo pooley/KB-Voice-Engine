@@ -1,11 +1,11 @@
 #pragma once
 #include <vector>
 
-#include "klubbot/Module.h"
-#include "klubbot/util/Biquad.h"
-#include "klubbot/util/SmoothedValue.h"
+#include "kbve/Module.h"
+#include "kbve/util/Biquad.h"
+#include "kbve/util/SmoothedValue.h"
 
-namespace klubbot {
+namespace kbve {
 
 /// Réglages du filtre.
 struct FilterParams {
@@ -44,4 +44,4 @@ private:
     unsigned counter_ = 0;
 };
 
-}  // namespace klubbot
+}  // namespace kbve

@@ -1,10 +1,10 @@
 #pragma once
 #include <vector>
 
-#include "klubbot/Module.h"
-#include "klubbot/util/SmoothedValue.h"
+#include "kbve/Module.h"
+#include "kbve/util/SmoothedValue.h"
 
-namespace klubbot {
+namespace kbve {
 
 /// Réglages du bitcrusher.
 struct BitcrusherParams {
@@ -34,4 +34,4 @@ private:
     std::vector<float> held_;  ///< valeur tenue, par canal
 };
 
-}  // namespace klubbot
+}  // namespace kbve

@@ -2,14 +2,14 @@
 #include <array>
 #include <cstring>
 
-#include "klubbot/Compressor.h"
-#include "klubbot/Engine.h"
-#include "klubbot/Filter.h"
-#include "klubbot/Pitch.h"
-#include "klubbot/Resonator.h"
-#include "klubbot/RingModulator.h"
+#include "kbve/Compressor.h"
+#include "kbve/Engine.h"
+#include "kbve/Filter.h"
+#include "kbve/Pitch.h"
+#include "kbve/Resonator.h"
+#include "kbve/RingModulator.h"
 
-namespace klubbot::presets {
+namespace kbve::presets {
 
 /// Preset d'usine « KlubBot Original » : la voix de KlubBot. Ordre de la chaîne : hauteur, compresseur,
 /// filtre (coupe-bas et gain), modulateur en anneau, résonateur. Le coupe-bas vient après la transposition :
@@ -371,4 +371,4 @@ inline const FactoryPreset* findPreset(const char* id) {
     return nullptr;
 }
 
-}  // namespace klubbot::presets
+}  // namespace kbve::presets

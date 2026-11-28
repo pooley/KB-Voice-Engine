@@ -1,9 +1,9 @@
-#include "klubbot/PitchCorrector.h"
+#include "kbve/PitchCorrector.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace klubbot {
+namespace kbve {
 
 namespace {
 constexpr double kForgetSeconds = 0.3;  // silence au-delà duquel la note en cours est oubliée
@@ -89,4 +89,4 @@ double PitchCorrector::update(bool voiced, double midi) noexcept {
     return offset_;
 }
 
-}  // namespace klubbot
+}  // namespace kbve

@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace klubbot {
+namespace kbve {
 
 /// Filtre biquadratique : formules classiques des égaliseurs (transformation bilinéaire avec
 /// précompensation de la fréquence), calcul en double précision, forme directe transposée II.
@@ -71,4 +71,4 @@ private:
     double s1_ = 0.0, s2_ = 0.0;
 };
 
-}  // namespace klubbot
+}  // namespace kbve

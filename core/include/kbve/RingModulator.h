@@ -1,11 +1,11 @@
 #pragma once
 #include <vector>
 
-#include "klubbot/Module.h"
-#include "klubbot/util/Biquad.h"
-#include "klubbot/util/SmoothedValue.h"
+#include "kbve/Module.h"
+#include "kbve/util/Biquad.h"
+#include "kbve/util/SmoothedValue.h"
 
-namespace klubbot {
+namespace kbve {
 
 /// Réglages du modulateur en anneau.
 struct RingModulatorParams {
@@ -62,4 +62,4 @@ private:
     const float* pitchBus_ = nullptr;
 };
 
-}  // namespace klubbot
+}  // namespace kbve

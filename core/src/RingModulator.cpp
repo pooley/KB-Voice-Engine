@@ -1,10 +1,10 @@
-#include "klubbot/RingModulator.h"
+#include "kbve/RingModulator.h"
 
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
 
-namespace klubbot {
+namespace kbve {
 
 namespace {
 constexpr double kTwoPi = 6.283185307179586476925286766559;
@@ -70,4 +70,4 @@ void RingModulator::process(float* const* channels, int numChannels, int numFram
     }
 }
 
-}  // namespace klubbot
+}  // namespace kbve

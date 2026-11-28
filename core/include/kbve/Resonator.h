@@ -1,11 +1,11 @@
 #pragma once
 #include <vector>
 
-#include "klubbot/Module.h"
-#include "klubbot/util/FractionalDelay.h"
-#include "klubbot/util/SmoothedValue.h"
+#include "kbve/Module.h"
+#include "kbve/util/FractionalDelay.h"
+#include "kbve/util/SmoothedValue.h"
 
-namespace klubbot {
+namespace kbve {
 
 /// Réglages du résonateur.
 struct ResonatorParams {
@@ -46,4 +46,4 @@ private:
     std::vector<FractionalDelay> delays_;  ///< une boucle par canal
 };
 
-}  // namespace klubbot
+}  // namespace kbve

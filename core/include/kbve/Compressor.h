@@ -2,10 +2,10 @@
 #include <array>
 #include <vector>
 
-#include "klubbot/Module.h"
-#include "klubbot/util/SmoothedValue.h"
+#include "kbve/Module.h"
+#include "kbve/util/SmoothedValue.h"
 
-namespace klubbot {
+namespace kbve {
 
 /// Réglages du compresseur.
 struct CompressorParams {
@@ -64,4 +64,4 @@ private:
     int position_ = 0;
 };
 
-}  // namespace klubbot
+}  // namespace kbve

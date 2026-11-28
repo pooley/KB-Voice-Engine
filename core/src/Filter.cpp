@@ -1,10 +1,10 @@
-#include "klubbot/Filter.h"
+#include "kbve/Filter.h"
 
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
 
-namespace klubbot {
+namespace kbve {
 
 namespace {
 constexpr double kSmoothingSeconds = 0.02;  // transition des réglages : 20 ms, sans clic
@@ -59,4 +59,4 @@ void Filter::process(float* const* channels, int numChannels, int numFrames) noe
     }
 }
 
-}  // namespace klubbot
+}  // namespace kbve

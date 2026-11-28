@@ -2,13 +2,13 @@
 #include <cstddef>
 #include <vector>
 
-#include "klubbot/Module.h"
-#include "klubbot/PitchCorrector.h"
-#include "klubbot/util/Biquad.h"
-#include "klubbot/util/PitchDetector.h"
-#include "klubbot/util/SmoothedValue.h"
+#include "kbve/Module.h"
+#include "kbve/PitchCorrector.h"
+#include "kbve/util/Biquad.h"
+#include "kbve/util/PitchDetector.h"
+#include "kbve/util/SmoothedValue.h"
 
-namespace klubbot {
+namespace kbve {
 
 /// Réglages du module de hauteur.
 struct PitchParams {
@@ -118,4 +118,4 @@ private:
     float busHz_ = 0.0f;           ///< fondamentale de sortie publiée sur le bus
 };
 
-}  // namespace klubbot
+}  // namespace kbve

@@ -1,10 +1,10 @@
-#include "klubbot/Resonator.h"
+#include "kbve/Resonator.h"
 
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
 
-namespace klubbot {
+namespace kbve {
 
 namespace {
 constexpr double kSmoothingSeconds = 0.02;  // transition des réglages : 20 ms, sans clic
@@ -56,4 +56,4 @@ void Resonator::process(float* const* channels, int numChannels, int numFrames) 
     }
 }
 
-}  // namespace klubbot
+}  // namespace kbve

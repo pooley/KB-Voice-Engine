@@ -1,9 +1,9 @@
-#include "klubbot/Compressor.h"
+#include "kbve/Compressor.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace klubbot {
+namespace kbve {
 
 namespace {
 constexpr double kAmountSmoothingSeconds = 0.02;
@@ -102,4 +102,4 @@ void Compressor::process(float* const* channels, int numChannels, int numFrames)
     }
 }
 
-}  // namespace klubbot
+}  // namespace kbve

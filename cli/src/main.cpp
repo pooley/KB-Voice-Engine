@@ -1,7 +1,7 @@
-// klubbot-render : traite un fichier WAV avec le moteur KlubBot, comme le ferait un hôte temps réel
+// kbve-render : traite un fichier WAV avec le moteur KB Voice Engine, comme le ferait un hôte temps réel
 // (blocs successifs de taille fixe). Sert aux tests et aux écoutes comparatives.
 //
-// Usage : klubbot-render <entrée.wav> <sortie.wav> [options]
+// Usage : kbve-render <entrée.wav> <sortie.wav> [options]
 //   --preset=klubbot_original     preset d'usine (--preset=liste pour les voir)
 //   --modules=pitch,compressor    chaîne partielle, dans l'ordre, réglée par le preset ; sans cette option :
 //                                 moteur complet. Modules : pitch, compressor, filter, ringmod, resonator,
@@ -19,7 +19,7 @@
 //   --snap-max=2.65               accroche de la correction, en demi-tons
 //   --intonation=1                écarts à la hauteur moyenne multipliés (2 = voix chantée)
 //   --syllable-gap=0              > 0 : nouvelle note après une coupure non voisée de cette durée, en ms
-//   --set=band.shelfDb=8,...      n'importe quel réglage exposé (klubbot/Parameters.h), appliqué en dernier
+//   --set=band.shelfDb=8,...      n'importe quel réglage exposé (kbve/Parameters.h), appliqué en dernier
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -29,23 +29,23 @@
 #include <vector>
 
 #include "WavFile.h"
-#include "klubbot/Chain.h"
-#include "klubbot/Engine.h"
-#include "klubbot/Parameters.h"
-#include "klubbot/Presets.h"
+#include "kbve/Chain.h"
+#include "kbve/Engine.h"
+#include "kbve/Parameters.h"
+#include "kbve/Presets.h"
 
 namespace {
 
 void usage() {
     std::fprintf(stderr,
-                 "Usage : klubbot-render <entree.wav> <sortie.wav> [--preset=klubbot_original] [--modules=...]"
+                 "Usage : kbve-render <entree.wav> <sortie.wav> [--preset=klubbot_original] [--modules=...]"
                  " [--block=512] [--pitch-shift=4.44] [--formant-follow=1] [--no-correction]"
                  " [--correction-smoothing=50] [--ringmod-phase=0] [--resonator-freq=119.587]\n");
 }
 
 void listPresets() {
     std::fprintf(stderr, "Presets d'usine :\n");
-    for (const auto& p : klubbot::presets::factoryPresets()) std::fprintf(stderr, "  %-20s %s\n", p.id, p.name);
+    for (const auto& p : kbve::presets::factoryPresets()) std::fprintf(stderr, "  %-20s %s\n", p.id, p.name);
 }
 
 /// Valeur d'une option « --nom=valeur », ou nullptr si absente.
@@ -74,7 +74,7 @@ std::vector<std::string> split(const std::string& s, char sep) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    using namespace klubbot;
+    using namespace kbve;
     if (argc >= 2 && std::string(argv[1]) == "--preset=liste") { listPresets(); return 0; }
     if (argc < 3) { usage(); return 2; }
     const std::string inputPath = argv[1], outputPath = argv[2];

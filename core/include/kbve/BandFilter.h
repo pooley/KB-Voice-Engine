@@ -1,11 +1,11 @@
 #pragma once
 #include <vector>
 
-#include "klubbot/Filter.h"
-#include "klubbot/Module.h"
-#include "klubbot/util/SmoothedValue.h"
+#include "kbve/Filter.h"
+#include "kbve/Module.h"
+#include "kbve/util/SmoothedValue.h"
 
-namespace klubbot {
+namespace kbve {
 
 /// Réglages du filtre de bande.
 struct BandFilterParams {
@@ -45,4 +45,4 @@ private:
     std::vector<float*> dryPointers_;
 };
 
-}  // namespace klubbot
+}  // namespace kbve

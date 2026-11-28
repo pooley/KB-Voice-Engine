@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace klubbot {
+namespace kbve {
 
 /// Ligne à retard circulaire, lue à un retard fractionnaire par interpolation d'Hermite sur 4 points
 /// (Catmull-Rom) : accord précis des résonances, quel que soit le retard.
@@ -56,4 +56,4 @@ private:
     std::size_t write_ = 0;
 };
 
-}  // namespace klubbot
+}  // namespace kbve

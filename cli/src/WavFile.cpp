@@ -5,7 +5,7 @@
 #include <fstream>
 #include <iterator>
 
-namespace klubbot::cli {
+namespace kbve::cli {
 
 namespace {
 
@@ -115,4 +115,4 @@ bool writeWavFloat(const std::string& path, const AudioFile& in, std::string& er
     return true;
 }
 
-}  // namespace klubbot::cli
+}  // namespace kbve::cli

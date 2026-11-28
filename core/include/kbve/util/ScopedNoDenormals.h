@@ -8,29 +8,29 @@
 
 #if defined(_M_X64) || defined(_M_IX86) || defined(__x86_64__) || defined(__i386__)
 #include <xmmintrin.h>
-#define KLUBBOT_DENORMALS_X86 1
+#define KBVE_DENORMALS_X86 1
 #elif defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
-#define KLUBBOT_DENORMALS_ARM64 1
+#define KBVE_DENORMALS_ARM64 1
 #endif
 
-namespace klubbot {
+namespace kbve {
 
 class ScopedNoDenormals {
 public:
     ScopedNoDenormals() noexcept {
-#if defined(KLUBBOT_DENORMALS_X86)
+#if defined(KBVE_DENORMALS_X86)
         saved_ = _mm_getcsr();
         _mm_setcsr(saved_ | 0x8040u);  // bit 15 : flush-to-zero, bit 6 : denormals-are-zero
-#elif defined(KLUBBOT_DENORMALS_ARM64)
+#elif defined(KBVE_DENORMALS_ARM64)
         __asm__ __volatile__("mrs %0, fpcr" : "=r"(saved_));
         __asm__ __volatile__("msr fpcr, %0" : : "r"(saved_ | (1ull << 24)));  // FZ
 #endif
     }
 
     ~ScopedNoDenormals() {
-#if defined(KLUBBOT_DENORMALS_X86)
+#if defined(KBVE_DENORMALS_X86)
         _mm_setcsr(saved_);
-#elif defined(KLUBBOT_DENORMALS_ARM64)
+#elif defined(KBVE_DENORMALS_ARM64)
         __asm__ __volatile__("msr fpcr, %0" : : "r"(saved_));
 #endif
     }
@@ -39,11 +39,11 @@ public:
     ScopedNoDenormals& operator=(const ScopedNoDenormals&) = delete;
 
 private:
-#if defined(KLUBBOT_DENORMALS_X86)
+#if defined(KBVE_DENORMALS_X86)
     unsigned int saved_ = 0;
-#elif defined(KLUBBOT_DENORMALS_ARM64)
+#elif defined(KBVE_DENORMALS_ARM64)
     unsigned long long saved_ = 0;
 #endif
 };
 
-}  // namespace klubbot
+}  // namespace kbve

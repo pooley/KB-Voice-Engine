@@ -1,4 +1,4 @@
-# KlubBot Voice Engine
+# KB Voice Engine
 
 Moteur de voix de robot pour le stream : un seul filtre qui transforme une source audio (micro, TTS…)
 en voix de robot, à partir de presets que l'on peut retoucher et enregistrer.
@@ -46,7 +46,7 @@ bienvenues.
 Vous avez réglé une voix qui vous plaît, ou amélioré l'un des presets ? Proposez-la : je peux l'inclure
 dans le plugin, comme nouveau preset ou comme correction d'un preset existant. Vos presets personnels sont
 enregistrés dans le fichier `presets.json` du dossier de configuration d'OBS
-(`%APPDATA%\obs-studio\plugin_config\klubbot-voice-engine\` sous Windows) : joignez-le à une issue, avec le
+(`%APPDATA%\obs-studio\plugin_config\kb-voice-engine\` sous Windows) : joignez-le à une issue, avec le
 nom du preset et la voix qu'il doit évoquer.
 
 ## Organisation
@@ -54,7 +54,7 @@ nom du preset et la voix qu'il doit évoquer.
 | Dossier | Contenu | Licence |
 |---|---|---|
 | [`core/`](core/) | cœur DSP : modules, chaîne, presets | MIT |
-| [`cli/`](cli/) | `klubbot-render` : traite un fichier WAV avec le moteur | MIT |
+| [`cli/`](cli/) | `kbve-render` : traite un fichier WAV avec le moteur | MIT |
 | [`tests/`](tests/) | tests du cœur | MIT |
 | [`obs/`](obs/) | filtre audio OBS natif | GPL v2 ou ultérieure |
 

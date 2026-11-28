@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace klubbot::cli {
+namespace kbve::cli {
 
 /// Audio en mémoire, un tableau par canal.
 struct AudioFile {
@@ -22,4 +22,4 @@ bool readWav(const std::string& path, AudioFile& out, std::string& error);
 /// Écrit un fichier WAV en flottant 32 bits. En cas d'échec, renvoie false et décrit le problème.
 bool writeWavFloat(const std::string& path, const AudioFile& in, std::string& error);
 
-}  // namespace klubbot::cli
+}  // namespace kbve::cli

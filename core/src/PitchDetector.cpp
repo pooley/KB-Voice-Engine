@@ -1,9 +1,9 @@
-#include "klubbot/util/PitchDetector.h"
+#include "kbve/util/PitchDetector.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace klubbot {
+namespace kbve {
 
 namespace {
 constexpr double kAnalysisRateHz = 11025.0;  // cadence visée après décimation
@@ -104,4 +104,4 @@ void PitchDetector::analyze(long long time, Estimate& out) noexcept {
     out.centerTime = startTime + static_cast<long long>((window_ + best + shift) * decimation_ / 2.0);
 }
 
-}  // namespace klubbot
+}  // namespace kbve

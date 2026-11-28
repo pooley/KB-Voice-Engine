@@ -1,10 +1,10 @@
-#include "klubbot/BandFilter.h"
+#include "kbve/BandFilter.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 
-namespace klubbot {
+namespace kbve {
 
 namespace {
 constexpr double kSmoothingSeconds = 0.02;
@@ -91,4 +91,4 @@ void BandFilter::process(float* const* channels, int numChannels, int numFrames)
     }
 }
 
-}  // namespace klubbot
+}  // namespace kbve

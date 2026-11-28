@@ -1,8 +1,8 @@
-#include "klubbot/Engine.h"
+#include "kbve/Engine.h"
 
 #include <algorithm>
 
-namespace klubbot {
+namespace kbve {
 
 Engine::Engine() {
     chain_.add(pitch_);
@@ -66,4 +66,4 @@ void Engine::setParams(const EngineParams& params) noexcept {
     bandFilter_.setParams(bandFilter);
 }
 
-}  // namespace klubbot
+}  // namespace kbve

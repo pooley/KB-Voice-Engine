@@ -2,9 +2,9 @@
 #include <cstddef>
 #include <vector>
 
-#include "klubbot/util/Biquad.h"
+#include "kbve/util/Biquad.h"
 
-namespace klubbot {
+namespace kbve {
 
 /// Estimation de la hauteur d'une voix par la méthode YIN (de Cheveigné et Kawahara, 2002).
 ///
@@ -44,4 +44,4 @@ private:
     long long received_ = 0;     ///< échantillons d'entrée reçus
 };
 
-}  // namespace klubbot
+}  // namespace kbve

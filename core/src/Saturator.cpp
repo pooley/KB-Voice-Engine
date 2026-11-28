@@ -1,10 +1,10 @@
-#include "klubbot/Saturator.h"
+#include "kbve/Saturator.h"
 
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
 
-namespace klubbot {
+namespace kbve {
 
 namespace {
 constexpr double kSmoothingSeconds = 0.02;
@@ -71,4 +71,4 @@ void Saturator::process(float* const* channels, int numChannels, int numFrames) 
     }
 }
 
-}  // namespace klubbot
+}  // namespace kbve

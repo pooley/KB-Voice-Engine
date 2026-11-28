@@ -1,6 +1,6 @@
 /*
-KlubBot Voice Engine - filtre audio OBS
-Copyright (C) 2026 KlubBot Voice Engine contributors
+KB Voice Engine - filtre audio OBS
+Copyright (C) 2026 KB Voice Engine contributors
 
 This program is free software; you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -18,5 +18,5 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #pragma once
 
-/// Déclare le filtre audio « KlubBot Voice Engine » auprès d'OBS (appelé au chargement du module).
-void registerKlubBotFilter();
+/// Déclare le filtre audio « KB Voice Engine » auprès d'OBS (appelé au chargement du module).
+void registerVoiceEngineFilter();

@@ -1,7 +1,7 @@
 #pragma once
 #include <cmath>
 
-namespace klubbot {
+namespace kbve {
 
 /// Lissage d'un réglage, échantillon par échantillon (filtre exponentiel du premier ordre).
 /// Évite les clics quand un réglage change pendant le traitement. Fil audio uniquement.
@@ -33,4 +33,4 @@ private:
     double target_ = 0.0;
 };
 
-}  // namespace klubbot
+}  // namespace kbve

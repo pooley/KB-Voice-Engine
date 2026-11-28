@@ -1,10 +1,10 @@
-#include "klubbot/Pitch.h"
+#include "kbve/Pitch.h"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 
-namespace klubbot {
+namespace kbve {
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
@@ -411,4 +411,4 @@ void Pitch::process(float* const* channels, int numChannels, int numFrames) noex
     }
 }
 
-}  // namespace klubbot
+}  // namespace kbve

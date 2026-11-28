@@ -1,17 +1,17 @@
 #pragma once
 #include <vector>
 
-#include "klubbot/BandFilter.h"
-#include "klubbot/Bitcrusher.h"
-#include "klubbot/Chain.h"
-#include "klubbot/Compressor.h"
-#include "klubbot/Filter.h"
-#include "klubbot/Pitch.h"
-#include "klubbot/Resonator.h"
-#include "klubbot/RingModulator.h"
-#include "klubbot/Saturator.h"
+#include "kbve/BandFilter.h"
+#include "kbve/Bitcrusher.h"
+#include "kbve/Chain.h"
+#include "kbve/Compressor.h"
+#include "kbve/Filter.h"
+#include "kbve/Pitch.h"
+#include "kbve/Resonator.h"
+#include "kbve/RingModulator.h"
+#include "kbve/Saturator.h"
 
-namespace klubbot {
+namespace kbve {
 
 /// Réglages complets du moteur : ce qu'un preset définit. Chaque module peut être coupé ; les trois
 /// derniers sont coupés par défaut.
@@ -74,4 +74,4 @@ private:
     std::vector<float> pitchBus_;
 };
 
-}  // namespace klubbot
+}  // namespace kbve

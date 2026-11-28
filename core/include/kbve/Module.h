@@ -1,5 +1,5 @@
 #pragma once
-// Interface commune des modules du moteur KlubBot.
+// Interface commune des modules du moteur KB Voice Engine.
 //
 // Règles valables pour tous les modules :
 // - prepare() alloue tout ce qui est nécessaire. process() n'alloue jamais, ne verrouille jamais et
@@ -10,7 +10,7 @@
 // - Les réglages sont appliqués dans le fil audio, entre deux appels à process(). Transmettre les
 //   réglages venus d'autres fils (interface, automatisation) est le rôle de la couche hôte.
 
-namespace klubbot {
+namespace kbve {
 
 /// Conditions de traitement fixées par l'hôte avant de traiter.
 struct ProcessSpec {
@@ -37,4 +37,4 @@ public:
     virtual int latencySamples() const noexcept { return 0; }
 };
 
-}  // namespace klubbot
+}  // namespace kbve

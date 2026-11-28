@@ -1,4 +1,4 @@
-# Filtre audio OBS natif du moteur KlubBot (GPL v2 ou ultérieure, comme libobs).
+# Filtre audio OBS natif du moteur KB Voice Engine (GPL v2 ou ultérieure, comme libobs).
 # Construit à partir du modèle officiel obsproject/obs-plugintemplate (cmake/, CMakePresets.json).
 #
 # Windows :
@@ -19,14 +19,14 @@ include(defaults)
 include(helpers)
 
 # Cœur DSP du moteur (MIT), commun à toutes les versions : tout le son est là.
-add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../core" "${CMAKE_CURRENT_BINARY_DIR}/klubbot_core")
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../core" "${CMAKE_CURRENT_BINARY_DIR}/kbve_core")
 
 add_library(${CMAKE_PROJECT_NAME} MODULE)
 
 find_package(libobs REQUIRED)
-target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OBS::libobs klubbot_core)
+target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OBS::libobs kbve_core)
 target_compile_features(${CMAKE_PROJECT_NAME} PRIVATE cxx_std_17)
 
-target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.cpp src/klubbot-filter.cpp src/klubbot-filter.h)
+target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.cpp src/kbve-filter.cpp src/kbve-filter.h)
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})

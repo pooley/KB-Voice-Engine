@@ -33,13 +33,13 @@
     },
     "platformConfig": {
         "macos": {
-            "bundleId": "org.klubbot.voice-engine"
+            "bundleId": "org.kbvoiceengine.obs"
         }
     },
-    "name": "klubbot-voice-engine",
-    "displayName": "KlubBot Voice Engine",
+    "name": "kb-voice-engine",
+    "displayName": "KB Voice Engine",
     "version": "0.1.0",
-    "author": "KlubBot Voice Engine contributors",
+    "author": "KB Voice Engine contributors",
     "website": "",
     "email": ""
 }

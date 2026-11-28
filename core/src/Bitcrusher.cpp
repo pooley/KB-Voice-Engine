@@ -1,10 +1,10 @@
-#include "klubbot/Bitcrusher.h"
+#include "kbve/Bitcrusher.h"
 
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
 
-namespace klubbot {
+namespace kbve {
 
 namespace {
 constexpr double kSmoothingSeconds = 0.02;
@@ -49,4 +49,4 @@ void Bitcrusher::process(float* const* channels, int numChannels, int numFrames)
     }
 }
 
-}  // namespace klubbot
+}  // namespace kbve

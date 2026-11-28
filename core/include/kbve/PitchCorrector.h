@@ -1,6 +1,6 @@
 #pragma once
 
-namespace klubbot {
+namespace kbve {
 
 /// Réglages de la correction de hauteur.
 struct CorrectionParams {
@@ -62,4 +62,4 @@ private:
     int unvoicedRun_ = 0;
 };
 
-}  // namespace klubbot
+}  // namespace kbve

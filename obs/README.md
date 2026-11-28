@@ -1,4 +1,4 @@
-# Filtre OBS « KlubBot Voice Engine »
+# Filtre OBS « KB Voice Engine »
 
 Filtre audio natif pour OBS Studio, autour du cœur du moteur ([`../core/`](../core/)). Construit à partir
 du modèle officiel [obsproject/obs-plugintemplate](https://github.com/obsproject/obs-plugintemplate)
@@ -23,12 +23,12 @@ plugin a besoin. Le plugin construit avec OBS 31.1.1 fonctionne avec les version
 cmake --install build_x64 --config RelWithDebInfo
 ```
 
-Le plugin s'installe dans `C:\ProgramData\obs-studio\plugins\klubbot-voice-engine\`. Redémarre OBS pour le
+Le plugin s'installe dans `C:\ProgramData\obs-studio\plugins\kb-voice-engine\`. Redémarre OBS pour le
 charger.
 
 ## Utiliser
 
-Dans les filtres d'une source audio : **+** → **KlubBot Voice Engine**.
+Dans les filtres d'une source audio : **+** → **KB Voice Engine**.
 
 - Cadre **Preset**, comme dans un plugin audio :
   - la liste propose les presets d'usine (KlubBot Original, Assistante douce, Roger Roger, Centurion de chrome,
@@ -41,7 +41,7 @@ Dans les filtres d'une source audio : **+** → **KlubBot Voice Engine**.
     reçoit un numéro ; aucun preset n'est remplacé) ;
   - filet de sécurité : des retouches abandonnées (changement de preset, annulation) sont gardées dans le preset
     « Réglages précédents (perso) ».
-  Les presets perso sont dans `presets.json`, dossier `plugin_config/klubbot-voice-engine` de la configuration
+  Les presets perso sont dans `presets.json`, dossier `plugin_config/kb-voice-engine` de la configuration
   d'OBS, et servent à toutes les sources.
 - Un groupe par module, dans l'ordre de la chaîne : **Hauteur**, **Correction de hauteur**, **Compresseur**,
   **Coupe-bas**, **Modulateur en anneau**, **Résonateur**, **Saturation**, **Bitcrusher**, **Filtre de bande**.

@@ -1,9 +1,9 @@
 #pragma once
 #include <vector>
 
-#include "klubbot/Module.h"
+#include "kbve/Module.h"
 
-namespace klubbot {
+namespace kbve {
 
 /// Chaîne de modules traités dans l'ordre d'ajout : c'est le moteur vu par un hôte.
 /// La chaîne ne possède pas les modules : leur propriétaire (preset, hôte) les garde en vie.
@@ -29,4 +29,4 @@ private:
     ProcessSpec spec_;
 };
 
-}  // namespace klubbot
+}  // namespace kbve
