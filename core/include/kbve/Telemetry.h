@@ -48,4 +48,41 @@ struct PitchFrame {
 /// Environ 1,5 s de mesures à 44,1 kHz (une toutes les 128 entrées) : le lecteur a de la marge.
 using PitchTelemetry = TelemetryQueue<PitchFrame, 512>;
 
+/// File d'échantillons audio du fil audio vers un fil d'affichage, par paquets : un seul écrivain, un seul
+/// lecteur, ni verrou ni allocation. File pleine : les échantillons en trop sont perdus, le traitement n'attend
+/// jamais.
+template <std::size_t Capacity>
+class SampleQueue {
+    static_assert(Capacity >= 2 && (Capacity & (Capacity - 1)) == 0, "capacité : puissance de deux");
+
+public:
+    /// Fil audio. Renvoie le nombre d'échantillons gardés.
+    std::size_t push(const float* data, std::size_t count) noexcept {
+        const std::size_t head = head_.load(std::memory_order_relaxed);
+        const std::size_t room = Capacity - (head - tail_.load(std::memory_order_acquire));
+        const std::size_t n = count < room ? count : room;
+        for (std::size_t i = 0; i < n; ++i) samples_[(head + i) & (Capacity - 1)] = data[i];
+        head_.store(head + n, std::memory_order_release);
+        return n;
+    }
+
+    /// Fil d'affichage. Renvoie le nombre d'échantillons lus (au plus `max`).
+    std::size_t pop(float* out, std::size_t max) noexcept {
+        const std::size_t tail = tail_.load(std::memory_order_relaxed);
+        const std::size_t available = head_.load(std::memory_order_acquire) - tail;
+        const std::size_t n = max < available ? max : available;
+        for (std::size_t i = 0; i < n; ++i) out[i] = samples_[(tail + i) & (Capacity - 1)];
+        tail_.store(tail + n, std::memory_order_release);
+        return n;
+    }
+
+private:
+    std::array<float, Capacity> samples_{};
+    std::atomic<std::size_t> head_{0};
+    std::atomic<std::size_t> tail_{0};
+};
+
+/// Voix d'entrée du moteur (canaux mélangés), pour les vues qui la retraitent : environ 1,5 s à 44,1 kHz.
+using AudioTelemetry = SampleQueue<65536>;
+
 }  // namespace kbve

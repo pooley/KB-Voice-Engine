@@ -56,14 +56,31 @@ public:
     void prepare(const ProcessSpec& spec);
     void reset() noexcept { chain_.reset(); }
     void process(float* const* channels, int numChannels, int numFrames) noexcept {
+        if (inputTelemetry_ != nullptr) tapInput(channels, numChannels, numFrames);
         chain_.process(channels, numChannels, numFrames);
     }
     int latencySamples() const noexcept { return chain_.latencySamples(); }
 
+    /// Modules dans l'ordre de la chaîne, par le préfixe de leurs réglages (« pitch », « compressor »…).
+    static constexpr int kStages = 8;
+    static const char* stageModule(int stage) noexcept;
+
+    /// Comme process(), en recopiant le premier canal après chaque module : stages[k] reçoit la sortie du module
+    /// stageModule(k). Pour les vues, qui montrent ce qui entre dans un module et ce qui en sort.
+    void processStages(float* const* channels, int numChannels, int numFrames, float* const* stages) noexcept {
+        chain_.process(channels, numChannels, numFrames, stages);
+    }
+
     /// Mesures de hauteur pour l'affichage (voir Pitch::setTelemetry). Sans effet sur le son.
     void setPitchTelemetry(PitchTelemetry* telemetry) noexcept { pitch_.setTelemetry(telemetry); }
 
+    /// Voix d'entrée pour l'affichage (canaux mélangés, avant tout traitement). Sans effet sur le son.
+    void setInputTelemetry(AudioTelemetry* telemetry) noexcept { inputTelemetry_ = telemetry; }
+
 private:
+    void tapInput(const float* const* channels, int numChannels, int numFrames) noexcept;
+
+    AudioTelemetry* inputTelemetry_ = nullptr;
     EngineParams params_;
     Pitch pitch_;
     Compressor compressor_;

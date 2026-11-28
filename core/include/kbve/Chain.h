@@ -20,6 +20,10 @@ public:
     /// Traite en place. Les blocs plus longs que maxBlockSize sont découpés, sans effet sur le
     /// résultat puisque chaque module est indépendant du découpage. Dénormalisés désactivés.
     void process(float* const* channels, int numChannels, int numFrames) noexcept;
+    /// Comme process(), en recopiant aussi le premier canal après chaque module : stages[k] (numFrames
+    /// échantillons) reçoit la sortie du k-ième module. Pour l'affichage ; le son est le même.
+    void process(float* const* channels, int numChannels, int numFrames, float* const* stages) noexcept;
+    std::size_t size() const noexcept { return modules_.size(); }
 
     /// Latence totale de la chaîne, en échantillons.
     int latencySamples() const noexcept;

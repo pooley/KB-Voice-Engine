@@ -66,4 +66,25 @@ void Engine::setParams(const EngineParams& params) noexcept {
     bandFilter_.setParams(bandFilter);
 }
 
+const char* Engine::stageModule(int stage) noexcept {
+    static const char* const names[kStages] = {"pitch",     "compressor", "filter",     "ringmod",
+                                               "resonator", "saturator",  "bitcrusher", "band"};
+    return stage >= 0 && stage < kStages ? names[stage] : "";
+}
+
+void Engine::tapInput(const float* const* channels, int numChannels, int numFrames) noexcept {
+    // Canaux mélangés par paquets, dans un tampon sur la pile : ni allocation ni attente.
+    float mono[256];
+    const int nch = std::max(1, numChannels);
+    for (int start = 0; start < numFrames; start += 256) {
+        const int n = std::min(256, numFrames - start);
+        for (int i = 0; i < n; ++i) {
+            float sum = 0.0f;
+            for (int c = 0; c < numChannels; ++c) sum += channels[c][start + i];
+            mono[i] = sum / static_cast<float>(nch);
+        }
+        inputTelemetry_->push(mono, static_cast<std::size_t>(n));
+    }
+}
+
 }  // namespace kbve
