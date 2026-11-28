@@ -43,27 +43,81 @@ Dans les filtres d'une source audio : **+** → **KB Voice Engine**.
     « Réglages précédents (perso) ».
   Les presets perso sont dans `presets.json`, dossier `plugin_config/kb-voice-engine` de la configuration
   d'OBS, et servent à toutes les sources.
-- Un groupe par module, dans l'ordre de la chaîne : **Hauteur**, **Correction de hauteur**, **Compresseur**,
+- Les modules en accordéon, dans l'ordre de la chaîne : **Hauteur**, **Correction de hauteur**, **Compresseur**,
   **Coupe-bas**, **Modulateur en anneau**, **Résonateur**, **Saturation**, **Bitcrusher**, **Filtre de bande**.
-  La case du groupe active ou coupe le module ; ses curseurs le règlent, en direct et sans clic.
+  - La case du titre montre et change l'état du module (actif ou coupé), même replié.
+  - **Régler ▸** déplie ses curseurs (le module ouvert jusque-là se replie) ; **Replier ▴** les range. Les
+    curseurs règlent le son en direct et sans clic.
+  - Le panneau d'affichage suit : il montre la vue du module ouvert.
+  - Un module coupé a son contenu grisé (comportement d'OBS) : on l'active pour le régler.
 
 Latence : environ 24 ms (OBS ne la compense pas, comme pour tout filtre audio).
+
+Lisibilité des vues : les courbes gardent leurs rôles (voix d'origine en gris, preset en trace large, réglage
+en cours en trait vif) ; un liseré de la couleur du fond détache le trait vif et la voix d'origine de ce
+qu'ils croisent, et les zones sont d'un gris neutre qui ne noie aucune courbe.
 
 ## Panneau d'affichage
 
 Bouton **Afficher le panneau**, en tête de la fenêtre du filtre (ou menu **Docks** → **KB Voice Engine**) :
-un panneau ancrable qui montre en direct ce que fait un module du filtre choisi (liste **Filtre**, une entrée
-par source qui porte le filtre ; liste **Vue**). La fenêtre du filtre ne sait pas dessiner, d'où ce panneau :
-ancré à côté d'elle, il montre l'effet des curseurs pendant qu'on les tire.
+un panneau ancrable qui montre en direct ce que fait un module du filtre choisi. La fenêtre du filtre ne sait
+pas dessiner, d'où ce panneau : ancré à côté d'elle, il montre l'effet des curseurs pendant qu'on les tire.
+- Le **nom de la vue**, en tête, ouvre la liste des vues (clic, ou clic droit n'importe où). Ouvrir un module
+  dans la fenêtre du filtre affiche aussi sa vue.
+- La liste **Filtre** n'apparaît que si plusieurs sources portent le filtre.
+- Prévu pour un panneau étroit (320 px et plus) : quand la place manque, les informations secondaires
+  disparaissent (description, mesures en trop, noms de zones) plutôt que de tout rétrécir.
+
+Toutes les vues partagent le même cadre, de haut en bas :
+1. **Nom** du module et **état**, toujours en haut à droite : **En direct** (voix reçue), **En pause** (la voix
+   s'est tue : la vue s'arrête sur la dernière phrase, on peut régler sur elle), **Pas de signal** (aucune voix
+   reçue : une phrase dit quoi faire), **Inactif** (module coupé : le tracé reste, estompé).
+2. **Légende**, la même partout : **Entrée** (gris : la voix qui entre dans le module), **Preset** (trace large,
+   bleu soutenu : les valeurs enregistrées), **Réglage en cours** (trait fin, bleu clair, par-dessus). Sans
+   retouche, le trait court dans la trace.
+3. **Mesures** : quelques valeurs clés, en gras ; quand le réglage en cours diffère du preset, la valeur du
+   preset est rappelée (« Coupure 460 → 900 Hz »).
+4. **Description** : ce que fait le module, en une phrase sans chiffres. Pendant un geste, elle cède la place à
+   l'explication du réglage qui bouge, avec son effet mesuré (« Fréquence 900 Hz : graves −28 dB, médiums
+   −13 dB »), et la mesure de ce réglage est soulignée ; le tout s'efface trois secondes après le dernier geste.
+5. Le **tracé**, puis son axe. Le pointeur affiche les valeurs exactes en un point.
+
+Un réglage qui change ne fait pas sauter les courbes : elles glissent vers leur nouvelle forme en un cinquième de
+seconde. Le panneau ne se redessine que si ce qu'il montre change (voix reçue, réglage, animation en cours) :
+en pause, il ne coûte rien.
 
 Vue **Hauteur** :
-- **Voix d'origine** (gris) : la hauteur détectée de la source.
-- **Réglage en cours** (trait vif) et **Preset enregistré** (trace large et claire, dessous) : la hauteur de
-  la voix produite. Les deux sont recalculées sur les dernières secondes à chaque retouche : on voit tout de
-  suite ce que change un réglage, même sur une phrase déjà passée. La courbe glisse vers sa nouvelle forme en
-  un cinquième de seconde, pour qu'on voie d'où elle part et où elle va. Sans retouche, le trait court dans la
-  trace.
-- **Notes permises** et **zone libre** (là où la voix garde ses inflexions), placées là où tombe la voix
-  transposée ; note du mode **monocorde** ; **hauteur moyenne** autour de laquelle l'intonation est amplifiée.
-- Quand la voix se tait, la vue s'arrête sur la dernière phrase : on peut régler sur elle. Le pointeur
-  affiche les valeurs exactes à un instant.
+- **Entrée** : la hauteur détectée de la source ; **Preset** et **Réglage en cours** : la hauteur de la voix
+  produite, recalculées sur les dernières secondes à chaque retouche (même sur une phrase déjà passée).
+- **Notes permises** (ou note du mode **monocorde**), placées là où tombe la voix transposée. La **zone
+  libre** et la **hauteur moyenne** n'apparaissent que le temps d'expliquer leur réglage.
+- Mesures : transposition, notes permises (ou monocorde, ou correction coupée), intonation, force.
+
+Vues des modules, une par module de la chaîne. Chacune montre ce qui entre dans le module et ce qui en sort, sur
+la dernière phrase :
+- **Compresseur** : l'enveloppe de la voix avant et après, et dessous le **gain appliqué** (sortie − entrée) :
+  sous 0 dB le module baisse, au-dessus il remonte. Mesures : écart entre passages forts et faibles (avant →
+  après), gain moyen, dosage.
+- **Coupe-bas** et **Filtre de bande** : la courbe du filtre (0 dB = inchangé) posée sur la silhouette de la voix
+  qui y entre ; les fréquences de coupure repérées sur l'axe ; l'effet par zone (« Graves −16 dB »).
+- **Résonateur** : les pics de résonance (fréquences repérées au-dessus) sur les harmoniques de la voix, à une
+  échelle plus serrée ; mesures : fréquence, harmoniques, durée pendant laquelle les résonances sonnent.
+- **Modulateur en anneau** : au ralenti, la voix, la porteuse et leur produit, en trois voies ; mesures :
+  fréquence de la porteuse (celle du moment si elle suit la voix), suivi, dosage.
+- **Saturation** : la courbe **Entrée** → **Sortie**, la diagonale « sans effet », le seuil où les crêtes
+  s'arrondissent, et la silhouette des niveaux de la voix ; mesures : intensité, part de la voix dans la courbe,
+  seuil, dosage.
+- **Bitcrusher** : au ralenti, la voix et ses marches (paliers de maintien, niveaux de quantification) ;
+  mesures : échantillonnage, résolution, dosage.
+
+Ces vues et la vue Timbre lisent des copies du moteur (le même code, mono) sur la voix des 3 dernières
+secondes : calculées seulement quand l'une d'elles est à l'écran.
+
+Vue **Timbre** :
+- Spectre moyen de la dernière phrase : **Entrée** (voix d'origine), **Preset** et **Réglage en cours**, niveaux
+  égalisés pour comparer le timbre et non le volume ; zones nommées (graves, médiums, présence, aigus).
+- **Brillance** (repère en pointillés) : le centre de gravité du spectre ; plus il est à droite, plus la voix est
+  claire. Mesures : la brillance comparée à la référence (le preset s'il est retouché, sinon la voix d'origine),
+  puis les deux zones qui changent le plus.
+- Tous les réglages du moteur agissent sur cette vue : un geste donne son effet sur la brillance
+  (« Coupe-bas · Fréquence 900 Hz : brillance 1027 → 1369 Hz »).

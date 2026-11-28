@@ -2,7 +2,15 @@
 # Sans bibliothèque graphique : chaque hôte fournit sa surface de dessin (kbve/viz/Canvas.h). Le panneau OBS
 # s'en sert aujourd'hui ; le plugin autonome reprendra les mêmes vues.
 add_library(kbve_viz STATIC
+  src/ChainView.cpp
+  src/CurveView.cpp
+  src/EnvelopeView.cpp
   src/PitchView.cpp
+  src/ResponseView.cpp
+  src/ScopeView.cpp
+  src/ShadowChain.cpp
+  src/Spectrum.cpp
+  src/SpectrumView.cpp
 )
 
 target_include_directories(kbve_viz PUBLIC include)

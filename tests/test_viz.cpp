@@ -3,19 +3,27 @@
 // - Les mesures ne changent rien au son.
 // - La vue de hauteur recalcule exactement la correction rendue par le moteur, et suit un changement de réglage.
 // - Un changement de réglage fait glisser les courbes, sans saut, même quand il se répète en pleine glissade.
+// - Le réglage qui vient de bouger, et lui seul, est expliqué avec sa valeur, puis l'explication s'efface.
 // - L'arrêt sur la dernière phrase la garde, même après un long silence.
+// - La vue du timbre : même voix produite à réglages égaux, effet d'un réglage mesuré et expliqué,
+//   dernière phrase gardée, recalcul au retour de la vue.
 // - Le dessin passe à toutes les tailles, sans valeur non finie.
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "kbve/Engine.h"
 #include "kbve/Presets.h"
 #include "kbve/Telemetry.h"
+#include "kbve/viz/ModuleViews.h"
 #include "kbve/viz/PitchView.h"
+#include "kbve/viz/ShadowChain.h"
+#include "kbve/viz/SpectrumView.h"
 
 namespace {
 
@@ -215,11 +223,20 @@ void testPauseKeepsLastPhrase() {
     CHECK(view.sample(view.size() - 1).voiced);
 }
 
-/// Surface de dessin de test : compte les tracés et vérifie que tout est fini.
+/// Surface de dessin de test : compte les tracés, garde les textes et vérifie que tout est fini et que chaque
+/// texte tient dans la vue (largeur approchée : 6 px par caractère, selon le rôle).
 class RecordingCanvas final : public kbve::viz::Canvas {
 public:
-    int polylines = 0, texts = 0;
+    using Style = kbve::viz::TextStyle;
+    int polylines = 0, polygons = 0, texts = 0;
     bool finite = true;
+    float width = 1e9f, height = 1e9f;  ///< taille de la vue : un texte qui en sort est compté
+    int overflows = 0;
+    std::vector<std::string> strings;
+
+    RecordingCanvas() = default;
+    RecordingCanvas(float w, float h) : width(w), height(h) {}
+
     void fillRect(float x, float y, float w, float h, kbve::viz::Color) override { check(x, y, w, h); }
     void strokeRect(float x, float y, float w, float h, kbve::viz::Color, float) override { check(x, y, w, h); }
     void line(kbve::viz::Point a, kbve::viz::Point b, kbve::viz::Color, float, bool) override { check(a.x, a.y, b.x, b.y); }
@@ -227,18 +244,42 @@ public:
         ++polylines;
         for (std::size_t i = 0; i < n; ++i) check(p[i].x, p[i].y, 0, 0);
     }
+    void fillPolygon(const kbve::viz::Point* p, std::size_t n, kbve::viz::Color) override {
+        ++polygons;
+        for (std::size_t i = 0; i < n; ++i) check(p[i].x, p[i].y, 0, 0);
+    }
     void dot(kbve::viz::Point c, float r, kbve::viz::Color) override { check(c.x, c.y, r, 0); }
-    void text(float x, float y, const char* s, kbve::viz::Color, kbve::viz::Align) override {
+    void text(float x, float y, const char* s, kbve::viz::Color, kbve::viz::Align align, Style style) override {
         ++texts;
         check(x, y, 0, 0);
         finite = finite && s != nullptr;
+        if (s == nullptr) return;
+        strings.emplace_back(s);
+        const float w = textWidth(s, style);
+        const float x0 = align == kbve::viz::Align::Left ? x : (align == kbve::viz::Align::Right ? x - w : x - 0.5f * w);
+        const float half = 0.5f * lineHeight(style);
+        if (x0 < -0.5f || x0 + w > width + 0.5f || y - half < -0.5f || y + half > height + 0.5f) ++overflows;
     }
-    float textWidth(const char* s) override { return 6.0f * static_cast<float>(std::strlen(s)); }
-    float lineHeight() override { return 14.0f; }
+    float textWidth(const char* s, Style style) override {
+        std::size_t chars = 0;
+        for (const char* p = s; *p; ++p) chars += (static_cast<unsigned char>(*p) & 0xC0) != 0x80 ? 1u : 0u;  // UTF-8
+        return scale(style) * 6.0f * static_cast<float>(chars);
+    }
+    float lineHeight(Style style) override { return scale(style) * 14.0f; }
     void clip(float, float, float, float) override {}
     void resetClip() override {}
 
+    /// Un texte dessiné contient `part`.
+    bool drew(const std::string& part) const {
+        for (const std::string& s : strings)
+            if (s.find(part) != std::string::npos) return true;
+        return false;
+    }
+
 private:
+    static float scale(Style style) {
+        return style == Style::Label ? 0.9f : (style == Style::Title ? 1.2f : (style == Style::Value ? 1.05f : 1.0f));
+    }
     void check(float a, float b, float c, float d) { finite = finite && std::isfinite(a) && std::isfinite(b) && std::isfinite(c) && std::isfinite(d); }
 };
 
@@ -250,19 +291,410 @@ void testDraw() {
     view.prepare(kRate);
     view.setSettings(pitchSettings(params), pitchSettings(params));
 
+    // Pas encore de voix : état « pas de signal », et une phrase qui dit quoi faire, pas un graphique vide.
+    const kbve::viz::PitchLabels labels;
+    CHECK(view.state() == kbve::viz::ViewState::NoSignal);
     RecordingCanvas empty;
-    view.draw(empty, 600.0f, 300.0f, kbve::viz::Theme::dark(), kbve::viz::PitchLabels{});
-    CHECK(empty.finite && empty.polylines == 0 && empty.texts > 0);  // en attente de voix
+    view.draw(empty, 600.0f, 300.0f, kbve::viz::Theme::dark(), labels);
+    CHECK(empty.finite && empty.polylines == 0 && empty.drew(labels.frame.noSignal) && empty.drew(labels.frame.noSignalHint));
 
+    const std::uint64_t before = view.revision();
     for (const auto& f : frames) view.push(f);
-    for (float w : {40.0f, 200.0f, 600.0f, 1600.0f})
+    CHECK(view.revision() != before && view.state() == kbve::viz::ViewState::Live);
+    for (float w : {40.0f, 200.0f, 320.0f, 420.0f, 560.0f, 1600.0f})
         for (float h : {30.0f, 160.0f, 400.0f}) {
-            RecordingCanvas c;
+            RecordingCanvas c(w, h);
             view.setPointer(true, 0.5f * w, 0.5f * h);
-            view.draw(c, w, h, kbve::viz::Theme::light(), kbve::viz::PitchLabels{});
+            view.draw(c, w, h, kbve::viz::Theme::light(), labels);
             CHECK(c.finite);
-            if (w >= 600.0f && h >= 160.0f) CHECK(c.polylines >= 3);  // voix d'origine, preset, réglage en cours
+            if (w >= 320.0f && h >= 160.0f) {
+                CHECK(c.polylines >= 3);  // voix d'origine, preset, réglage en cours
+                CHECK(c.overflows == 0);
+            }
         }
+
+    // Mesures : la transposition d'abord, puis les notes permises.
+    const std::vector<kbve::viz::Metric> m = view.metrics(labels);
+    CHECK(m.size() >= 2 && m[0].label == labels.shift && m[0].param == "pitch.shift" && m[1].label == labels.notes);
+    CHECK(m[0].value.find(labels.semitones) != std::string::npos && m[0].previous.empty());
+
+    // Module coupé : état « inactif », le tracé reste (estompé), la phrase le dit.
+    kbve::EngineParams off = params;
+    off.pitchEnabled = false;
+    view.setSettings(pitchSettings(off), pitchSettings(params));
+    CHECK(view.state() == kbve::viz::ViewState::Inactive);
+    RecordingCanvas c;
+    view.draw(c, 600.0f, 300.0f, kbve::viz::Theme::dark(), labels);
+    CHECK(c.drew(labels.frame.inactive) && c.polylines >= 3);
+}
+
+void testExplain() {
+    using Focus = kbve::viz::PitchView::Focus;
+    const kbve::EngineParams params = kbve::presets::klubbotOriginal();
+    std::vector<kbve::PitchFrame> frames;
+    renderEngine(params, voice(static_cast<int>(1.5 * kRate)), &frames);
+    kbve::viz::PitchView view;
+    view.prepare(kRate);
+    view.setSettings(pitchSettings(params), pitchSettings(params));
+    for (const auto& f : frames) view.push(f);
+    CHECK(view.focus() == Focus::None);
+    const kbve::viz::PitchLabels labels;
+
+    // Un seul réglage bouge : il est expliqué, avec sa valeur…
+    kbve::EngineParams tuned = params;
+    tuned.pitch.correction.intonation = 1.6;
+    view.setSettings(pitchSettings(tuned), pitchSettings(params));
+    CHECK(view.focus() == Focus::Intonation);
+    CHECK(view.explanation(labels).find("1.6") != std::string::npos);
+    CHECK(view.animating());  // glissade des courbes
+    {
+        // La mesure du geste montre la valeur du preset, puis la nouvelle.
+        bool found = false;
+        for (const kbve::viz::Metric& m : view.metrics(labels))
+            found = found || (m.param == "correction.intonation" && m.value.find("1.6") != std::string::npos && !m.previous.empty());
+        CHECK(found);
+    }
+    // …pendant le geste et un peu après, puis l'explication s'efface.
+    view.animate(kbve::viz::PitchView::kExplainSeconds);
+    CHECK(view.emphasis() == 1.0 && !view.animating());  // explication posée : rien ne bouge, rien à redessiner
+    view.animate(0.5 * kbve::viz::PitchView::kFadeSeconds);
+    CHECK(view.emphasis() > 0.0 && view.emphasis() < 1.0 && view.animating());
+    view.animate(kbve::viz::PitchView::kFadeSeconds);
+    CHECK(view.focus() == Focus::None && view.explanation(labels).empty());
+
+    // Force en pourcentage ; notes permises nommées.
+    tuned.pitch.correction.amount = 0.5;
+    view.setSettings(pitchSettings(tuned), pitchSettings(params));
+    CHECK(view.focus() == Focus::Amount && view.explanation(labels).find("50%") != std::string::npos);
+    tuned.pitch.correction.allowedNotes = (1u << 2) | (1u << 9);
+    view.setSettings(pitchSettings(tuned), pitchSettings(params));
+    CHECK(view.focus() == Focus::Notes && view.explanation(labels).find("D, A") != std::string::npos);
+
+    // Plusieurs réglages à la fois (modifications annulées) ou autre preset : rien à expliquer.
+    view.setSettings(pitchSettings(params), pitchSettings(params));
+    CHECK(view.focus() == Focus::None);
+    view.setSettings(pitchSettings(kbve::presets::rogerRoger()), pitchSettings(kbve::presets::rogerRoger()));
+    CHECK(view.focus() == Focus::None);
+
+    // Dessin pendant l'explication : la phrase s'affiche, rien de non fini.
+    kbve::EngineParams roger = kbve::presets::rogerRoger();
+    roger.pitch.shiftSemitones -= 1.0;
+    view.setSettings(pitchSettings(roger), pitchSettings(kbve::presets::rogerRoger()));
+    CHECK(view.focus() == Focus::Shift);
+    RecordingCanvas c;
+    view.draw(c, 600.0f, 300.0f, kbve::viz::Theme::dark(), labels);
+    CHECK(c.finite);
+}
+
+/// Chaîne d'ombre et vue alimentées comme le fait le panneau : voix par paquets, puis une image.
+struct ChainBench {
+    kbve::viz::ShadowChain chain;
+    void feed(const std::vector<float>& x) {
+        for (std::size_t start = 0; start < x.size(); start += 1470)
+            chain.push(x.data() + start, std::min<std::size_t>(1470, x.size() - start));
+    }
+    void settings(kbve::viz::ChainView& view, const kbve::EngineParams& current, const kbve::EngineParams& initial) {
+        chain.setSettings(current, initial);
+        view.setSettings(current, initial);
+    }
+    void step(kbve::viz::ChainView& view, double seconds) {
+        chain.update(seconds);
+        view.update(chain, seconds);
+    }
+};
+
+void testStages() {
+    // Le signal après chaque module ne change rien au son, et la chaîne d'ombre rend exactement le moteur.
+    const kbve::EngineParams params = kbve::presets::rogerRoger();
+    const std::vector<float> input = voice(static_cast<int>(1.5 * kRate));
+    kbve::Engine engine;
+    engine.setParams(params);
+    engine.prepare({kRate, 480, 1});
+    std::vector<float> plain = input, staged = input;
+    std::vector<std::vector<float>> stages(kbve::Engine::kStages, std::vector<float>(input.size()));
+    {
+        float* p[1] = {plain.data()};
+        engine.process(p, 1, static_cast<int>(plain.size()));
+    }
+    kbve::Engine twin;
+    twin.setParams(params);
+    twin.prepare({kRate, 480, 1});
+    {
+        float* p[1] = {staged.data()};
+        float* s[kbve::Engine::kStages];
+        for (int k = 0; k < kbve::Engine::kStages; ++k) s[k] = stages[static_cast<std::size_t>(k)].data();
+        twin.processStages(p, 1, static_cast<int>(staged.size()), s);
+    }
+    CHECK(std::memcmp(plain.data(), staged.data(), plain.size() * sizeof(float)) == 0);
+    CHECK(std::memcmp(stages.back().data(), staged.data(), plain.size() * sizeof(float)) == 0);
+    CHECK(std::string(kbve::Engine::stageModule(3)) == "ringmod");
+
+    kbve::viz::ShadowChain chain;
+    chain.prepare(kRate);
+    chain.setActive(true);
+    chain.setSettings(params, params);
+    for (std::size_t start = 0; start < input.size(); start += 1470)
+        chain.push(input.data() + start, std::min<std::size_t>(1470, input.size() - start));
+    chain.update(1.0);
+    CHECK(chain.processed() == static_cast<long long>(input.size()));
+    bool exact = true;
+    for (std::size_t i = 0; i < input.size(); ++i)
+        exact = exact && chain.at(kbve::viz::ShadowChain::Current, kbve::viz::ShadowChain::kStages, static_cast<long long>(i)) == plain[i];
+    CHECK(exact);
+    CHECK(chain.pitchHz(kbve::viz::ShadowChain::Current, static_cast<long long>(input.size()) - 1) > 100.0f);
+}
+
+void testSpectrum() {
+    using Curve = kbve::viz::SpectrumView::Curve;
+    const kbve::EngineParams params = kbve::presets::klubbotOriginal();
+    ChainBench bench;
+    bench.chain.prepare(kRate);
+    bench.chain.setActive(true);
+    kbve::viz::SpectrumView view;
+    view.prepare(kRate);
+    bench.settings(view, params, params);
+    CHECK(!view.hasData());
+    bench.feed(voice(static_cast<int>(2.5 * kRate)));
+    const auto t0 = std::chrono::steady_clock::now();
+    bench.step(view, 1.0);  // recalcul en attente : copies du moteur sur toute la voix gardée
+    std::printf("   (timbre : %.1f ms pour recalculer 2,5 s de voix)\n",
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    CHECK(view.hasData());
+    // Mêmes réglages : même voix produite, au bit près.
+    CHECK(view.brightness(Curve::Initial) == view.brightness(Curve::Current));
+    CHECK(view.brightness(Curve::Input) > 100.0 && view.brightness(Curve::Input) < 5000.0);
+
+    // Coupe-bas remonté : la voix s'éclaircit, l'effet est expliqué avec la brillance avant et après.
+    kbve::EngineParams brighter = params;
+    brighter.filter.frequencyHz = 800.0;
+    bench.settings(view, brighter, params);
+    CHECK(view.explained() == "filter.frequency");
+    const double before = view.shownDb(Curve::Current, 2);
+    const auto t1 = std::chrono::steady_clock::now();
+    bench.step(view, 0.3);  // après le délai entre deux recalculs : seule la voix du réglage en cours est retraitée
+    std::printf("   (timbre : %.1f ms pour un réglage retouché)\n",
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count());
+    CHECK(view.brightness(Curve::Current) > view.brightness(Curve::Initial) + 50.0);
+    CHECK(view.shownDb(Curve::Current, 2) == before);  // départ de la glissade : rien n'a sauté
+    const std::string text = view.explanation(kbve::viz::ViewLabels{});
+    CHECK(text.find("800\xC2\xA0Hz") != std::string::npos && text.find("\xE2\x86\x92") != std::string::npos);
+    // Mesures : la brillance d'abord, comparée au preset (retouché).
+    const std::vector<kbve::viz::Metric> m = view.metrics(kbve::viz::ViewLabels{});
+    CHECK(!m.empty() && m[0].label == kbve::viz::ViewLabels{}.brightness && !m[0].previous.empty());
+    bench.step(view, 1.0);
+    CHECK(view.shownDb(Curve::Current, 2) == view.levelDb(Curve::Current, 2));
+    CHECK(view.levelDb(Curve::Current, 2) < view.levelDb(Curve::Initial, 2));  // graves coupés
+
+    CHECK(view.state() == kbve::viz::ViewState::Live);
+
+    // Voix tue longtemps : la vue s'arrête sur la dernière phrase, puis plus rien ne change (ni à redessiner).
+    const std::vector<float> silence(static_cast<std::size_t>(5.0 * kRate), 0.0f);
+    bench.feed(silence);
+    bench.step(view, 1.0);
+    const double kept = view.brightness(Curve::Current);
+    const std::uint64_t revision = view.revision();
+    bench.feed(silence);
+    bench.step(view, 1.0);
+    CHECK(view.hasData() && view.brightness(Curve::Current) == kept);
+    CHECK(view.state() == kbve::viz::ViewState::Paused && view.revision() == revision && !view.animating());
+
+    // Chaîne inactive : la voix est gardée sans traitement, puis tout est recalculé au retour.
+    bench.chain.setActive(false);
+    bench.settings(view, params, params);
+    bench.step(view, 1.0);
+    CHECK(view.brightness(Curve::Current) == kept);
+    bench.chain.setActive(true);
+    bench.step(view, 1.0);
+    CHECK(view.brightness(Curve::Current) == view.brightness(Curve::Initial));
+
+    RecordingCanvas c;
+    view.setPointer(true, 300.0f, 150.0f);
+    view.draw(c, 600.0f, 300.0f, kbve::viz::Theme::dark(), kbve::viz::ViewLabels{});
+    CHECK(c.finite && c.polylines >= 3);
+    RecordingCanvas tiny;
+    view.draw(tiny, 60.0f, 40.0f, kbve::viz::Theme::light(), kbve::viz::ViewLabels{});
+    CHECK(tiny.finite);
+}
+
+/// Roger Roger avec tous les modules actifs : chaque vue a quelque chose à montrer.
+kbve::EngineParams allModules() {
+    kbve::EngineParams e = kbve::presets::rogerRoger();
+    e.bitcrusherEnabled = true;
+    e.bitcrusher.rateHz = 6000.0;
+    e.bitcrusher.bits = 5.0;
+    e.compressor.amount = 1.0;
+    return e;
+}
+
+/// Une vue de module, sa chaîne d'ombre et la voix de test : réglages, puis quelques images.
+struct ModuleBench : ChainBench {
+    explicit ModuleBench(kbve::viz::ChainView& view, const kbve::EngineParams& params, double dynamics = 0.0) {
+        chain.prepare(kRate);
+        chain.setActive(true);
+        view.prepare(kRate);
+        settings(view, params, params);
+        // Voix de test ; avec `dynamics`, son volume varie lentement (passages forts et faibles).
+        std::vector<float> x = voice(static_cast<int>(2.5 * kRate));
+        for (std::size_t i = 0; i < x.size(); ++i)
+            x[i] *= static_cast<float>(1.0 - dynamics * (0.5 + 0.5 * std::sin(2.0 * kPi * 1.3 * static_cast<double>(i) / kRate)));
+        feed(x);
+        for (int k = 0; k < 4; ++k) step(view, 0.3);
+    }
+    /// Un seul réglage retouché, puis le temps du recalcul.
+    void retouch(kbve::viz::ChainView& view, const kbve::EngineParams& tuned, const kbve::EngineParams& saved) {
+        settings(view, tuned, saved);
+        step(view, 0.3);
+        step(view, 0.3);
+    }
+};
+
+/// Dessin à plusieurs tailles (dont les largeurs d'un panneau OBS : 320, 420, 560 px), pointeur au milieu puis
+/// près du bord droit : rien de non fini, des courbes quand il y a la place, aucun texte hors de la vue.
+void drawsEverywhere(kbve::viz::ChainView& view) {
+    for (float w : {50.0f, 320.0f, 420.0f, 560.0f, 640.0f})
+        for (float h : {40.0f, 220.0f, 360.0f})
+            for (float px : {0.5f, 0.92f}) {
+                RecordingCanvas c(w, h);
+                view.setPointer(true, px * w, 0.6f * h);
+                view.draw(c, w, h, kbve::viz::Theme::dark(), kbve::viz::ViewLabels{});
+                CHECK(c.finite);
+                if (w >= 320.0f && h >= 220.0f) {
+                    CHECK(c.polylines >= 2);
+                    CHECK(c.overflows == 0);
+                    if (c.overflows != 0)
+                        for (const std::string& s : c.strings) std::fprintf(stderr, "      [%.0fx%.0f] %s\n", w, h, s.c_str());
+                }
+            }
+}
+
+void testModuleViews() {
+    const kbve::EngineParams params = allModules();
+    const kbve::viz::ViewLabels labels;
+
+    {  // Compresseur : l'écart entre passages forts et faibles se resserre ; force à 0, il revient.
+        kbve::viz::EnvelopeView view;
+        ModuleBench bench(view, params, 0.95);
+        CHECK(view.hasData());
+        CHECK(view.gap(0) > 6.0 && view.gap(2) < view.gap(0) - 1.0);
+        CHECK(view.gap(1) == view.gap(2));
+        kbve::EngineParams soft = params;
+        soft.compressor.amount = 0.0;
+        bench.retouch(view, soft, params);
+        CHECK(view.explained() == "compressor.amount");
+        CHECK(std::fabs(view.gap(2) - view.gap(0)) < 0.5);
+        CHECK(view.explanation(labels).find("\xE2\x86\x92") != std::string::npos);
+        // Mesures : écart avant → après (la valeur d'entrée rappelée), gain moyen, dosage souligné pendant son geste.
+        const std::vector<kbve::viz::Metric> m = view.metrics(labels);
+        CHECK(m.size() == 3 && m[0].label == labels.gap && !m[0].previous.empty() && m[2].param == "compressor.amount");
+        CHECK(!m[2].previous.empty());  // dosage retouché : celui du preset est rappelé
+        CHECK(std::isfinite(view.meanGain()));
+        drawsEverywhere(view);
+    }
+    {  // Coupe-bas : les graves sous la fréquence sont atténués ; la fréquence monte, l'atténuation la suit.
+        kbve::viz::ResponseView view(kbve::viz::ResponseView::Kind::LowCut);
+        ModuleBench bench(view, params);
+        CHECK(view.hasData());
+        CHECK(view.responseDb(1, 4000.0) - view.responseDb(1, 100.0) > 20.0);
+        kbve::EngineParams higher = params;
+        higher.filter.frequencyHz = 1200.0;
+        bench.retouch(view, higher, params);
+        CHECK(view.responseDb(1, 600.0) < view.responseDb(0, 600.0) - 3.0);
+        const std::vector<kbve::viz::Metric> m = view.metrics(labels);
+        CHECK(!m.empty() && m[0].value == "1200\xC2\xA0Hz" && !m[0].previous.empty() && m[0].param == "filter.frequency");
+        CHECK(view.explanation(labels).find(labels.regionWords[0]) != std::string::npos);  // « graves −… dB »
+        drawsEverywhere(view);
+    }
+    {  // Filtre de bande : bande passante au milieu, coupée aux deux bouts.
+        kbve::viz::ResponseView view(kbve::viz::ResponseView::Kind::Band);
+        ModuleBench bench(view, params);
+        CHECK(view.responseDb(1, 50.0) < -6.0 && view.responseDb(1, 15000.0) < -6.0);
+        CHECK(view.responseDb(1, 1500.0) > 2.0);  // résonance de +4 dB
+        drawsEverywhere(view);
+    }
+    {  // Résonateur de KlubBot Original : pics aux harmoniques impaires (120, 359 Hz), creux entre elles ; il sonne.
+        kbve::viz::ResponseView view(kbve::viz::ResponseView::Kind::Resonator);
+        ModuleBench bench(view, kbve::presets::klubbotOriginal());
+        const double f = kbve::presets::klubbotOriginal().resonator.frequencyHz;
+        CHECK(view.responseDb(1, f) > view.responseDb(1, 2.0 * f) + 6.0);
+        CHECK(view.responseDb(1, 3.0 * f) > view.responseDb(1, 2.0 * f) + 6.0);
+        CHECK(view.ringMs() > 5.0 && view.ringMs() < 500.0);
+        const std::vector<kbve::viz::Metric> m = view.metrics(labels);
+        CHECK(m.size() == 3 && m[0].value.find("120") == 0 && m[1].value == std::string(labels.odd));
+        drawsEverywhere(view);
+    }
+    {  // Modulateur en anneau : porteuse suiveuse, au tiers de la voix produite.
+        kbve::viz::ScopeView view(kbve::viz::ScopeView::Kind::RingModulator);
+        ModuleBench bench(view, params);
+        CHECK(view.hasData());
+        CHECK(view.carrierHz(1) > 30.0 && view.carrierHz(1) < 200.0);
+        kbve::EngineParams fixed = params;
+        fixed.ringModulator.trackRatio = 0.0;
+        bench.retouch(view, fixed, params);
+        CHECK(std::fabs(view.carrierHz(1) - 700.0) < 1e-6);
+        const std::vector<kbve::viz::Metric> m = view.metrics(labels);
+        CHECK(!m.empty() && m[0].value == "700\xC2\xA0Hz" && m[0].param == "ringmod.frequency");
+        CHECK(view.description(labels) == labels.ringFixedText);
+        drawsEverywhere(view);
+    }
+    {  // Bitcrusher : paliers et niveaux dans la phrase.
+        kbve::viz::ScopeView view(kbve::viz::ScopeView::Kind::Bitcrusher);
+        ModuleBench bench(view, params);
+        CHECK(view.hasData());
+        const std::vector<kbve::viz::Metric> m = view.metrics(labels);
+        CHECK(!m.empty() && m[0].value == "6000\xC2\xA0Hz" && view.description(labels).find("32") != std::string::npos);
+        drawsEverywhere(view);
+    }
+    {  // Saturation : seuil d'arrondi, part de la voix qui l'atteint ; plus de drive, seuil plus bas, part plus grande.
+        kbve::viz::CurveView view;
+        ModuleBench bench(view, params);
+        CHECK(view.hasData());
+        CHECK(view.knee() > 0.0 && view.share() >= 0.0 && view.share() <= 1.0);
+        const double knee = view.knee(), share = view.share();
+        kbve::EngineParams hot = params;
+        hot.saturator.driveDb = 24.0;
+        bench.retouch(view, hot, params);
+        CHECK(view.knee() < knee && view.share() > share);
+        CHECK(view.explained() == "saturator.drive");
+        drawsEverywhere(view);
+    }
+    {  // Module coupé : état « inactif », la phrase le dit, le tracé reste (estompé).
+        kbve::viz::CurveView view;
+        kbve::EngineParams off = params;
+        off.saturatorEnabled = false;
+        ModuleBench bench(view, off);
+        CHECK(view.state() == kbve::viz::ViewState::Inactive);
+        RecordingCanvas c(640.0f, 360.0f);
+        view.draw(c, 640.0f, 360.0f, kbve::viz::Theme::dark(), labels);
+        CHECK(c.drew(labels.frame.inactive) && c.drew("Module off") && c.polylines >= 2);
+    }
+    {  // États : pas de signal avant la voix ; en direct ; en pause après un long silence, sans rien à redessiner.
+        kbve::viz::ResponseView view(kbve::viz::ResponseView::Kind::LowCut);
+        ChainBench bench;
+        bench.chain.prepare(kRate);
+        bench.chain.setActive(true);
+        view.prepare(kRate);
+        bench.settings(view, params, params);
+        bench.step(view, 0.1);
+        CHECK(view.state() == kbve::viz::ViewState::NoSignal);
+        RecordingCanvas empty(420.0f, 260.0f);
+        view.draw(empty, 420.0f, 260.0f, kbve::viz::Theme::dark(), labels);
+        // La courbe d'un filtre ne dépend pas de la voix : elle est montrée, l'état dit qu'aucune voix n'arrive.
+        CHECK(empty.drew(labels.frame.noSignal) && empty.polylines >= 2 && empty.overflows == 0);
+        bench.feed(voice(static_cast<int>(1.5 * kRate)));
+        bench.step(view, 0.3);
+        CHECK(view.state() == kbve::viz::ViewState::Live);
+        bench.feed(std::vector<float>(static_cast<std::size_t>(3.0 * kRate), 0.0f));
+        for (int k = 0; k < 4; ++k) bench.step(view, 0.5);
+        CHECK(view.state() == kbve::viz::ViewState::Paused && !view.animating());
+        const std::uint64_t revision = view.revision();
+        bench.step(view, 0.5);
+        CHECK(view.revision() == revision);
+        // Le titre ouvre le choix de la vue.
+        view.setTitle("Low cut", true);
+        RecordingCanvas c(420.0f, 260.0f);
+        view.draw(c, 420.0f, 260.0f, kbve::viz::Theme::dark(), labels);
+        CHECK(c.drew("Low cut") && c.drew(labels.frame.paused) && view.titleHit(12.0f, 10.0f) && !view.titleHit(400.0f, 100.0f));
+    }
 }
 
 }  // namespace
@@ -272,6 +704,10 @@ int main() {
     testTelemetryLeavesSoundUnchanged();
     testPitchViewMatchesEngine();
     testGlide();
+    testExplain();
+    testStages();
+    testSpectrum();
+    testModuleViews();
     testPauseKeepsLastPhrase();
     testDraw();
     if (g_failures == 0) std::printf("Tous les tests des vues passent (%d vérifications).\n", g_checks);

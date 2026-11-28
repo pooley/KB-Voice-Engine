@@ -14,6 +14,13 @@ struct Point {
 
 enum class Align { Left, Center, Right };
 
+/// Rôles typographiques des vues. L'hôte choisit la police ; les vues ne choisissent que le rôle.
+/// - Body : texte courant (description, graduations, bulles) ;
+/// - Label : libellé discret, plus petit (libellé d'une mesure, nom d'une zone) ;
+/// - Value : valeur mesurée, mise en avant (graisse plus forte, chiffres alignés) ;
+/// - Title : nom du module, en tête de la vue.
+enum class TextStyle { Body, Label, Value, Title };
+
 /// Surface de dessin minimale sur laquelle les vues se dessinent. Chaque hôte la fournit (OBS avec Qt
 /// aujourd'hui, un plugin autonome demain) : les vues ne dépendent d'aucune bibliothèque graphique.
 /// Coordonnées en pixels logiques, origine en haut à gauche.
@@ -25,13 +32,20 @@ public:
     virtual void strokeRect(float x, float y, float w, float h, Color color, float width) = 0;
     virtual void line(Point a, Point b, Color color, float width, bool dashed = false) = 0;
     virtual void polyline(const Point* points, std::size_t count, Color color, float width, bool dashed = false) = 0;
-    /// Disque plein (repère sur une courbe).
+    /// Forme pleine fermée (silhouette d'un spectre, surface entre deux courbes).
+    virtual void fillPolygon(const Point* points, std::size_t count, Color color) = 0;
+    /// Disque plein (repère sur une courbe, voyant d'état).
     virtual void dot(Point center, float radius, Color color) = 0;
 
     /// Texte sur une ligne, centré verticalement sur `y`, aligné sur `x` selon `align`. UTF-8.
-    virtual void text(float x, float y, const char* utf8, Color color, Align align) = 0;
-    virtual float textWidth(const char* utf8) = 0;
-    virtual float lineHeight() = 0;
+    virtual void text(float x, float y, const char* utf8, Color color, Align align, TextStyle style) = 0;
+    virtual float textWidth(const char* utf8, TextStyle style) = 0;
+    virtual float lineHeight(TextStyle style) = 0;
+
+    // Texte courant (rôle Body).
+    void text(float x, float y, const char* utf8, Color color, Align align) { text(x, y, utf8, color, align, TextStyle::Body); }
+    float textWidth(const char* utf8) { return textWidth(utf8, TextStyle::Body); }
+    float lineHeight() { return lineHeight(TextStyle::Body); }
 
     /// Ce qui suit n'est dessiné que dans ce rectangle, jusqu'à resetClip().
     virtual void clip(float x, float y, float w, float h) = 0;

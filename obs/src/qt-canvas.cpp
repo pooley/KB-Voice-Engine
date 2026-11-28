@@ -18,8 +18,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "qt-canvas.h"
 
-#include <QPainterPath>
 #include <QPen>
+#include <QPolygonF>
 #include <QVector>
 
 namespace {
@@ -39,12 +39,50 @@ QPen pen(kbve::viz::Color color, float width, bool dashed)
 	return p;
 }
 
+/// Police d'un rôle, à partir de celle du panneau : même famille, taille et graisse adaptées.
+QFont roleFont(const QFont &base, kbve::viz::TextStyle style)
+{
+	QFont f = base;
+	const auto scale = [&](qreal k) {
+		if (base.pointSizeF() > 0.0)
+			f.setPointSizeF(base.pointSizeF() * k);
+		else if (base.pixelSize() > 0)
+			f.setPixelSize(qRound(base.pixelSize() * k));
+	};
+	switch (style) {
+	case kbve::viz::TextStyle::Label:
+		scale(0.9);
+		break;
+	case kbve::viz::TextStyle::Value:
+		f.setWeight(QFont::DemiBold);
+		f.setFeature(QFont::Tag("tnum"), 1); // chiffres de même largeur : les valeurs ne dansent pas
+		break;
+	case kbve::viz::TextStyle::Title:
+		scale(1.2);
+		f.setWeight(QFont::DemiBold);
+		break;
+	case kbve::viz::TextStyle::Body:
+		break;
+	}
+	return f;
+}
+
 } // namespace
 
-QtCanvas::QtCanvas(QPainter &painter) : painter_(painter), metrics_(painter.font())
+QtCanvas::QtCanvas(QPainter &painter) : painter_(painter)
 {
 	painter_.setRenderHint(QPainter::Antialiasing, true);
 	painter_.setRenderHint(QPainter::TextAntialiasing, true);
+	for (auto style : {kbve::viz::TextStyle::Body, kbve::viz::TextStyle::Label, kbve::viz::TextStyle::Value,
+			   kbve::viz::TextStyle::Title}) {
+		fonts_.push_back(roleFont(painter.font(), style));
+		metrics_.emplace_back(fonts_.back());
+	}
+}
+
+const QFont &QtCanvas::font(kbve::viz::TextStyle style) const
+{
+	return fonts_[static_cast<std::size_t>(style)];
 }
 
 void QtCanvas::fillRect(float x, float y, float w, float h, kbve::viz::Color color)
@@ -77,6 +115,17 @@ void QtCanvas::polyline(const kbve::viz::Point *points, std::size_t count, kbve:
 	painter_.drawPolyline(qt.constData(), static_cast<int>(qt.size()));
 }
 
+void QtCanvas::fillPolygon(const kbve::viz::Point *points, std::size_t count, kbve::viz::Color color)
+{
+	QPolygonF polygon;
+	polygon.reserve(static_cast<int>(count));
+	for (std::size_t i = 0; i < count; ++i)
+		polygon.append(QPointF(points[i].x, points[i].y));
+	painter_.setPen(Qt::NoPen);
+	painter_.setBrush(toQt(color));
+	painter_.drawPolygon(polygon);
+}
+
 void QtCanvas::dot(kbve::viz::Point center, float radius, kbve::viz::Color color)
 {
 	painter_.setPen(Qt::NoPen);
@@ -84,28 +133,31 @@ void QtCanvas::dot(kbve::viz::Point center, float radius, kbve::viz::Color color
 	painter_.drawEllipse(QPointF(center.x, center.y), radius, radius);
 }
 
-void QtCanvas::text(float x, float y, const char *utf8, kbve::viz::Color color, kbve::viz::Align align)
+void QtCanvas::text(float x, float y, const char *utf8, kbve::viz::Color color, kbve::viz::Align align,
+		    kbve::viz::TextStyle style)
 {
+	const QFontMetricsF &m = metrics_[static_cast<std::size_t>(style)];
 	const QString s = QString::fromUtf8(utf8);
-	const qreal w = metrics_.horizontalAdvance(s);
+	const qreal w = m.horizontalAdvance(s);
 	qreal left = x;
 	if (align == kbve::viz::Align::Center)
 		left -= 0.5 * w;
 	else if (align == kbve::viz::Align::Right)
 		left -= w;
-	const qreal baseline = y + 0.5 * (metrics_.ascent() - metrics_.descent());
+	const qreal baseline = y + 0.5 * (m.ascent() - m.descent());
+	painter_.setFont(font(style));
 	painter_.setPen(toQt(color));
 	painter_.drawText(QPointF(left, baseline), s);
 }
 
-float QtCanvas::textWidth(const char *utf8)
+float QtCanvas::textWidth(const char *utf8, kbve::viz::TextStyle style)
 {
-	return static_cast<float>(metrics_.horizontalAdvance(QString::fromUtf8(utf8)));
+	return static_cast<float>(metrics_[static_cast<std::size_t>(style)].horizontalAdvance(QString::fromUtf8(utf8)));
 }
 
-float QtCanvas::lineHeight()
+float QtCanvas::lineHeight(kbve::viz::TextStyle style)
 {
-	return static_cast<float>(metrics_.height());
+	return static_cast<float>(metrics_[static_cast<std::size_t>(style)].height());
 }
 
 void QtCanvas::clip(float x, float y, float w, float h)

@@ -35,6 +35,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMainWindow>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPointer>
@@ -46,12 +47,16 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "kbve-filter.h"
 #include "kbve/viz/PitchView.h"
+#include "kbve/viz/ModuleViews.h"
+#include "kbve/viz/ShadowChain.h"
+#include "kbve/viz/SpectrumView.h"
 #include "plugin-support.h"
 #include "qt-canvas.h"
 
@@ -61,43 +66,238 @@ constexpr const char *kDockId = "kb_voice_engine_dock";
 constexpr int kFrameMs = 33;         // une trentaine d'images par seconde
 constexpr int kScanEveryFrames = 30; // liste des filtres relue chaque seconde
 
+kbve::viz::FrameLabels frameLabels()
+{
+	kbve::viz::FrameLabels l;
+	l.input = obs_module_text("Viz.Legend.Input");
+	l.preset = obs_module_text("Viz.Legend.Preset");
+	l.current = obs_module_text("Viz.Legend.Current");
+	l.live = obs_module_text("Viz.State.Live");
+	l.paused = obs_module_text("Viz.State.Paused");
+	l.noSignal = obs_module_text("Viz.State.NoSignal");
+	l.inactive = obs_module_text("Viz.State.Inactive");
+	l.noSignalHint = obs_module_text("Viz.NoSignalHint");
+	return l;
+}
+
 kbve::viz::PitchLabels pitchLabels()
 {
 	kbve::viz::PitchLabels l;
-	l.input = obs_module_text("Viz.Input");
-	l.initial = obs_module_text("Viz.Initial");
-	l.current = obs_module_text("Viz.Current");
-	l.same = obs_module_text("Viz.Same");
+	l.frame = frameLabels();
 	l.allowed = obs_module_text("Viz.Allowed");
 	l.freeZone = obs_module_text("Viz.FreeZone");
 	l.mean = obs_module_text("Viz.Mean");
-	l.monotone = obs_module_text("Viz.Monotone");
 	l.colon = obs_module_text("Viz.Colon");
-	l.waiting = obs_module_text("Viz.Waiting");
-	l.live = obs_module_text("Viz.Live");
-	l.paused = obs_module_text("Viz.Paused");
-	l.moduleOff = obs_module_text("Viz.ModuleOff");
 	l.unvoiced = obs_module_text("Viz.Unvoiced");
 	l.cents = obs_module_text("Viz.Cents");
 	l.semitones = obs_module_text("Viz.Semitones");
 	l.seconds = obs_module_text("Viz.Seconds");
+	l.off = obs_module_text("Viz.Metric.CorrectionOff");
+	l.percent = obs_module_text("Viz.Percent");
 	l.decimal = obs_module_text("Viz.Decimal")[0];
+	l.shift = obs_module_text("Viz.Metric.Shift");
+	l.notes = obs_module_text("Viz.Metric.Notes");
+	l.allNotes = obs_module_text("Viz.Metric.AllNotes");
+	l.monotone = obs_module_text("Viz.Metric.Monotone");
+	l.correction = obs_module_text("Viz.Metric.Correction");
+	l.intonation = obs_module_text("Viz.Metric.Intonation");
+	l.amount = obs_module_text("Viz.Metric.Amount");
+	l.notesText = obs_module_text("Viz.Text.Notes");
+	l.monotoneText = obs_module_text("Viz.Text.Monotone");
+	l.keepText = obs_module_text("Viz.Text.Keep");
+	l.moduleOff = obs_module_text("Viz.Text.Off");
+	l.explainShift = obs_module_text("Viz.Explain.Shift");
+	l.explainNotes = obs_module_text("Viz.Explain.Notes");
+	l.explainAllNotes = obs_module_text("Viz.Explain.AllNotes");
+	l.explainZone = obs_module_text("Viz.Explain.Zone");
+	l.explainSnap = obs_module_text("Viz.Explain.Snap");
+	l.explainSmoothing = obs_module_text("Viz.Explain.Smoothing");
+	l.explainMonotone = obs_module_text("Viz.Explain.Monotone");
+	l.explainMonotoneOff = obs_module_text("Viz.Explain.MonotoneOff");
+	l.explainIntonation = obs_module_text("Viz.Explain.Intonation");
+	l.explainSyllable = obs_module_text("Viz.Explain.Syllable");
+	l.explainSyllableOff = obs_module_text("Viz.Explain.SyllableOff");
+	l.explainAmount = obs_module_text("Viz.Explain.Amount");
+	l.explainModuleOn = obs_module_text("Viz.Explain.ModuleOn");
+	l.explainModuleOff = obs_module_text("Viz.Explain.ModuleOff");
+	l.explainCorrectionOn = obs_module_text("Viz.Explain.CorrectionOn");
+	l.explainCorrectionOff = obs_module_text("Viz.Explain.CorrectionOff");
 	for (int k = 0; k < 12; ++k)
 		l.noteNames[k] = obs_module_text(("Note." + std::to_string(k)).c_str());
 	return l;
 }
 
-/// Zone de tracé : dessine la vue choisie, et lui transmet le pointeur pour sa bulle d'information.
+const char *parameterName(const char *id)
+{
+	return obs_module_text(id);
+}
+
+kbve::viz::ViewLabels viewLabels()
+{
+	kbve::viz::ViewLabels l;
+	l.frame = frameLabels();
+	l.colon = obs_module_text("Viz.Colon");
+	l.on = obs_module_text("Viz.On");
+	l.off = obs_module_text("Viz.Off");
+	l.semitones = obs_module_text("Viz.Semitones");
+	l.percent = obs_module_text("Viz.Percent");
+	l.decimal = obs_module_text("Viz.Decimal")[0];
+	l.moduleOff = obs_module_text("Chain.ModuleOff");
+	l.parameterName = parameterName;
+	for (int r = 0; r < 4; ++r) {
+		l.regionNames[r] = obs_module_text(("Spectrum.Region." + std::to_string(r)).c_str());
+		l.regionWords[r] = obs_module_text(("Spectrum.Word." + std::to_string(r)).c_str());
+	}
+	l.gap = obs_module_text("Chain.Metric.Gap");
+	l.gain = obs_module_text("Chain.Metric.Gain");
+	l.amount = obs_module_text("Chain.Metric.Amount");
+	l.cutoff = obs_module_text("Chain.Metric.Cutoff");
+	l.band = obs_module_text("Chain.Metric.Band");
+	l.frequency = obs_module_text("Chain.Metric.Frequency");
+	l.harmonics = obs_module_text("Chain.Metric.Harmonics");
+	l.odd = obs_module_text("Chain.Metric.Odd");
+	l.all = obs_module_text("Chain.Metric.All");
+	l.ringing = obs_module_text("Chain.Metric.Ringing");
+	l.carrier = obs_module_text("Chain.Metric.Carrier");
+	l.follows = obs_module_text("Chain.Metric.Follows");
+	l.drive = obs_module_text("Chain.Metric.Drive");
+	l.threshold = obs_module_text("Chain.Metric.Threshold");
+	l.inCurve = obs_module_text("Chain.Metric.InCurve");
+	l.rate = obs_module_text("Chain.Metric.Rate");
+	l.resolution = obs_module_text("Chain.Metric.Resolution");
+	l.bits = obs_module_text("Chain.Metric.Bits");
+	l.brightness = obs_module_text("Spectrum.Brightness");
+	l.compressorText = obs_module_text("Chain.Text.Compressor");
+	l.lowCutText = obs_module_text("Chain.Text.LowCut");
+	l.bandText = obs_module_text("Chain.Text.Band");
+	l.resonatorText = obs_module_text("Chain.Text.Resonator");
+	l.ringTrackText = obs_module_text("Chain.Text.RingTrack");
+	l.ringFixedText = obs_module_text("Chain.Text.RingFixed");
+	l.saturatorText = obs_module_text("Chain.Text.Saturator");
+	l.asymmetric = obs_module_text("Chain.Asymmetric");
+	l.crushText = obs_module_text("Chain.Text.Crush");
+	l.timbreVsInput = obs_module_text("Chain.Text.TimbreVsInput");
+	l.timbreVsPreset = obs_module_text("Chain.Text.TimbreVsPreset");
+	l.brightnessEffect = obs_module_text("Spectrum.Effect");
+	l.gapEffect = obs_module_text("Chain.Effect.Gap");
+	l.ringingEffect = obs_module_text("Chain.Effect.Ringing");
+	l.shareEffect = obs_module_text("Chain.Effect.Share");
+	l.unchanged = obs_module_text("Chain.Unchanged");
+	l.equalized = obs_module_text("Spectrum.Equalized");
+	l.noEffect = obs_module_text("Chain.NoEffect");
+	l.inputAxis = obs_module_text("Chain.InputAxis");
+	l.outputAxis = obs_module_text("Chain.OutputAxis");
+	l.gainLane = obs_module_text("Chain.GainLane");
+	l.laneVoice = obs_module_text("Chain.LaneVoice");
+	l.laneCarrier = obs_module_text("Chain.LaneCarrier");
+	l.laneProduct = obs_module_text("Chain.LaneProduct");
+	return l;
+}
+
+/// Vues proposées, dans l'ordre de la liste « Vue » : la hauteur, chaque module dans l'ordre de la chaîne, puis le
+/// timbre de toute la chaîne. Chaque entrée : le réglage qui la nomme (« compressor.enabled »…).
+struct ViewEntry {
+	const char *nameKey;
+	const char *module; ///< modules dont l'ouverture dans la fenêtre du filtre affiche cette vue
+	const char *module2;
+};
+const ViewEntry kViews[] = {
+	{"pitch.enabled", "pitch", "correction"}, {"compressor.enabled", "compressor", nullptr},
+	{"filter.enabled", "filter", nullptr},    {"ringmod.enabled", "ringmod", nullptr},
+	{"resonator.enabled", "resonator", nullptr}, {"saturator.enabled", "saturator", nullptr},
+	{"bitcrusher.enabled", "bitcrusher", nullptr}, {"band.enabled", "band", nullptr},
+	{"Dock.View.Spectrum", nullptr, nullptr},
+};
+constexpr int kViewCount = static_cast<int>(sizeof(kViews) / sizeof(kViews[0]));
+
+/// Vue d'un module ouvert dans la fenêtre du filtre ; -1 si aucune.
+int viewOfModule(const std::string &module)
+{
+	for (int i = 0; i < kViewCount; ++i)
+		if ((kViews[i].module && module == kViews[i].module) || (kViews[i].module2 && module == kViews[i].module2))
+			return i;
+	return -1;
+}
+
+/// Zone de tracé : dessine la vue choisie, et lui transmet le pointeur pour sa bulle d'information. Les vues des
+/// modules et du timbre lisent toutes la même chaîne d'ombre, qui ne calcule que si l'une d'elles est à l'écran.
 class ViewWidget final : public QWidget {
 public:
-	explicit ViewWidget(QWidget *parent) : QWidget(parent), labels_(pitchLabels())
+	explicit ViewWidget(QWidget *parent) : QWidget(parent), pitchLabels_(pitchLabels()), viewLabels_(viewLabels())
 	{
 		setMouseTracking(true);
 		setMinimumSize(240, 150);
 		setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+		using kbve::viz::ResponseView;
+		using kbve::viz::ScopeView;
+		chainViews_.push_back(std::make_unique<kbve::viz::EnvelopeView>());
+		chainViews_.push_back(std::make_unique<ResponseView>(ResponseView::Kind::LowCut));
+		chainViews_.push_back(std::make_unique<ScopeView>(ScopeView::Kind::RingModulator));
+		chainViews_.push_back(std::make_unique<ResponseView>(ResponseView::Kind::Resonator));
+		chainViews_.push_back(std::make_unique<kbve::viz::CurveView>());
+		chainViews_.push_back(std::make_unique<ScopeView>(ScopeView::Kind::Bitcrusher));
+		chainViews_.push_back(std::make_unique<ResponseView>(ResponseView::Kind::Band));
+		chainViews_.push_back(std::make_unique<kbve::viz::SpectrumView>());
+		// Chaque vue porte en tête le nom de son module : un clic dessus ouvre le choix de la vue.
+		pitch_.setTitle(obs_module_text(kViews[0].nameKey), true);
+		for (std::size_t i = 0; i < chainViews_.size(); ++i)
+			chainViews_[i]->setTitle(obs_module_text(kViews[i + 1].nameKey), true);
+	}
+
+	/// Clic sur le titre (ou clic droit) : l'hôte propose les vues, à cet endroit de l'écran.
+	std::function<void(const QPoint &)> onChooseView;
+
+	/// Autre filtre suivi : vues et chaîne d'ombre repartent de zéro, à sa fréquence d'échantillonnage.
+	void prepare(double sampleRate)
+	{
+		pitch_.prepare(sampleRate);
+		chain_.prepare(sampleRate);
+		for (auto &v : chainViews_)
+			v->prepare(sampleRate);
 	}
 
 	kbve::viz::PitchView &pitch() { return pitch_; }
+
+	/// Voix d'entrée du filtre : gardée par la chaîne d'ombre.
+	void pushAudio(const float *samples, std::size_t count) { chain_.push(samples, count); }
+
+	void setSettings(const kbve::EngineParams &current, const kbve::EngineParams &reference)
+	{
+		current_ = current;
+		reference_ = reference;
+		pitch_.setSettings({current.pitchEnabled, current.pitch}, {reference.pitchEnabled, reference.pitch});
+		chain_.setSettings(current, reference);
+		if (kbve::viz::ChainView *v = chainView())
+			v->setSettings(current, reference);
+	}
+
+	/// Une image : glissades et explications, calculs de la chaîne d'ombre si sa vue est à l'écran.
+	void animate(double seconds)
+	{
+		pitch_.animate(seconds);
+		kbve::viz::ChainView *v = chainView();
+		chain_.setActive(v != nullptr && isVisible());
+		chain_.update(seconds);
+		if (v)
+			v->update(chain_, seconds);
+	}
+
+	int mode() const { return mode_; }
+
+	/// Ce qui est montré a changé, ou une animation est en cours (ou vient de finir) : à redessiner. Sinon, rien
+	/// ne bouge à l'écran (vue en pause, sans geste), et le panneau ne coûte rien.
+	bool needsPaint() const
+	{
+		return mode_ != paintedMode_ || revision() != paintedRevision_ || animating() || paintedAnimating_;
+	}
+
+	void setMode(int mode)
+	{
+		mode_ = std::clamp(mode, 0, kViewCount - 1);
+		if (kbve::viz::ChainView *v = chainView())
+			v->setSettings(current_, reference_); // la vue reprend les réglages du moment
+		update();
+	}
 
 protected:
 	void paintEvent(QPaintEvent *) override
@@ -109,25 +309,86 @@ protected:
 		kbve::viz::Theme theme = window.lightness() < 128 ? kbve::viz::Theme::dark() : kbve::viz::Theme::light();
 		theme.surface = {static_cast<std::uint8_t>(window.red()), static_cast<std::uint8_t>(window.green()),
 				 static_cast<std::uint8_t>(window.blue()), 255};
-		pitch_.draw(canvas, static_cast<float>(width()), static_cast<float>(height()), theme, labels_);
+		const auto w = static_cast<float>(width()), h = static_cast<float>(height());
+		if (kbve::viz::ChainView *v = chainView())
+			v->draw(canvas, w, h, theme, viewLabels_);
+		else
+			pitch_.draw(canvas, w, h, theme, pitchLabels_);
+		paintedMode_ = mode_;
+		paintedRevision_ = revision();
+		paintedAnimating_ = animating();
 	}
 
 	void mouseMoveEvent(QMouseEvent *event) override
 	{
 		const QPointF p = event->position();
-		pitch_.setPointer(true, static_cast<float>(p.x()), static_cast<float>(p.y()));
+		const auto x = static_cast<float>(p.x()), y = static_cast<float>(p.y());
+		pitch_.setPointer(true, x, y);
+		for (auto &v : chainViews_)
+			v->setPointer(true, x, y);
+		if (titleHit(x, y)) {
+			setCursor(Qt::PointingHandCursor);
+			setToolTip(QString::fromUtf8(obs_module_text("Dock.ChooseView")));
+		} else {
+			unsetCursor();
+			setToolTip(QString());
+		}
 		update();
+	}
+
+	void mousePressEvent(QMouseEvent *event) override
+	{
+		const QPointF p = event->position();
+		const bool onTitle = titleHit(static_cast<float>(p.x()), static_cast<float>(p.y()));
+		if (onChooseView && ((event->button() == Qt::LeftButton && onTitle) || event->button() == Qt::RightButton)) {
+			onChooseView(event->globalPosition().toPoint());
+			event->accept();
+			return;
+		}
+		QWidget::mousePressEvent(event);
 	}
 
 	void leaveEvent(QEvent *) override
 	{
 		pitch_.setPointer(false, 0.0f, 0.0f);
+		for (auto &v : chainViews_)
+			v->setPointer(false, 0.0f, 0.0f);
+		unsetCursor();
 		update();
 	}
 
 private:
+	/// Vue de la chaîne d'ombre à l'écran ; nullptr pour la vue de hauteur.
+	kbve::viz::ChainView *chainView() const
+	{
+		return mode_ > 0 ? chainViews_[static_cast<std::size_t>(mode_ - 1)].get() : nullptr;
+	}
+	std::uint64_t revision() const
+	{
+		const kbve::viz::ChainView *v = chainView();
+		return v ? v->revision() : pitch_.revision();
+	}
+	bool animating() const
+	{
+		const kbve::viz::ChainView *v = chainView();
+		return v ? v->animating() : pitch_.animating();
+	}
+	bool titleHit(float x, float y) const
+	{
+		const kbve::viz::ChainView *v = chainView();
+		return v ? v->titleHit(x, y) : pitch_.titleHit(x, y);
+	}
+
+	int mode_ = 0;
+	int paintedMode_ = -1;
+	std::uint64_t paintedRevision_ = 0;
+	bool paintedAnimating_ = false;
 	kbve::viz::PitchView pitch_;
-	kbve::viz::PitchLabels labels_;
+	kbve::viz::ShadowChain chain_;
+	std::vector<std::unique_ptr<kbve::viz::ChainView>> chainViews_;
+	kbve::viz::PitchLabels pitchLabels_;
+	kbve::viz::ViewLabels viewLabels_;
+	kbve::EngineParams current_, reference_;
 };
 
 /// Un filtre KB Voice Engine d'une source.
@@ -167,22 +428,24 @@ public:
 	{
 		auto *layout = new QVBoxLayout(this);
 		layout->setContentsMargins(4, 4, 4, 4);
-		auto *bar = new QHBoxLayout();
-		filters_ = new QComboBox(this);
+		// Choix du filtre : seulement s'il y en a plusieurs (un seul : rien à choisir, la place va à la vue). Le
+		// choix de la vue, lui, est sur le titre de la vue.
+		bar_ = new QWidget(this);
+		auto *bar = new QHBoxLayout(bar_);
+		bar->setContentsMargins(0, 0, 0, 0);
+		filters_ = new QComboBox(bar_);
 		filters_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-		filters_->setMinimumContentsLength(12);
-		views_ = new QComboBox(this);
-		views_->addItem(QString::fromUtf8(obs_module_text("Dock.View.Pitch")));
-		bar->addWidget(new QLabel(QString::fromUtf8(obs_module_text("Dock.Filter")), this));
+		filters_->setMinimumContentsLength(8);
+		filters_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+		bar->addWidget(new QLabel(QString::fromUtf8(obs_module_text("Dock.Filter")), bar_));
 		bar->addWidget(filters_, 1);
-		bar->addWidget(new QLabel(QString::fromUtf8(obs_module_text("Dock.View")), this));
-		bar->addWidget(views_);
-		layout->addLayout(bar);
+		layout->addWidget(bar_);
 		empty_ = new QLabel(QString::fromUtf8(obs_module_text("Dock.NoFilter")), this);
 		empty_->setWordWrap(true);
 		empty_->setAlignment(Qt::AlignCenter);
 		layout->addWidget(empty_, 1);
 		view_ = new ViewWidget(this);
+		view_->onChooseView = [this](const QPoint &at) { chooseView(at); };
 		layout->addWidget(view_, 1);
 
 		connect(filters_, &QComboBox::currentIndexChanged, this, [this](int) { monitor_.reset(); });
@@ -222,6 +485,19 @@ public:
 	}
 
 private:
+	/// Liste des vues, la vue montrée cochée.
+	void chooseView(const QPoint &at)
+	{
+		QMenu menu(this);
+		for (int i = 0; i < kViewCount; ++i) {
+			QAction *action = menu.addAction(QString::fromUtf8(obs_module_text(kViews[i].nameKey)));
+			action->setCheckable(true);
+			action->setChecked(i == view_->mode());
+			connect(action, &QAction::triggered, this, [this, i] { view_->setMode(i); });
+		}
+		menu.exec(at);
+	}
+
 	/// Relit la liste des filtres ; la sélection suit le même filtre si elle existe encore.
 	void scan()
 	{
@@ -257,6 +533,7 @@ private:
 			monitor_.reset();
 		empty_->setVisible(entries_.empty());
 		view_->setVisible(!entries_.empty());
+		bar_->setVisible(entries_.size() > 1);
 	}
 
 	/// Moniteur du filtre choisi ; nullptr s'il a disparu.
@@ -280,40 +557,55 @@ private:
 			monitor_ = monitor;
 			version_ = ~std::uint64_t{0};
 			if (monitor_)
-				view_->pitch().prepare(monitor_->sampleRate);
+				view_->prepare(monitor_->sampleRate);
 		}
 		if (!monitor_)
 			return;
 		kbve::PitchFrame frame;
 		while (monitor_->pitch.pop(frame))
 			view_->pitch().push(frame);
+		// Voix d'entrée : toujours gardée ; retraitée seulement si une vue de module ou du timbre est à l'écran.
+		for (std::size_t n; (n = monitor_->input.pop(audio_.data(), audio_.size())) > 0;)
+			view_->pushAudio(audio_.data(), n);
 		bool changed = false;
 		kbve::EngineParams current, reference;
+		std::string open;
 		{
 			std::lock_guard<std::mutex> lock(monitor_->mutex);
 			if (monitor_->version != version_) {
 				version_ = monitor_->version;
 				current = monitor_->current;
 				reference = monitor_->reference;
+				open = monitor_->openModule;
 				changed = true;
 			}
 		}
+		// Module ouvert dans la fenêtre du filtre : le panneau montre sa vue.
+		if (changed && open != lastOpen_) {
+			lastOpen_ = open;
+			const int index = viewOfModule(open);
+			if (index >= 0)
+				view_->setMode(index);
+		}
 		if (changed)
-			view_->pitch().setSettings({current.pitchEnabled, current.pitch},
-						   {reference.pitchEnabled, reference.pitch});
-		// Glissade des courbes après un changement de réglage, au rythme réel (pas à celui de la minuterie).
-		view_->pitch().animate(static_cast<double>(clock_.nsecsElapsed()) * 1e-9);
+			view_->setSettings(current, reference);
+		// Glissade des courbes et explication après un changement de réglage, au rythme réel (pas à celui
+		// de la minuterie).
+		const double elapsed = static_cast<double>(clock_.nsecsElapsed()) * 1e-9;
 		clock_.restart();
-		if (view_->isVisible())
+		view_->animate(elapsed);
+		if (view_->isVisible() && view_->needsPaint())
 			view_->update();
 	}
 
+	QWidget *bar_ = nullptr;
 	QComboBox *filters_ = nullptr;
-	QComboBox *views_ = nullptr;
 	QLabel *empty_ = nullptr;
 	ViewWidget *view_ = nullptr;
 	QTimer timer_;
 	QElapsedTimer clock_; ///< temps réel entre deux images
+	std::vector<float> audio_ = std::vector<float>(8192); ///< voix d'entrée lue par paquets
+	std::string lastOpen_;                                ///< dernier module ouvert dans la fenêtre du filtre
 	std::vector<FilterEntry> entries_;
 	int frames_ = 0;
 	std::shared_ptr<FilterMonitor> monitor_;

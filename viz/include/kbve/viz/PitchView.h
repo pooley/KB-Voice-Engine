@@ -1,11 +1,14 @@
 #pragma once
 #include <cstddef>
+#include <cstdint>
+#include <string>
 #include <vector>
 
 #include "kbve/Pitch.h"
 #include "kbve/PitchCorrector.h"
 #include "kbve/Telemetry.h"
 #include "kbve/viz/Canvas.h"
+#include "kbve/viz/Frame.h"
 #include "kbve/viz/Theme.h"
 
 namespace kbve::viz {
@@ -18,24 +21,48 @@ struct PitchSettings {
 
 /// Textes de la vue, traduits par l'hôte. Pointeurs vers des chaînes qui vivent aussi longtemps que la vue.
 struct PitchLabels {
-    const char* input = "Original voice";
-    const char* initial = "Saved preset";
-    const char* current = "Current setting";
-    const char* same = " (same)";
+    FrameLabels frame;  ///< légende, états
     const char* allowed = "Allowed notes";
     const char* freeZone = "Free zone";
     const char* mean = "Average pitch";
-    const char* monotone = "Monotone on";
     const char* colon = ": ";
-    const char* waiting = "Waiting for a voice…";
-    const char* live = "live";
-    const char* paused = "paused: no voice";
-    const char* moduleOff = "pitch module off: the voice is unchanged";
     const char* unvoiced = "no pitch";
     const char* cents = "cents";
-    const char* semitones = "semitones";  ///< transposition rappelée près des notes : « (+4 semitones) »
+    const char* semitones = "semitones";
     const char* seconds = "s";
+    const char* off = "off";
+    const char* percent = "%s%";
     char decimal = '.';
+    // Libellés des mesures.
+    const char* shift = "Shift";
+    const char* notes = "Notes";
+    const char* allNotes = "all";
+    const char* monotone = "Monotone";
+    const char* correction = "Correction";
+    const char* intonation = "Intonation";
+    const char* amount = "Amount";
+    // Description (une phrase en mots, sans les valeurs : elles sont dans les mesures).
+    const char* notesText = "The voice is pulled onto the allowed notes (thin lines).";
+    const char* monotoneText = "The whole voice is held on a single note.";
+    const char* keepText = "The voice keeps its own melody; only the shift applies.";
+    const char* moduleOff = "Pitch off: the voice passes unchanged.";
+    // Explication du réglage qui vient de bouger (« %s » : sa valeur).
+    const char* explainShift = "Shift %s semitones: the whole voice moves by that much.";
+    const char* explainNotes = "Allowed notes (%s): the voice is pulled onto these notes.";
+    const char* explainAllNotes = "All notes allowed: the voice is pulled onto the nearest note.";
+    const char* explainZone = "Free zone %s semitone: closer to a note, the voice keeps its natural inflections.";
+    const char* explainSnap = "Stickiness %s semitones: the held note stays as long as the voice does not drift further.";
+    const char* explainSmoothing = "Smoothing %s ms: time to glide from one note to the next.";
+    const char* explainMonotone = "Monotone on %s: the whole voice on a single note.";
+    const char* explainMonotoneOff = "Monotone off: the voice follows the allowed notes again.";
+    const char* explainIntonation = "Intonation ×%s: departures from the average pitch are multiplied (1 = natural).";
+    const char* explainSyllable = "New note after a gap of %s ms: each syllable picks its own note.";
+    const char* explainSyllableOff = "New note after a gap: off, a note is held across short breaks.";
+    const char* explainAmount = "Amount %s%: share of the correction applied.";
+    const char* explainModuleOn = "Pitch module on.";
+    const char* explainModuleOff = "Pitch module off: the voice passes unchanged.";
+    const char* explainCorrectionOn = "Correction on: the voice is pulled onto notes.";
+    const char* explainCorrectionOff = "Correction off: the voice keeps its melody, only transposed.";
     const char* noteNames[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 };
 
@@ -50,6 +77,11 @@ struct PitchLabels {
 /// - Quand la voix se tait, la vue s'arrête sur la dernière phrase : on peut régler sur elle.
 /// - Un réglage qui change ne fait pas sauter les courbes : elles glissent vers leur nouvelle forme en un
 ///   cinquième de seconde (transposition et zone libre aussi). L'œil voit d'où elles partent et où elles vont.
+/// - Le réglage qui vient de bouger est expliqué : ce qu'il touche ressort, le reste s'estompe (sauf la trace du
+///   preset, la référence), sa mesure est soulignée et une phrase dit ce qu'il fait, avec sa valeur. Le tout
+///   s'efface quelques secondes après le dernier geste.
+/// - Cadre commun des vues (Frame.h) : nom, état, légende, mesures (transposition, notes ou monocorde,
+///   intonation), description.
 ///
 /// Fil d'affichage uniquement (alloue dans prepare()). Les courbes sont calculées par le code même du
 /// moteur (PitchCorrector), à partir des mesures qu'il publie : la vue montre ce que le moteur fait.
@@ -81,10 +113,36 @@ public:
     void setSettings(const PitchSettings& current, const PitchSettings& initial) noexcept;
     bool settingsDiffer() const noexcept { return differ_; }
 
-    /// Temps écoulé depuis l'appel précédent, en secondes : fait avancer la glissade après un changement de
-    /// réglage. L'hôte l'appelle avant chaque dessin.
+    /// Temps écoulé depuis l'appel précédent, en secondes : fait avancer la glissade et l'explication après un
+    /// changement de réglage. L'hôte l'appelle avant chaque dessin.
     void animate(double seconds) noexcept;
-    bool animating() const noexcept { return glide_ < kGlideSeconds; }
+    /// Une animation est en cours (glissade, fondu de l'explication) : l'hôte redessine à chaque image.
+    bool animating() const noexcept;
+    /// Change quand ce qui est montré change (mesure reçue, réglage) : l'hôte ne redessine qu'alors.
+    std::uint64_t revision() const noexcept { return revision_; }
+    ViewState state() const noexcept;
+
+    /// Nom affiché en tête ; `selectable` : il ouvre le choix de la vue (chevron).
+    void setTitle(std::string title, bool selectable) {
+        title_ = std::move(title);
+        selectable_ = selectable;
+    }
+    /// Le point (x, y) est sur le titre (dernier dessin) : l'hôte y ouvre le choix de la vue.
+    bool titleHit(float x, float y) const noexcept { return x >= 0.0f && x <= titleRight_ && y >= 0.0f && y <= headerBottom_; }
+
+    /// Réglage expliqué en ce moment (le seul à avoir bougé au dernier changement).
+    enum class Focus { None, Shift, Notes, Zone, Snap, Smoothing, Monotone, Intonation, Syllable, Amount, Module, Correction };
+    Focus focus() const noexcept { return emphasis() > 0.0 ? focus_ : Focus::None; }
+    /// 1 pendant l'explication, puis décroît jusqu'à 0.
+    double emphasis() const noexcept;
+    /// Phrase qui explique le réglage en cours d'explication, avec sa valeur ; vide sinon.
+    std::string explanation(const PitchLabels& labels) const;
+    /// Mesures du cadre : transposition, notes permises (ou monocorde, ou correction coupée), intonation, dosage.
+    std::vector<Metric> metrics(const PitchLabels& labels) const;
+    /// Ce que fait le module avec les réglages en cours, en une phrase, sans valeurs.
+    std::string description(const PitchLabels& labels) const;
+    static constexpr double kExplainSeconds = 2.5;  ///< durée de l'explication après le dernier geste
+    static constexpr double kFadeSeconds = 0.5;     ///< puis elle s'efface
 
     /// Pointeur au-dessus de la vue (bulle d'information), ou absent.
     void setPointer(bool inside, float x, float y) noexcept;
@@ -138,8 +196,15 @@ private:
     PitchCorrector currentCorrector_, initialCorrector_;
 
     double glide_ = kGlideSeconds;  ///< temps écoulé depuis le dernier changement de réglage (plafonné)
+    Focus focus_ = Focus::None;
+    double focusAge_ = kExplainSeconds + kFadeSeconds;  ///< temps écoulé depuis le dernier geste expliqué
     // Repères de la correction au départ de la glissade : transposition, zone libre, note du monocorde.
     double fromShift_ = 0.0, fromZone_ = 0.0, fromMonotone_ = -1.0;
+
+    std::string title_;
+    bool selectable_ = false;
+    float titleRight_ = 0.0f, headerBottom_ = 0.0f;
+    std::uint64_t revision_ = 0;
 
     float rangeLow_ = 48.0f, rangeHigh_ = 72.0f;  ///< notes montrées (MIDI)
     bool pointerInside_ = false;

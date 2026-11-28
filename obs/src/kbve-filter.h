@@ -23,6 +23,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <string>
 
 #include "kbve/Engine.h"
 #include "kbve/Telemetry.h"
@@ -38,12 +39,15 @@ void registerVoiceEngineFilter();
 struct FilterMonitor {
 	/// Mesures de hauteur, déposées par le fil audio, lues par le panneau (un seul lecteur).
 	kbve::PitchTelemetry pitch;
+	/// Voix d'entrée du filtre (canaux mélangés), retraitée par la vue du timbre.
+	kbve::AudioTelemetry input;
 	double sampleRate = 48000.0;
 
 	/// Réglages en cours et valeurs enregistrées du preset, mis à jour par le fil de l'interface.
 	std::mutex mutex;
 	kbve::EngineParams current;
 	kbve::EngineParams reference;
+	std::string openModule;    ///< module déplié dans la fenêtre du filtre ("" = aucun) : le panneau suit
 	std::uint64_t version = 0; ///< augmente à chaque changement
 };
 

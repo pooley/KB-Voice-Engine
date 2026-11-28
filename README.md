@@ -40,8 +40,14 @@ d'un réglage sur la voix, son enveloppe, sa hauteur. Rien n'y est décoratif. L
 reste en trace large et peu soutenue sous la courbe du réglage en cours ; dès qu'un réglage bouge, la
 nouvelle courbe s'en écarte, recalculée sur les dernières secondes de voix.
 
-Première vue : la **hauteur** (voix d'origine, voix produite, notes permises, zone libre, monocorde,
-intonation). Les autres modules suivront, chacun avec sa vue.
+Une vue par module : la **hauteur** (voix d'origine, voix produite, notes permises), le **compresseur**
+(enveloppe avant et après, gain appliqué), le **coupe-bas** et le **filtre de bande** (courbe du filtre sur la
+silhouette de la voix), le **résonateur** (pics de résonance sur les harmoniques de la voix), le **modulateur
+en anneau** (la voix, la porteuse et leur produit, au ralenti), la **saturation** (courbe qui arrondit les
+crêtes) et le **bitcrusher** (les marches, au ralenti) ; plus le **timbre** de toute la chaîne (spectre avant
+et après, brillance chiffrée). Toutes partagent le même cadre : nom et état (en direct, en pause, pas de
+signal, inactif), la même légende, quelques mesures clés, une phrase qui dit ce que fait le module ; le réglage
+qu'on vient de bouger est expliqué avec son effet mesuré. Pensées pour un panneau étroit d'OBS (dès 320 px).
 
 ## Où en est le projet
 

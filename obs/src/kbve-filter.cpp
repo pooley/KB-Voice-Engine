@@ -54,6 +54,8 @@ namespace {
 constexpr const char *kSettingPreset = "preset";
 constexpr const char *kSettingLoadedPreset = "loaded_preset";  // preset dont les valeurs ont été chargées
 constexpr const char *kSettingNewName = "preset_name";         // nom du preset à créer
+constexpr const char *kSettingOpenModule = "open_module";      // module déplié dans la fenêtre ("" = aucun)
+constexpr const char *kOpenPrefix = "open.";                   // bouton « Régler / Replier » : « open.<module> »
 constexpr const char *kNotesId = "correction.notes";
 constexpr const char *kMonotoneId = "correction.monotone";
 constexpr const char *kUserPrefix = "user:";  // presets personnels : « user:<nom> »
@@ -439,11 +441,13 @@ void *filterCreate(obs_data_t *settings, obs_source_t *source)
 
 	// Réglages de départ appliqués avant tout traitement : aucune transition au démarrage.
 	f->monitor->sampleRate = sampleRate;
+	f->monitor->openModule = obs_data_get_string(settings, kSettingOpenModule);
 	const kbve::EngineParams params = readParams(settings);
 	refreshState(f, settings, params);
 	f->engine.setParams(params);
 	f->engine.prepare({sampleRate, AUDIO_OUTPUT_FRAMES, f->channels});
 	f->engine.setPitchTelemetry(&f->monitor->pitch);
+	f->engine.setInputTelemetry(&f->monitor->input);
 	obs_add_tick_callback(filterTick, f);
 
 	obs_log(LOG_INFO, "filtre créé : %.0f Hz, %d canaux, latence %d échantillons", sampleRate, f->channels,
@@ -506,6 +510,7 @@ void filterDefaults(obs_data_t *settings)
 	obs_data_set_default_string(settings, kSettingPreset, kbve::presets::factoryPresets()[0].id);
 	obs_data_set_default_string(settings, kSettingLoadedPreset, "");
 	obs_data_set_default_string(settings, kSettingNewName, "");
+	obs_data_set_default_string(settings, kSettingOpenModule, "");
 	writeParams(settings, kbve::presets::factoryPresets()[0].make(), true);
 }
 
@@ -673,6 +678,32 @@ void addPresetFrame(obs_properties_t *props, VoiceEngineFilter *f)
 }
 
 /// « Afficher le panneau » : le panneau KB Voice Engine, réglé sur ce filtre.
+/// Module d'un réglage : « pitch » pour « pitch.shift ».
+std::string moduleOf(const char *id)
+{
+	const std::string s = id;
+	return s.substr(0, s.find('.'));
+}
+
+/// « Régler » / « Replier » d'un module : il s'ouvre (les autres se replient), ou se replie s'il était ouvert. Le
+/// panneau d'affichage passe à la vue de ce module.
+bool moduleClicked(obs_properties_t *, obs_property_t *property, void *data)
+{
+	auto *f = static_cast<VoiceEngineFilter *>(data);
+	const std::string module = std::string(obs_property_name(property)).substr(std::strlen(kOpenPrefix));
+	obs_data_t *settings = obs_source_get_settings(f->context);
+	const bool close = module == obs_data_get_string(settings, kSettingOpenModule);
+	obs_data_set_string(settings, kSettingOpenModule, close ? "" : module.c_str());
+	obs_data_release(settings);
+	{
+		std::lock_guard<std::mutex> lock(f->monitor->mutex);
+		f->monitor->openModule = close ? "" : module;
+		++f->monitor->version;
+	}
+	requestRedraw(f, 0);
+	return false;
+}
+
 bool showPanelClicked(obs_properties_t *, obs_property_t *, void *data)
 {
 	auto *f = static_cast<VoiceEngineFilter *>(data);
@@ -740,21 +771,33 @@ obs_properties_t *filterProperties(void *data)
 	}
 	addPresetFrame(props, f);
 	kbve::EngineParams current = kbve::presets::klubbotOriginal();
+	std::string open;
 	if (f) {
 		obs_data_t *settings = obs_source_get_settings(f->context);
 		current = readParams(settings);
+		open = obs_data_get_string(settings, kSettingOpenModule);
 		obs_data_release(settings);
 	}
 
-	// Un groupe à cocher par module (son réglage « .enabled »), avec ses réglages, dans l'ordre de la chaîne.
+	// Accordéon : un groupe à cocher par module (son réglage « .enabled »), dans l'ordre de la chaîne. La case du
+	// titre montre et change l'état du module, ouvert ou replié. Un seul module est ouvert à la fois : ses
+	// réglages s'affichent sous « Replier » ; les autres n'ont que « Régler ».
 	obs_properties_t *group = nullptr;
+	bool expanded = false;
 	for (const kbve::Parameter &p : kbve::parameters()) {
 		if (endsWith(p.id, ".enabled")) {
+			const std::string module = moduleOf(p.id);
+			expanded = module == open;
 			group = obs_properties_create();
 			obs_properties_add_group(props, p.id, obs_module_text(p.id), OBS_GROUP_CHECKABLE, group);
+			obs_property_t *toggle = obs_properties_add_button(group, (kOpenPrefix + module).c_str(),
+									   obs_module_text(expanded ? "Module.Close" : "Module.Open"),
+									   moduleClicked);
+			obs_property_set_long_description(toggle,
+							  obs_module_text(expanded ? "Module.Close.Help" : "Module.Open.Help"));
 			continue;
 		}
-		if (!group)
+		if (!group || !expanded)
 			continue;
 		const bool active = parameterActive(p.id, current);
 		if (std::strcmp(p.id, kNotesId) == 0) {
