@@ -11,6 +11,8 @@ struct CorrectionParams {
     double snapMaxSemitones = 2.65;  ///< accroche : la note en cours est gardée tant que l'écart reste en deçà
     double smoothingMs = 50.0;       ///< transition vers la hauteur corrigée
     int monotoneMidi = -1;           ///< >= 0 : toute la voix ramenée sur cette note (robot monocorde)
+    double intonation = 1.0;         ///< 0..3 : écarts à la hauteur moyenne de la voix multipliés (1 = naturels, 2 = chantés)
+    double syllableGapMs = 0.0;      ///< > 0 : après une coupure non voisée plus longue, nouvelle note (une note par syllabe)
 };
 
 /// Correction de hauteur : à partir de la hauteur détectée, donne le décalage (en demi-tons) qui amène la
@@ -23,6 +25,12 @@ struct CorrectionParams {
 /// - Le décalage est lissé (smoothing) : passages d'une note à l'autre sans saut.
 /// - Pendant les sons non voisés (consonnes), le décalage est tenu ; après un long silence, il revient à 0
 ///   et la note en cours est oubliée.
+/// - Syllabes : avec syllableGapMs, chaque reprise de la voix après une consonne ou une pause choisit sa
+///   note ; avec une forte accroche (snapMax), la syllabe la tient jusqu'au bout, même si la voix glisse.
+/// - Intonation : avant tout cela, l'écart à la hauteur moyenne de la voix (moyenne glissante de quelques
+///   secondes) est multiplié ; au-delà de 1, chaque syllabe tombe sur une note plus franche (voix chantée).
+/// - Un lissage court (4 ms) donne des notes plates : la correction suit alors aussi les petites
+///   irrégularités de la voix.
 class PitchCorrector {
 public:
     /// updateRateHz : cadence des appels à update().
@@ -44,6 +52,9 @@ private:
     CorrectionParams params_;
     double rate_ = 344.5;
     double coefficient_ = 0.0;
+    double meanCoefficient_ = 0.0;
+    double mean_ = 0.0;
+    bool hasMean_ = false;
     double offset_ = 0.0;
     double target_ = 0.0;
     int note_ = 0;

@@ -12,7 +12,7 @@ struct FilterParams {
     Biquad::Type type = Biquad::Type::HighPass;
     double frequencyHz = 1000.0;  ///< fréquence de coupure ou centrale, en Hz
     double q = 0.7071;            ///< facteur de qualité (0,7071 = Butterworth)
-    double gainDb = 0.0;          ///< gain au centre (cloche seulement), en dB
+    double gainDb = 0.0;          ///< gain au centre (cloche) ou au-dessus de la fréquence (étagère), en dB
     double outputDb = 0.0;        ///< gain de sortie, en dB
 };
 

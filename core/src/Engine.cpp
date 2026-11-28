@@ -1,5 +1,7 @@
 #include "klubbot/Engine.h"
 
+#include <algorithm>
+
 namespace klubbot {
 
 Engine::Engine() {
@@ -8,6 +10,17 @@ Engine::Engine() {
     chain_.add(filter_);
     chain_.add(ringModulator_);
     chain_.add(resonator_);
+    chain_.add(saturator_);
+    chain_.add(bitcrusher_);
+    chain_.add(bandFilter_);
+}
+
+void Engine::prepare(const ProcessSpec& spec) {
+    // Bus de hauteur : une valeur par échantillon du sous-bloc en cours (la chaîne découpe à maxBlockSize).
+    pitchBus_.assign(static_cast<std::size_t>(std::max(1, spec.maxBlockSize)), 0.0f);
+    pitch_.setPitchBus(pitchBus_.data());
+    ringModulator_.setPitchBus(pitchBus_.data());
+    chain_.prepare(spec);
 }
 
 void Engine::setParams(const EngineParams& params) noexcept {
@@ -39,6 +52,18 @@ void Engine::setParams(const EngineParams& params) noexcept {
         resonator.wet = 0.0;
     }
     resonator_.setParams(resonator);
+
+    SaturatorParams saturator = params.saturator;
+    if (!params.saturatorEnabled) saturator.mix = 0.0;
+    saturator_.setParams(saturator);
+
+    BitcrusherParams bitcrusher = params.bitcrusher;
+    if (!params.bitcrusherEnabled) bitcrusher.mix = 0.0;
+    bitcrusher_.setParams(bitcrusher);
+
+    BandFilterParams bandFilter = params.bandFilter;
+    if (!params.bandFilterEnabled) bandFilter.mix = 0.0;
+    bandFilter_.setParams(bandFilter);
 }
 
 }  // namespace klubbot

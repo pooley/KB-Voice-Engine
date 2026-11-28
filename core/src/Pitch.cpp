@@ -71,6 +71,9 @@ void Pitch::reset() noexcept {
     time_ = 0;
     nextPrediction_ = 0.0;
     nextGrain_ = 0.0;
+    lastGrainVoiced_ = false;
+    unvoicedEnd_ = -1;
+    busHz_ = 0.0f;
 }
 
 Pitch::Pitchpoint Pitch::pitchAt(double time) const noexcept {
@@ -144,7 +147,9 @@ void Pitch::placeMarks() noexcept {
     for (int guard = 0; guard < 64; ++guard) {
         const double p = nextPrediction_;
         const Pitchpoint pp = pitchAt(p);
-        const double period = pp.voiced ? pp.period : unvoicedPeriod_;
+        // Hors de la voix, marques au pas des estimations : la première marque voisée tombe au plus près de
+        // la reprise (un pas de grain non voisé, 12 ms, la retarderait d'autant).
+        const double period = pp.voiced ? pp.period : static_cast<double>(kHop);
         const double radius = pp.voiced ? 0.25 * period : 0.0;
         const long long halfSpan = pp.voiced ? static_cast<long long>(std::lround(0.5 * period)) : 0;
         if (p + radius + static_cast<double>(halfSpan) + 2.0 > newest || p > horizon) break;
@@ -185,11 +190,13 @@ void Pitch::placeMarks() noexcept {
                         best = k;
                     }
                 }
-                // Position fractionnaire : sommet de la parabole passant par les trois meilleurs scores.
+                // Position fractionnaire : sommet de la parabole passant par les trois meilleurs scores. La
+                // référence comparée est la marque précédente arrondie : on lui rend sa partie fractionnaire,
+                // sinon chaque écart mesuré perd l'arrondi et les marques dérivent (période fausse).
                 const double sl = score(best - 1), sr = score(best + 1);
                 const double den = sl - 2.0 * bestScore + sr;
                 const double frac = den < 0.0 ? std::clamp(0.5 * (sl - sr) / den, -0.5, 0.5) : 0.0;
-                m = static_cast<double>(best) + frac;
+                m = static_cast<double>(best) + frac + (last->time - static_cast<double>(ref));
                 // Période de la marque : l'écart réellement mesuré avec la précédente, plus juste que
                 // l'estimation, sauf écart suspect (erreur d'octave).
                 const double spacing = m - last->time;
@@ -223,13 +230,28 @@ void Pitch::placeMarks() noexcept {
 void Pitch::synthesize(double outputTime) noexcept {
     const double newest = static_cast<double>(time_ - 1);
     for (int guard = 0; guard < 16; ++guard) {
+        // Reprise de la voix après des grains non voisés : le prochain grain est avancé sur la première marque
+        // voisée qu'il est encore temps de servir d'une fenêtre entière. Sinon le grain non voisé prévu, long,
+        // porterait le début de la voyelle à sa hauteur d'origine (petit « clic » de hauteur à chaque reprise).
+        if (!lastGrainVoiced_) {
+            const std::size_t oldest = markCount_ > kMarkSize ? markCount_ - kMarkSize : 0;
+            for (std::size_t k = markCount_; k > oldest; --k) {
+                const Mark& m = marks_[(k - 1) % kMarkSize];
+                if (m.time <= outputTime + 1.0) break;  // plus anciennes : passées
+                if (m.voiced && m.time - m.period > outputTime + 1.0 && m.time < nextGrain_) nextGrain_ = m.time;
+            }
+        }
         const double s = nextGrain_;
         // Sources du grain : les deux marques voisées qui encadrent son instant, mêlées selon sa position
         // entre elles ; une seule si l'autre manque ; sinon un grain non voisé pris à l'instant même.
         const Mark* before = nullptr;
         const Mark* after = nullptr;
         marksAround(s, before, after);
-        const bool voicedBefore = before != nullptr && before->voiced && s - before->time <= before->period;
+        // Marque suivante pas encore posée derrière une marque voisée : la voix continue sans doute. Le grain
+        // reste voisé (il attend sa marque suivante jusqu'à son échéance) ; le juger non voisé faute de
+        // marque le figerait trop tôt en grain long, et les suivants avec lui (voix non transposée).
+        const bool pending = after == nullptr && before != nullptr && before->voiced;
+        const bool voicedBefore = before != nullptr && before->voiced && (pending || s - before->time <= before->period);
         const bool voicedAfter = after != nullptr && after->voiced && after->time - s <= after->period;
         const bool voiced = voicedBefore || voicedAfter;
         const Mark* main = voicedBefore ? before : after;
@@ -250,8 +272,13 @@ void Pitch::synthesize(double outputTime) noexcept {
                 sourceA = before->time;
                 sourceB = after->time;
             }
+            // Grain de deux périodes de la voix (moins si les formants montent). Quand la voix descend, les
+            // grains s'écartent plus que leur demi-longueur : on accepte ce creux entre deux grains, qui ne
+            // module qu'au rythme de la nouvelle période (comme une voix plus grave), plutôt que d'allonger
+            // les grains sur plusieurs périodes : chacun porterait alors la hauteur d'origine, qui resterait
+            // audible sous la nouvelle (mesuré : voix ramenée d'une octave et demie restée à sa hauteur).
             hop = period / pitchRatio;
-            half = std::max(period / std::max(formantRatio, 1.0), hop);
+            half = period / std::max(formantRatio, 1.0);
         } else {
             half = unvoicedPeriod_ / std::max(formantRatio, 1.0);
             hop = half;
@@ -260,6 +287,12 @@ void Pitch::synthesize(double outputTime) noexcept {
         // L'entrée lue doit être arrivée : jusqu'à la source la plus tardive + half × formantRatio.
         const double latest = std::max(sourceA, blend > 0.0 ? sourceB : sourceA);
         half = std::min(half, (latency_ - 3.0 - std::max(0.0, latest - s)) / (1.0 + formantRatio));
+        if (!voiced) {
+            // Grain non voisé décidé tard (il attendait une marque voisée qui n'est pas venue) : raccourci,
+            // symétrique, plutôt qu'amputé de son début (clic) ; le suivant reprend sa taille.
+            half = std::min(half, std::max(1.0, s - outputTime));
+            hop = half;
+        }
         if (s - half > outputTime + 1.0) break;  // pas encore l'heure de ce grain
         // Seconde source indisponible à temps (voix très grave) : grain d'une seule marque, la plus proche.
         if (blend > 0.0 && sourceB + half * formantRatio > newest - 2.0) {
@@ -271,6 +304,17 @@ void Pitch::synthesize(double outputTime) noexcept {
         // (sinon la suite des grains fabrique du grave qui n'existe pas dans la voix).
         const auto t0 = std::max(static_cast<long long>(std::ceil(s - half)), std::max(0LL, static_cast<long long>(outputTime)));
         const auto t1 = static_cast<long long>(std::floor(s + half));
+        if (voiced && !lastGrainVoiced_) {
+            // Premier grain voisé : la fin des grains non voisés s'efface sous sa montée (fondu complémentaire)
+            // et s'arrête à son centre ; la voyelle repart transposée.
+            for (long long t = t0; t <= unvoicedEnd_; ++t) {
+                const double x = static_cast<double>(t) - s;
+                const auto keep = static_cast<float>(x >= 0.0 ? 0.0 : 0.5 * (1.0 - std::cos(kPi * x / half)));
+                const std::size_t o = static_cast<std::size_t>(t) & mask_;
+                weight_[o] *= keep;
+                for (int c = 0; c < channels_; ++c) wet_[static_cast<std::size_t>(c) * size_ + o] *= keep;
+            }
+        }
         const std::size_t capacity = grainWindow_.size();
         const auto count = static_cast<std::size_t>(std::max(0LL, std::min(t1 - t0 + 1, static_cast<long long>(capacity))));
         double windowSum = 0.0;
@@ -300,6 +344,8 @@ void Pitch::synthesize(double outputTime) noexcept {
                 acc[static_cast<std::size_t>(t0 + static_cast<long long>(j)) & mask_] += grainWindow_[j] * (g[j] - mean);
         }
         for (std::size_t j = 0; j < count; ++j) weight_[static_cast<std::size_t>(t0 + static_cast<long long>(j)) & mask_] += grainWindow_[j];
+        lastGrainVoiced_ = voiced;
+        if (!voiced) unvoicedEnd_ = std::max(unvoicedEnd_, t1);
         nextGrain_ = s + hop;
     }
 }
@@ -334,6 +380,19 @@ void Pitch::process(float* const* channels, int numChannels, int numFrames) noex
 
         const auto mix = static_cast<float>(mix_.next());
         const auto gain = static_cast<float>(output_.next());
+        if (pitchBus_ != nullptr) {
+            if ((t & 15) == 0) {  // fondamentale de la voix traitée à l'instant de sortie
+                const Pitchpoint pp = pitchAt(static_cast<double>(out));
+                if (out >= 0 && pp.voiced && pp.period > 0.0) {
+                    const double offset = params_.correctionEnabled ? pp.offset : 0.0;
+                    const double ratio = mix > 0.5f ? std::exp2((params_.shiftSemitones + offset) / 12.0) : 1.0;
+                    busHz_ = static_cast<float>(sampleRate_ / pp.period * ratio);
+                } else {
+                    busHz_ = 0.0f;
+                }
+            }
+            pitchBus_[i] = busHz_;
+        }
         if (out < 0) {
             for (int c = 0; c < nch; ++c) channels[c][i] = 0.0f;
             continue;

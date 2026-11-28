@@ -10,14 +10,19 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <tuple>
 #include <vector>
 
+#include "klubbot/BandFilter.h"
+#include "klubbot/Bitcrusher.h"
 #include "klubbot/Chain.h"
 #include "klubbot/Compressor.h"
 #include "klubbot/Engine.h"
+#include "klubbot/Saturator.h"
 #include "klubbot/Filter.h"
 #include "klubbot/Pitch.h"
 #include "klubbot/PitchCorrector.h"
+#include "klubbot/Parameters.h"
 #include "klubbot/Presets.h"
 #include "klubbot/Resonator.h"
 #include "klubbot/RingModulator.h"
@@ -271,6 +276,48 @@ void testPitchCorrector() {
     settle(corrector, 47.0);
     CHECK_NEAR(settle(corrector, 49.5), -2.5, 0.01);
     CHECK_NEAR(settle(corrector, 50.0), 0.0, 0.01);
+
+    // Intonation ×2 sans correction : un écart bref d'un demi-ton à la moyenne de la voix en devient deux.
+    klubbot::CorrectionParams expressive;
+    expressive.amount = 0.0;
+    expressive.smoothingMs = 0.0;
+    expressive.intonation = 2.0;
+    corrector.setParams(expressive);
+    corrector.reset();
+    for (int k = 0; k < 4000; ++k) corrector.update(true, 50.0);
+    double offset = 0.0;
+    for (int k = 0; k < 20; ++k) offset = corrector.update(true, 51.0);
+    CHECK_NEAR(offset, 1.0, 0.05);
+
+    // Une note par syllabe : avec une forte accroche, la voix qui glisse garde sa note ; après une coupure
+    // non voisée plus longue que syllableGapMs, la reprise choisit la note la plus proche.
+    klubbot::CorrectionParams syllables;
+    syllables.snapMinSemitones = 0.0;
+    syllables.snapMaxSemitones = 3.5;
+    syllables.smoothingMs = 0.0;
+    syllables.syllableGapMs = 20.0;
+    for (const bool gap : {false, true}) {
+        corrector.setParams(syllables);
+        corrector.reset();
+        settle(corrector, 50.0);
+        CHECK_NEAR(corrector.update(true, 51.4), -1.4, 1e-9);
+        for (int k = 0; k < (gap ? 10 : 3); ++k) corrector.update(false, 0.0);  // 29 ms ou 9 ms de consonne
+        CHECK_NEAR(corrector.update(true, 51.4), gap ? -0.4 : -1.4, 1e-9);
+    }
+
+    // Notes permises changées en cours de note : la note tenue, devenue interdite, est remplacée aussitôt.
+    klubbot::CorrectionParams onlyD;
+    onlyD.allowedNotes = 1u << 2;  // ré
+    onlyD.snapMinSemitones = 0.0;
+    onlyD.snapMaxSemitones = 6.0;
+    onlyD.smoothingMs = 0.0;
+    corrector.setParams(onlyD);
+    corrector.reset();
+    CHECK_NEAR(corrector.update(true, 51.0), -1.0, 1e-9);  // ré 3 (50)
+    klubbot::CorrectionParams onlyE = onlyD;
+    onlyE.allowedNotes = 1u << 4;  // mi
+    corrector.setParams(onlyE);
+    CHECK_NEAR(corrector.update(true, 51.0), 1.0, 1e-9);  // mi 3 (52), sans attendre la syllabe suivante
 }
 
 void testPitchShift() {
@@ -286,6 +333,21 @@ void testPitchShift() {
         const double expected = 220.0 * std::exp2(4.44 / 12.0);
         CHECK_NEAR(dominantFrequency(y[0], static_cast<int>(kRate) / 2, static_cast<int>(kRate), expected - 4.0, expected + 4.0),
                    expected, 0.3);
+    }
+    // Descente de 7 et 17 demi-tons : plus rien de la fondamentale d'origine (220 Hz, qui ne tombe sur aucune
+    // harmonique de la nouvelle), signe que tous les grains voisés sont bien transposés.
+    for (double shift : {-7.0, -17.0}) {
+        klubbot::Pitch pitch;
+        klubbot::PitchParams p;
+        p.shiftSemitones = shift;
+        p.formantFollow = 0.5;
+        pitch.setParams(p);
+        const Signal y = render([&](klubbot::Chain& c) { c.add(pitch); },
+                                harmonicTone(1, 2 * static_cast<int>(kRate), 220.0, 0.3), 512);
+        const double expected = 220.0 * std::exp2(shift / 12.0);
+        const int start = static_cast<int>(kRate) / 2, length = static_cast<int>(kRate);
+        const double leak = 20.0 * std::log10(amplitudeAt(y[0], 220.0, start, length) / amplitudeAt(y[0], expected, start, length));
+        CHECK(leak < -30.0);
     }
 }
 
@@ -392,6 +454,112 @@ void testEngineAndPresets() {
     }
 }
 
+/// Traite un signal avec un moteur fraîchement préparé, en blocs de `block` échantillons.
+Signal renderEngine(const klubbot::EngineParams& params, Signal s, int block) {
+    klubbot::Engine engine;
+    engine.setParams(params);
+    const int channels = static_cast<int>(s.size());
+    const int frames = static_cast<int>(s[0].size());
+    engine.prepare({kRate, block, channels});
+    std::vector<float*> p(s.size());
+    for (int start = 0; start < frames; start += block) {
+        for (std::size_t c = 0; c < s.size(); ++c) p[c] = s[c].data() + start;
+        engine.process(p.data(), channels, std::min(block, frames - start));
+    }
+    return s;
+}
+
+void testNewModules() {
+    // Bitcrusher : sur 3 bits, toutes les valeurs sont des multiples du pas de 0,25 ; à 8 kHz, la valeur
+    // tenue ne change pas plus souvent que la cadence simulée.
+    {
+        klubbot::Bitcrusher crusher;
+        klubbot::BitcrusherParams p;
+        p.bits = 3.0;
+        p.rateHz = kRate;
+        crusher.setParams(p);
+        const Signal y = render([&](klubbot::Chain& c) { c.add(crusher); }, sine(1, 4000, 440.0, 0.7), 512);
+        bool quantized = true;
+        for (float v : y[0]) quantized = quantized && std::fabs(v / 0.25f - std::round(v / 0.25f)) < 1e-5f;
+        CHECK(quantized);
+        klubbot::Bitcrusher held;
+        p.bits = 24.0;
+        p.rateHz = 8000.0;
+        held.setParams(p);
+        const Signal z = render([&](klubbot::Chain& c) { c.add(held); }, testSignal(1, 4000), 512);
+        int changes = 0;
+        for (std::size_t i = 1; i < z[0].size(); ++i) changes += z[0][i] != z[0][i - 1] ? 1 : 0;
+        CHECK(changes <= static_cast<int>(4000 * 8000.0 / kRate) + 2);
+    }
+    // Saturation : transparente à faible niveau sans gain d'entrée, bornée à fort niveau.
+    {
+        klubbot::Saturator light;
+        klubbot::SaturatorParams p;
+        p.driveDb = 0.0;
+        light.setParams(p);
+        const Signal y = render([&](klubbot::Chain& c) { c.add(light); }, sine(1, static_cast<int>(kRate), 1000.0, 0.01), 512);
+        CHECK_NEAR(amplitudeAt(y[0], 1000.0, static_cast<int>(kRate) / 2, static_cast<int>(kRate) / 2) / 0.01, 1.0, 0.01);
+        klubbot::Saturator hard;
+        p.driveDb = 36.0;
+        p.asymmetry = 0.5;
+        hard.setParams(p);
+        const Signal z = render([&](klubbot::Chain& c) { c.add(hard); }, sine(1, static_cast<int>(kRate), 200.0, 0.9), 512);
+        float peak = 0.0f;
+        for (float v : z[0]) peak = std::max(peak, std::fabs(v));
+        CHECK(peak <= 1.5f);  // bornée : la courbe décalée peut atteindre 1 + tanh(0,25) avant le recentrage
+    }
+    // Filtre de bande 300–3400 Hz à 24 dB par octave : 30 dB ou plus d'atténuation à 100 Hz et à 10 kHz,
+    // à peine 1 dB au milieu de la bande.
+    for (const auto& [freq, lo, hi] : {std::tuple<double, double, double>{100.0, -200.0, -30.0}, {1000.0, -1.0, 1.0}, {10000.0, -200.0, -30.0}}) {
+        klubbot::BandFilter band;
+        band.setParams(klubbot::BandFilterParams{});
+        const Signal y = render([&](klubbot::Chain& c) { c.add(band); }, sine(1, static_cast<int>(kRate), freq, 0.5), 512);
+        const double gainDb = 20.0 * std::log10(amplitudeAt(y[0], freq, static_cast<int>(kRate) / 2, static_cast<int>(kRate) / 2) / 0.5);
+        CHECK(gainDb >= lo && gainDb <= hi);
+        if (!(gainDb >= lo && gainDb <= hi)) std::fprintf(stderr, "   (filtre de bande à %.0f Hz : %.2f dB)\n", freq, gainDb);
+    }
+    // Brillance +9 dB au-dessus de 3 kHz (bande ouverte 20 Hz–20 kHz) : rien à 200 Hz, +4,5 dB à 3 kHz, +9 dB à 12 kHz.
+    for (const auto& [freq, expected] : {std::pair<double, double>{200.0, 0.0}, {3000.0, 4.5}, {12000.0, 9.0}}) {
+        klubbot::BandFilterParams p;
+        p.lowHz = 20.0;
+        p.highHz = 20000.0;
+        p.steep = false;
+        p.shelfHz = 3000.0;
+        p.shelfDb = 9.0;
+        klubbot::BandFilter band;
+        band.setParams(p);
+        const Signal y = render([&](klubbot::Chain& c) { c.add(band); }, sine(1, static_cast<int>(kRate), freq, 0.1), 512);
+        CHECK_NEAR(20.0 * std::log10(amplitudeAt(y[0], freq, static_cast<int>(kRate) / 2, static_cast<int>(kRate) / 2) / 0.1), expected, 0.6);
+    }
+}
+
+void testParameters() {
+    // Table des réglages : identifiants uniques, et chaque réglage relu tel qu'écrit à ses deux bornes.
+    const auto& table = klubbot::parameters();
+    for (std::size_t i = 0; i < table.size(); ++i) {
+        for (std::size_t j = i + 1; j < table.size(); ++j) CHECK(std::strcmp(table[i].id, table[j].id) != 0);
+        CHECK(klubbot::findParameter(table[i].id) == &table[i]);
+        for (double v : {table[i].min, table[i].max}) {
+            klubbot::EngineParams e;
+            klubbot::setParameter(e, table[i], v);
+            CHECK_NEAR(table[i].get(e), v, 1e-9);
+        }
+    }
+    CHECK(klubbot::findParameter("inconnu") == nullptr);
+}
+
+void testEngineAllModules() {
+    // Tous les modules actifs, porteuse suiveuse comprise : résultat indépendant du découpage, au bit près.
+    const klubbot::EngineParams params = klubbot::presets::rogerRoger();
+    const Signal input = testSignal(2, 20000);
+    const Signal expected = renderEngine(params, input, 20000);
+    for (int block : {1, 7, 441, 4096}) {
+        const Signal out = renderEngine(params, input, block);
+        CHECK(identical(out, expected));
+        if (!identical(out, expected)) std::fprintf(stderr, "   (moteur complet, blocs de %d)\n", block);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -407,6 +575,9 @@ int main() {
     testResonatorImpulse();
     testRingModulatorSpectrum();
     testEngineAndPresets();
+    testNewModules();
+    testParameters();
+    testEngineAllModules();
     if (g_failures == 0) std::printf("Tous les tests passent (%d vérifications).\n", g_checks);
     else std::fprintf(stderr, "%d échec(s) sur %d vérifications.\n", g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;

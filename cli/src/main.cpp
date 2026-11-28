@@ -4,7 +4,8 @@
 // Usage : klubbot-render <entrée.wav> <sortie.wav> [options]
 //   --preset=klubbot_original     preset d'usine (--preset=liste pour les voir)
 //   --modules=pitch,compressor    chaîne partielle, dans l'ordre, réglée par le preset ; sans cette option :
-//                                 moteur complet. Modules : pitch, compressor, filter, ringmod, resonator
+//                                 moteur complet. Modules : pitch, compressor, filter, ringmod, resonator,
+//                                 saturator, bitcrusher, bandfilter
 //   --block=512                   taille des blocs passés au moteur (le résultat n'en dépend pas)
 //   --pitch-shift=4.44            transposition, en demi-tons
 //   --formant-follow=1            0..1 : les formants suivent la hauteur (1) ou restent en place (0)
@@ -12,6 +13,13 @@
 //   --correction-smoothing=50     lissage de la correction, en ms
 //   --ringmod-phase=0             phase de départ de la porteuse, en cycles (chaîne partielle seulement)
 //   --resonator-freq=119.587      fondamentale du résonateur, en Hz
+//   --ringmod-freq=70             porteuse fixe du modulateur en anneau, en Hz
+//   --ringmod-track=0.5           porteuse suiveuse : multiple de la fondamentale de la voix (0 = fixe)
+//   --snap-min=0.25               zone libre de la correction, en demi-tons
+//   --snap-max=2.65               accroche de la correction, en demi-tons
+//   --intonation=1                écarts à la hauteur moyenne multipliés (2 = voix chantée)
+//   --syllable-gap=0              > 0 : nouvelle note après une coupure non voisée de cette durée, en ms
+//   --set=band.shelfDb=8,...      n'importe quel réglage exposé (klubbot/Parameters.h), appliqué en dernier
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -23,6 +31,7 @@
 #include "WavFile.h"
 #include "klubbot/Chain.h"
 #include "klubbot/Engine.h"
+#include "klubbot/Parameters.h"
 #include "klubbot/Presets.h"
 
 namespace {
@@ -87,6 +96,23 @@ int main(int argc, char** argv) {
     if (flag(argc, argv, "no-correction")) params.pitch.correctionEnabled = false;
     if (const char* v = option(argc, argv, "correction-smoothing")) params.pitch.correction.smoothingMs = std::atof(v);
     if (const char* v = option(argc, argv, "resonator-freq")) params.resonator.frequencyHz = std::atof(v);
+    if (const char* v = option(argc, argv, "ringmod-freq")) params.ringModulator.frequencyHz = std::atof(v);
+    if (const char* v = option(argc, argv, "ringmod-track")) params.ringModulator.trackRatio = std::atof(v);
+    if (const char* v = option(argc, argv, "snap-min")) params.pitch.correction.snapMinSemitones = std::atof(v);
+    if (const char* v = option(argc, argv, "snap-max")) params.pitch.correction.snapMaxSemitones = std::atof(v);
+    if (const char* v = option(argc, argv, "intonation")) params.pitch.correction.intonation = std::atof(v);
+    if (const char* v = option(argc, argv, "syllable-gap")) params.pitch.correction.syllableGapMs = std::atof(v);
+    if (const char* v = option(argc, argv, "set")) {
+        for (const std::string& assignment : split(v, ',')) {
+            const std::size_t eq = assignment.find('=');
+            const Parameter* p = eq == std::string::npos ? nullptr : findParameter(assignment.substr(0, eq).c_str());
+            if (p == nullptr) {
+                std::fprintf(stderr, "Réglage inconnu : %s\n", assignment.c_str());
+                return 1;
+            }
+            setParameter(params, *p, std::atof(assignment.c_str() + eq + 1));
+        }
+    }
 
     cli::AudioFile audio;
     std::string error;
@@ -101,6 +127,9 @@ int main(int argc, char** argv) {
     Filter filter;
     RingModulator ringModulator;
     Resonator resonator;
+    Saturator saturator;
+    Bitcrusher bitcrusher;
+    BandFilter bandFilter;
     Chain chain;
     int latency = 0;
     if (modulesOpt == nullptr) {
@@ -114,6 +143,9 @@ int main(int argc, char** argv) {
         ringModulator.setParams(params.ringModulator);
         if (const char* v = option(argc, argv, "ringmod-phase")) ringModulator.setStartPhase(std::atof(v));
         resonator.setParams(params.resonator);
+        saturator.setParams(params.saturator);
+        bitcrusher.setParams(params.bitcrusher);
+        bandFilter.setParams(params.bandFilter);
         for (const std::string& name : split(modulesOpt, ',')) {
             if (name == "pitch") chain.add(pitch);
             else if (name == "compressor") chain.add(compressor);

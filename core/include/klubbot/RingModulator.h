@@ -14,6 +14,7 @@ struct RingModulatorParams {
     double rectify = -0.02;     ///< -1..1 : part de sinus redressé |sin| dans la porteuse (0 = sinus pur)
     double spread = 0.3;        ///< 0..1 : déphasage de la porteuse, ±spread × 90° entre canaux pairs et impairs
     double mix = 1.0;           ///< 0..1 : dosage entre le signal d'origine (0) et le signal modulé (1)
+    double trackRatio = 0.0;    ///< 0 : porteuse fixe ; > 0 : porteuse = trackRatio × fondamentale de la voix
 };
 
 /// Modulateur en anneau : le signal est multiplié par une porteuse sinusoïdale.
@@ -26,6 +27,12 @@ struct RingModulatorParams {
 /// Le signal modulé passe ensuite dans un passe-haut de Butterworth d'ordre 2 à 15 Hz, qui retire le
 /// continu et l'infragrave que la multiplication peut créer.
 ///
+/// Porteuse suiveuse (trackRatio > 0) : sa fréquence suit la fondamentale de la voix lue sur le bus de
+/// hauteur (rempli par le module de hauteur placé avant), avec un glissement de 20 ms. Les raies créées
+/// tombent alors sur des harmoniques ou sous-harmoniques de la voix : son synthétique, sans le grésillement
+/// d'une porteuse fixe vers 30–150 Hz. Pendant les sons non voisés, la dernière fréquence est gardée ; sans
+/// bus de hauteur, la porteuse reste fixe (frequencyHz).
+///
 /// Latence nulle. L'oscillateur tourne librement, silence compris : même entrée et même phase de départ
 /// donnent toujours la même sortie.
 class RingModulator final : public Module {
@@ -33,6 +40,10 @@ public:
     /// Nouveaux réglages, rejoints en douceur (fil audio, entre deux process()).
     void setParams(const RingModulatorParams& params) noexcept;
     const RingModulatorParams& params() const noexcept { return params_; }
+
+    /// Bus de hauteur : fondamentale de la voix (Hz, 0 = non voisée) pour chaque échantillon du bloc
+    /// traité. Fourni par le moteur ; nullptr = porteuse fixe.
+    void setPitchBus(const float* bus) noexcept { pitchBus_ = bus; }
 
     /// Phase de la porteuse au premier échantillon après reset(), en cycles (pour les comparaisons).
     void setStartPhase(double cycles) noexcept;
@@ -48,6 +59,7 @@ private:
     double startPhase_ = 0.0;
     SmoothedValue frequency_, bias_, rectify_, spread_, mix_;
     std::vector<Biquad> highPasses_;  ///< un par canal
+    const float* pitchBus_ = nullptr;
 };
 
 }  // namespace klubbot

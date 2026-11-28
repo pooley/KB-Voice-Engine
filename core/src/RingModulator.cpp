@@ -47,7 +47,9 @@ void RingModulator::reset() noexcept {
 
 void RingModulator::process(float* const* channels, int numChannels, int numFrames) noexcept {
     const int nch = std::min(numChannels, static_cast<int>(highPasses_.size()));
+    const bool tracking = params_.trackRatio > 0.0 && pitchBus_ != nullptr;
     for (int i = 0; i < numFrames; ++i) {
+        if (tracking && pitchBus_[i] > 0.0f) frequency_.setTarget(params_.trackRatio * pitchBus_[i]);
         const double increment = frequency_.next() / sampleRate_;
         const double bias = bias_.next();
         const double rectify = rectify_.next();

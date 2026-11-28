@@ -49,6 +49,11 @@ public:
     void process(float* const* channels, int numChannels, int numFrames) noexcept override;
     int latencySamples() const noexcept override { return latency_; }
 
+    /// Bus de hauteur : reçoit, pour chaque échantillon de sortie du bloc, la fondamentale de la voix
+    /// traitée (Hz, 0 = non voisée). Lu par les modules suivants (porteuse suiveuse). Mis à jour tous les
+    /// 16 échantillons sur l'horloge interne : indépendant du découpage. nullptr = pas de bus.
+    void setPitchBus(float* bus) noexcept { pitchBus_ = bus; }
+
 private:
     struct TrackPoint {
         long long time = 0;   ///< centre de la fenêtre analysée
@@ -107,6 +112,10 @@ private:
     long long time_ = 0;          ///< échantillons d'entrée reçus
     double nextPrediction_ = 0.0;  ///< instant prévu de la prochaine marque
     double nextGrain_ = 0.0;       ///< centre du prochain grain de synthèse
+    bool lastGrainVoiced_ = false; ///< dernier grain émis voisé
+    long long unvoicedEnd_ = -1;   ///< dernier échantillon couvert par un grain non voisé
+    float* pitchBus_ = nullptr;
+    float busHz_ = 0.0f;           ///< fondamentale de sortie publiée sur le bus
 };
 
 }  // namespace klubbot
