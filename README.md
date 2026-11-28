@@ -1,10 +1,53 @@
 # KlubBot Voice Engine
 
 Moteur de voix de robot pour le stream : un seul filtre qui transforme une source audio (micro, TTS…)
-en voix de robot, avec des presets choisis avant le stream. Premier preset : **KlubBot Original**.
+en voix de robot, à partir de presets que l'on peut retoucher et enregistrer.
 
 Le son se trouve entièrement dans un cœur C++ portable, sans dépendance. Chaque logiciel hôte n'a
 qu'une couche mince autour de ce cœur.
+
+## Pourquoi ce plugin
+
+KlubBot est le robot de mon stream. Sa voix sortait d'une chaîne de plusieurs plugins VST propriétaires,
+réglés et empilés les uns derrière les autres. Je voulais m'en passer, et n'avoir qu'un seul plugin, libre,
+qui fabrique à lui seul la voix de mon robot. C'est devenu ce moteur : d'abord la voix de KlubBot, puis
+d'autres voix de robots, à essayer et à détourner.
+
+## Les voix
+
+| Preset | Voix | État |
+|---|---|---|
+| **KlubBot Original** | la voix de KlubBot | prête |
+| **Roger Roger** | fantassin robot à la voix fine, droite, métallique et hachée | prête |
+| Assistante douce | assistante numérique, voix douce et transformée | en cours |
+| Centurion de chrome | guerrier mécanique à la voix grave, monocorde et bourdonnante | en cours |
+| Exterminator | robot menaçant et théâtral, rauque et grésillant | en cours |
+| GLaGLa | intelligence artificielle froide, à la diction chantée | en cours |
+| AL | ordinateur de bord qui parle par l'interphone | en cours |
+| MUR-e | petit robot attachant, clair et électronique | en cours |
+
+À part KlubBot Original et Roger Roger, les voix sont en cours de réglage (*work in progress*) : elles
+fonctionnent, mais elles vont encore évoluer. Je mets le dépôt à jour rapidement avec les nouveautés.
+
+Chaque preset est un point de départ : dans OBS, tous les réglages du moteur sont accessibles, et vos
+propres réglages s'enregistrent comme presets personnels.
+
+## Où en est le projet
+
+- **Filtre OBS natif** (Windows) : disponible, voir [obs/README.md](obs/README.md).
+- **Plugins autonomes** (VST3, puis d'autres formats) : en développement, pour utiliser le moteur dans n'importe quel logiciel audio.
+
+## Vos retours
+
+Le projet est jeune et vos retours m'intéressent : améliorations possibles, fonctionnalités souhaitées,
+idées de voix de robot, presets à partager, bugs. Ouvrez une issue sur le dépôt ; toutes les idées sont
+bienvenues.
+
+Vous avez réglé une voix qui vous plaît, ou amélioré l'un des presets ? Proposez-la : je peux l'inclure
+dans le plugin, comme nouveau preset ou comme correction d'un preset existant. Vos presets personnels sont
+enregistrés dans le fichier `presets.json` du dossier de configuration d'OBS
+(`%APPDATA%\obs-studio\plugin_config\klubbot-voice-engine\` sous Windows) : joignez-le à une issue, avec le
+nom du preset et la voix qu'il doit évoquer.
 
 ## Organisation
 
@@ -28,13 +71,18 @@ Tout le dépôt est sous licence MIT ([LICENSE](LICENSE)), sauf `obs/`, sous GPL
 
 ## Modules
 
-| Module | État |
+Dans l'ordre de la chaîne :
+
+| Module | Rôle |
 |---|---|
-| Hauteur et correction : transposition à formants réglables, correction vers des notes ou monotone | fait |
-| Compresseur à courbe libre | fait |
-| Filtre (passe-haut, passe-bas, passe-bande, cloche) | fait |
-| Modulateur en anneau | fait |
-| Résonateur en peigne | fait |
+| Hauteur et correction | transposition à formants réglables ; correction vers des notes, voix monocorde, intonation amplifiée ou aplatie, une note par syllabe |
+| Compresseur | compresseur à courbe libre |
+| Coupe-bas | filtre passe-haut |
+| Modulateur en anneau | porteuse fixe, ou qui suit la hauteur de la voix |
+| Résonateur | résonance en peigne, sur toutes les harmoniques ou les impaires seulement |
+| Saturation | saturation douce, asymétrique au besoin |
+| Bitcrusher | fréquence d'échantillonnage et résolution réduites |
+| Filtre de bande | bande passante, résonance et brillance |
 
 ## Construire
 
