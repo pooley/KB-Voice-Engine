@@ -18,5 +18,34 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #pragma once
 
+#include <obs.h>
+
+#include <cstdint>
+#include <memory>
+#include <mutex>
+
+#include "kbve/Engine.h"
+#include "kbve/Telemetry.h"
+
+/// Identifiant du filtre auprès d'OBS (enregistré dans les collections de scènes).
+inline constexpr const char *kVoiceEngineFilterId = "kb_voice_engine_filter";
+
 /// Déclare le filtre audio « KB Voice Engine » auprès d'OBS (appelé au chargement du module).
 void registerVoiceEngineFilter();
+
+/// Ce qu'un filtre montre au panneau d'affichage. Partagé : le panneau peut le garder un instant après la
+/// suppression du filtre.
+struct FilterMonitor {
+	/// Mesures de hauteur, déposées par le fil audio, lues par le panneau (un seul lecteur).
+	kbve::PitchTelemetry pitch;
+	double sampleRate = 48000.0;
+
+	/// Réglages en cours et valeurs enregistrées du preset, mis à jour par le fil de l'interface.
+	std::mutex mutex;
+	kbve::EngineParams current;
+	kbve::EngineParams reference;
+	std::uint64_t version = 0; ///< augmente à chaque changement
+};
+
+/// Moniteur du filtre `filter` ; nullptr si ce n'est pas un filtre KB Voice Engine.
+std::shared_ptr<FilterMonitor> filterMonitor(obs_source_t *filter);

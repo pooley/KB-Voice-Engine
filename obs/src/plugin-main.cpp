@@ -18,6 +18,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include <obs-module.h>
 
+#include "kbve-dock.h"
 #include "kbve-filter.h"
 #include "plugin-support.h"
 
@@ -27,11 +28,13 @@ OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
 bool obs_module_load(void)
 {
 	registerVoiceEngineFilter();
+	registerVoiceEngineDock();
 	obs_log(LOG_INFO, "plugin chargé (version %s)", PLUGIN_VERSION);
 	return true;
 }
 
 void obs_module_unload(void)
 {
+	unregisterVoiceEngineDock();
 	obs_log(LOG_INFO, "plugin déchargé");
 }

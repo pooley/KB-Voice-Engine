@@ -48,3 +48,22 @@ Dans les filtres d'une source audio : **+** → **KB Voice Engine**.
   La case du groupe active ou coupe le module ; ses curseurs le règlent, en direct et sans clic.
 
 Latence : environ 24 ms (OBS ne la compense pas, comme pour tout filtre audio).
+
+## Panneau d'affichage
+
+Bouton **Afficher le panneau**, en tête de la fenêtre du filtre (ou menu **Docks** → **KB Voice Engine**) :
+un panneau ancrable qui montre en direct ce que fait un module du filtre choisi (liste **Filtre**, une entrée
+par source qui porte le filtre ; liste **Vue**). La fenêtre du filtre ne sait pas dessiner, d'où ce panneau :
+ancré à côté d'elle, il montre l'effet des curseurs pendant qu'on les tire.
+
+Vue **Hauteur** :
+- **Voix d'origine** (gris) : la hauteur détectée de la source.
+- **Réglage en cours** (trait vif) et **Preset enregistré** (trace large et claire, dessous) : la hauteur de
+  la voix produite. Les deux sont recalculées sur les dernières secondes à chaque retouche : on voit tout de
+  suite ce que change un réglage, même sur une phrase déjà passée. La courbe glisse vers sa nouvelle forme en
+  un cinquième de seconde, pour qu'on voie d'où elle part et où elle va. Sans retouche, le trait court dans la
+  trace.
+- **Notes permises** et **zone libre** (là où la voix garde ses inflexions), placées là où tombe la voix
+  transposée ; note du mode **monocorde** ; **hauteur moyenne** autour de laquelle l'intonation est amplifiée.
+- Quand la voix se tait, la vue s'arrête sur la dernière phrase : on peut régler sur elle. Le pointeur
+  affiche les valeurs exactes à un instant.

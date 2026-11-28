@@ -2,8 +2,9 @@
 #
 # Cibles :
 #   kbve_core    cœur DSP, sans dépendance (ni OBS, ni framework audio)
+#   kbve_viz     vues des modules, sans bibliothèque graphique (chaque hôte fournit sa surface de dessin)
 #   kbve-render  outil en ligne de commande : traite un fichier WAV avec le moteur
-#   kbve_tests   tests du cœur (ctest)
+#   kbve_tests   tests du cœur et des vues (ctest)
 #
 # Construction (Windows, Visual Studio 2022 Build Tools) :
 #   cmake -S . -B build -G "Visual Studio 17 2022" -A x64
@@ -32,6 +33,7 @@ else()
 endif()
 
 add_subdirectory(core)
+add_subdirectory(viz)
 
 if(KBVE_BUILD_CLI)
   add_subdirectory(cli)

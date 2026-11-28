@@ -30,6 +30,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "kbve-filter.h"
 
+#include "kbve-dock.h"
+
 #include <obs-module.h>
 #include <util/platform.h>
 
@@ -350,6 +352,8 @@ void loadPreset(obs_data_t *settings)
 
 struct VoiceEngineFilter {
 	obs_source_t *context = nullptr;
+	// Déclaré avant le moteur, qui écrit dans sa file de mesures : détruit après lui.
+	std::shared_ptr<FilterMonitor> monitor = std::make_shared<FilterMonitor>();
 	kbve::Engine engine;
 	int channels = 2;
 
@@ -398,6 +402,12 @@ void refreshState(VoiceEngineFilter *f, obs_data_t *settings, const kbve::Engine
 	}
 	const bool modified = !sameParams(current, f->reference);
 	const bool modifiedChanged = f->modified.exchange(modified) != modified;
+	{
+		std::lock_guard<std::mutex> lock(f->monitor->mutex);
+		f->monitor->current = current;
+		f->monitor->reference = f->reference;
+		++f->monitor->version;
+	}
 	const unsigned active = activity(current);
 	const bool activityChanged = active != f->activity;
 	f->activity = active;
@@ -428,10 +438,12 @@ void *filterCreate(obs_data_t *settings, obs_source_t *source)
 	f->channels = static_cast<int>(audio_output_get_channels(audio));
 
 	// Réglages de départ appliqués avant tout traitement : aucune transition au démarrage.
+	f->monitor->sampleRate = sampleRate;
 	const kbve::EngineParams params = readParams(settings);
 	refreshState(f, settings, params);
 	f->engine.setParams(params);
 	f->engine.prepare({sampleRate, AUDIO_OUTPUT_FRAMES, f->channels});
+	f->engine.setPitchTelemetry(&f->monitor->pitch);
 	obs_add_tick_callback(filterTick, f);
 
 	obs_log(LOG_INFO, "filtre créé : %.0f Hz, %d canaux, latence %d échantillons", sampleRate, f->channels,
@@ -660,6 +672,14 @@ void addPresetFrame(obs_properties_t *props, VoiceEngineFilter *f)
 	obs_properties_add_group(props, "preset_frame", obs_module_text("Preset.Frame"), OBS_GROUP_NORMAL, frame);
 }
 
+/// « Afficher le panneau » : le panneau KB Voice Engine, réglé sur ce filtre.
+bool showPanelClicked(obs_properties_t *, obs_property_t *, void *data)
+{
+	auto *f = static_cast<VoiceEngineFilter *>(data);
+	showVoiceEngineDock(f->context);
+	return false;
+}
+
 // --- Réglages des modules ---
 
 /// Suffixe affiché après la valeur d'un curseur (son unité), et pas du curseur.
@@ -712,6 +732,12 @@ obs_properties_t *filterProperties(void *data)
 {
 	auto *f = static_cast<VoiceEngineFilter *>(data);
 	obs_properties_t *props = obs_properties_create();
+	// La fenêtre des réglages ne sait pas dessiner : la vue des modules est dans le panneau, ouvert d'ici.
+	if (f && voiceEngineDockAvailable()) {
+		obs_property_t *show =
+			obs_properties_add_button(props, "show_panel", obs_module_text("Dock.Show"), showPanelClicked);
+		obs_property_set_long_description(show, obs_module_text("Dock.Show.Help"));
+	}
 	addPresetFrame(props, f);
 	kbve::EngineParams current = kbve::presets::klubbotOriginal();
 	if (f) {
@@ -759,10 +785,18 @@ obs_properties_t *filterProperties(void *data)
 
 } // namespace
 
+std::shared_ptr<FilterMonitor> filterMonitor(obs_source_t *filter)
+{
+	if (!filter || std::strcmp(obs_source_get_unversioned_id(filter), kVoiceEngineFilterId) != 0)
+		return nullptr;
+	auto *f = static_cast<VoiceEngineFilter *>(obs_obj_get_data(filter));
+	return f ? f->monitor : nullptr;
+}
+
 void registerVoiceEngineFilter()
 {
 	obs_source_info info = {};
-	info.id = "kb_voice_engine_filter";
+	info.id = kVoiceEngineFilterId;
 	info.type = OBS_SOURCE_TYPE_FILTER;
 	info.output_flags = OBS_SOURCE_AUDIO;
 	info.get_name = filterName;

@@ -4,6 +4,7 @@
 
 #include "kbve/Module.h"
 #include "kbve/PitchCorrector.h"
+#include "kbve/Telemetry.h"
 #include "kbve/util/Biquad.h"
 #include "kbve/util/PitchDetector.h"
 #include "kbve/util/SmoothedValue.h"
@@ -53,6 +54,10 @@ public:
     /// traitée (Hz, 0 = non voisée). Lu par les modules suivants (porteuse suiveuse). Mis à jour tous les
     /// 16 échantillons sur l'horloge interne : indépendant du découpage. nullptr = pas de bus.
     void setPitchBus(float* bus) noexcept { pitchBus_ = bus; }
+
+    /// Mesures pour l'affichage : chaque estimation de hauteur y est déposée, avec la correction rendue.
+    /// Sans effet sur le son. nullptr = aucune.
+    void setTelemetry(PitchTelemetry* telemetry) noexcept { telemetry_ = telemetry; }
 
 private:
     struct TrackPoint {
@@ -116,6 +121,7 @@ private:
     long long unvoicedEnd_ = -1;   ///< dernier échantillon couvert par un grain non voisé
     float* pitchBus_ = nullptr;
     float busHz_ = 0.0f;           ///< fondamentale de sortie publiée sur le bus
+    PitchTelemetry* telemetry_ = nullptr;
 };
 
 }  // namespace kbve

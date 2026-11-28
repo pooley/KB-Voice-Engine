@@ -46,6 +46,13 @@ public:
     /// Note permise la plus proche (MIDI entier) ; toutes les notes si aucune n'est cochée.
     int nearestAllowed(double midi) const noexcept;
 
+    /// Hauteur moyenne de la voix (moyenne glissante), autour de laquelle l'intonation est amplifiée ;
+    /// false tant qu'aucune voix n'a été reçue, et en mode monocorde (elle n'y sert pas).
+    bool mean(double& out) const noexcept {
+        out = mean_;
+        return hasMean_ && params_.monotoneMidi < 0;
+    }
+
 private:
     void updateCoefficient() noexcept;
 

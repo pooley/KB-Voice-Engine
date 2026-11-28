@@ -11,8 +11,9 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/common/bootstrap.cmake" NO_POLICY_SCO
 
 project(${_name} VERSION ${_version})
 
-option(ENABLE_FRONTEND_API "Use obs-frontend-api for UI functionality" OFF)
-option(ENABLE_QT "Use Qt functionality" OFF)
+# Le panneau d'affichage (menu Docks) fait partie du plugin : API de l'interface d'OBS et Qt toujours utilisés.
+set(ENABLE_FRONTEND_API ON)
+set(ENABLE_QT ON)
 
 include(compilerconfig)
 include(defaults)
@@ -20,13 +21,27 @@ include(helpers)
 
 # Cœur DSP du moteur (MIT), commun à toutes les versions : tout le son est là.
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../core" "${CMAKE_CURRENT_BINARY_DIR}/kbve_core")
+# Vues des modules (MIT), sans bibliothèque graphique : le panneau leur prête une surface de dessin Qt.
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../viz" "${CMAKE_CURRENT_BINARY_DIR}/kbve_viz")
 
 add_library(${CMAKE_PROJECT_NAME} MODULE)
 
 find_package(libobs REQUIRED)
-target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OBS::libobs kbve_core)
+find_package(obs-frontend-api REQUIRED)
+find_package(Qt6 REQUIRED COMPONENTS Core Widgets)
+target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OBS::libobs OBS::obs-frontend-api Qt6::Core Qt6::Widgets kbve_core
+                                                    kbve_viz)
 target_compile_features(${CMAKE_PROJECT_NAME} PRIVATE cxx_std_17)
 
-target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.cpp src/kbve-filter.cpp src/kbve-filter.h)
+target_sources(
+  ${CMAKE_PROJECT_NAME}
+  PRIVATE src/plugin-main.cpp
+          src/kbve-filter.cpp
+          src/kbve-filter.h
+          src/kbve-dock.cpp
+          src/kbve-dock.h
+          src/qt-canvas.cpp
+          src/qt-canvas.h
+)
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})

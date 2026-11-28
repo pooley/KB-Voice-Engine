@@ -371,6 +371,8 @@ void Pitch::process(float* const* channels, int numChannels, int numFrames) noex
             const double offset = corrector_.update(estimate.voiced, midi);
             track_[trackCount_ % kTrackSize] = TrackPoint{estimate.centerTime, estimate.periodSamples, estimate.voiced, offset};
             ++trackCount_;
+            if (telemetry_ != nullptr)
+                telemetry_->push(PitchFrame{estimate.centerTime, estimate.voiced, midi, offset});
         }
 
         time_ = t + 1;

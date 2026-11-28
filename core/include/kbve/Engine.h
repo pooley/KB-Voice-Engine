@@ -60,6 +60,9 @@ public:
     }
     int latencySamples() const noexcept { return chain_.latencySamples(); }
 
+    /// Mesures de hauteur pour l'affichage (voir Pitch::setTelemetry). Sans effet sur le son.
+    void setPitchTelemetry(PitchTelemetry* telemetry) noexcept { pitch_.setTelemetry(telemetry); }
+
 private:
     EngineParams params_;
     Pitch pitch_;

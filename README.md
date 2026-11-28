@@ -8,7 +8,7 @@ qu'une couche mince autour de ce cœur.
 
 ## Pourquoi ce plugin
 
-KlubBot est le robot de mon stream. Sa voix sortait d'une chaîne de plusieurs plugins VST propriétaires,
+KlubBot est mon "assistant" robot de stream. Sa voix sortait d'une chaîne de plusieurs plugins VST propriétaires,
 réglés et empilés les uns derrière les autres. Je voulais m'en passer, et n'avoir qu'un seul plugin, libre,
 qui fabrique à lui seul la voix de mon robot. C'est devenu ce moteur : d'abord la voix de KlubBot, puis
 d'autres voix de robots, à essayer et à détourner.
@@ -32,6 +32,17 @@ fonctionnent, mais elles vont encore évoluer. Je mets le dépôt à jour rapide
 Chaque preset est un point de départ : dans OBS, tous les réglages du moteur sont accessibles, et vos
 propres réglages s'enregistrent comme presets personnels.
 
+## Voir le son
+
+Un panneau montre en direct ce que fait chaque module, pour comprendre ce que change un réglage plutôt que
+de régler à l'aveugle. Les vues s'animent avec le son, mais chaque mouvement explique quelque chose : l'effet
+d'un réglage sur la voix, son enveloppe, sa hauteur. Rien n'y est décoratif. La courbe du preset enregistré
+reste en trace large et peu soutenue sous la courbe du réglage en cours ; dès qu'un réglage bouge, la
+nouvelle courbe s'en écarte, recalculée sur les dernières secondes de voix.
+
+Première vue : la **hauteur** (voix d'origine, voix produite, notes permises, zone libre, monocorde,
+intonation). Les autres modules suivront, chacun avec sa vue.
+
 ## Où en est le projet
 
 - **Filtre OBS natif** (Windows) : disponible, voir [obs/README.md](obs/README.md).
@@ -54,9 +65,10 @@ nom du preset et la voix qu'il doit évoquer.
 | Dossier | Contenu | Licence |
 |---|---|---|
 | [`core/`](core/) | cœur DSP : modules, chaîne, presets | MIT |
+| [`viz/`](viz/) | vues des modules : ce que fait chaque traitement, dessiné en direct, sans bibliothèque graphique | MIT |
 | [`cli/`](cli/) | `kbve-render` : traite un fichier WAV avec le moteur | MIT |
-| [`tests/`](tests/) | tests du cœur | MIT |
-| [`obs/`](obs/) | filtre audio OBS natif | GPL v2 ou ultérieure |
+| [`tests/`](tests/) | tests du cœur et des vues | MIT |
+| [`obs/`](obs/) | filtre audio OBS natif et son panneau d'affichage | GPL v2 ou ultérieure |
 
 Tout le dépôt est sous licence MIT ([LICENSE](LICENSE)), sauf `obs/`, sous GPL v2 ou ultérieure
 ([obs/LICENSE](obs/LICENSE)) parce qu'il s'appuie sur libobs.
@@ -68,6 +80,8 @@ Tout le dépôt est sous licence MIT ([LICENSE](LICENSE)), sauf `obs/`, sous GPL
 - La sortie ne dépend pas de la façon dont l'hôte découpe l'audio en blocs, et un même départ donne
   toujours le même rendu. Les tests le vérifient au bit près.
 - Les réglages changent sans clic (lissage échantillon par échantillon).
+- Les mesures destinées aux vues passent par une file sans verrou : le traitement n'attend jamais
+  l'affichage, et le son est le même avec ou sans panneau (vérifié au bit près).
 
 ## Modules
 
