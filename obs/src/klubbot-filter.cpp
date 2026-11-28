@@ -18,7 +18,12 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 // Couche OBS du moteur : un filtre audio qui fait passer le son de la source dans le moteur du cœur.
 // Tout le traitement est dans le cœur (core/) ; ici, seulement le lien avec OBS :
-// - réglages décrits à OBS, qui dessine lui-même leur fenêtre (preset, modules actifs) ;
+// - réglages décrits à OBS, qui dessine lui-même leur fenêtre : le cadre des presets, puis chaque module dans
+//   un groupe à cocher avec tous ses réglages (table du cœur, klubbot/Parameters.h) ;
+// - presets comme dans un plugin audio : choisir un preset remplit les réglages ; une retouche le marque
+//   « modifié » ; on annule les modifications, on les enregistre (presets personnels seulement, ceux d'usine
+//   ne changent pas), on crée un nouveau preset ou on supprime un preset personnel (fichier presets.json du
+//   dossier de configuration du module) ;
 // - réglages transmis du fil de l'interface au fil audio sans jamais bloquer ce dernier ;
 // - fréquence et canaux de la sortie audio d'OBS, fixés pour la session (changer de fréquence
 //   demande de redémarrer OBS, qui recrée alors les filtres).
@@ -26,39 +31,322 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "klubbot-filter.h"
 
 #include <obs-module.h>
+#include <util/platform.h>
 
 #include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <mutex>
 #include <new>
+#include <string>
 
 #include "klubbot/Engine.h"
+#include "klubbot/Parameters.h"
 #include "klubbot/Presets.h"
 #include "plugin-support.h"
 
 namespace {
 
 constexpr const char *kSettingPreset = "preset";
-constexpr const char *kSettingPitch = "pitch";
-constexpr const char *kSettingCompressor = "compressor";
-constexpr const char *kSettingFilter = "filter";
-constexpr const char *kSettingRingModulator = "ring_modulator";
-constexpr const char *kSettingResonator = "resonator";
+constexpr const char *kSettingLoadedPreset = "loaded_preset";  // preset dont les valeurs ont été chargées
+constexpr const char *kSettingNewName = "preset_name";         // nom du preset à créer
+constexpr const char *kNotesId = "correction.notes";
+constexpr const char *kMonotoneId = "correction.monotone";
+constexpr const char *kUserPrefix = "user:";  // presets personnels : « user:<nom> »
+constexpr const char *kPresetsFile = "presets.json";
+// Redessin de la fenêtre après une retouche, une fois les gestes finis : il remplace tous les curseurs, et
+// interromprait un curseur encore tenu ou une valeur en cours de saisie.
+constexpr std::uint64_t kRedrawDelayNs = 1'500'000'000;
 
-/// Réglages du moteur d'après les réglages OBS de la source : le preset choisi, puis les modules
-/// coupés par l'utilisateur (un module coupé dans le preset le reste).
-klubbot::EngineParams engineParamsFrom(obs_data_t *settings)
+bool endsWith(const char *s, const char *suffix)
 {
-	const klubbot::presets::FactoryPreset *preset = klubbot::presets::findPreset(obs_data_get_string(settings, kSettingPreset));
-	if (!preset)
-		preset = &klubbot::presets::factoryPresets()[0];
-	klubbot::EngineParams e = preset->make();
-	e.pitchEnabled = e.pitchEnabled && obs_data_get_bool(settings, kSettingPitch);
-	e.compressorEnabled = e.compressorEnabled && obs_data_get_bool(settings, kSettingCompressor);
-	e.filterEnabled = e.filterEnabled && obs_data_get_bool(settings, kSettingFilter);
-	e.ringModulatorEnabled = e.ringModulatorEnabled && obs_data_get_bool(settings, kSettingRingModulator);
-	e.resonatorEnabled = e.resonatorEnabled && obs_data_get_bool(settings, kSettingResonator);
+	const std::size_t n = std::strlen(s), m = std::strlen(suffix);
+	return n >= m && std::strcmp(s + n - m, suffix) == 0;
+}
+
+bool isUserPreset(const std::string &id)
+{
+	return id.rfind(kUserPrefix, 0) == 0;
+}
+
+/// Texte traduit dont « %s » est remplacé par `arg`.
+std::string textWith(const char *key, const std::string &arg)
+{
+	std::string s = obs_module_text(key);
+	const std::size_t at = s.find("%s");
+	if (at != std::string::npos)
+		s.replace(at, 2, arg);
+	return s;
+}
+
+/// Les notes permises de la correction s'affichent en douze cases : réglages « correction.note.0 » à « .11 ».
+std::string noteKey(int k)
+{
+	return "correction.note." + std::to_string(k);
+}
+
+// --- Réglages OBS <-> réglages du moteur ---
+
+/// Écrit dans les réglages OBS les valeurs d'un jeu de réglages du moteur (valeurs, ou valeurs par défaut).
+void writeParams(obs_data_t *settings, const klubbot::EngineParams &e, bool asDefaults)
+{
+	for (const klubbot::Parameter &p : klubbot::parameters()) {
+		const double v = p.get(e);
+		if (std::strcmp(p.id, kNotesId) == 0) {
+			const auto mask = static_cast<unsigned>(std::lround(v));
+			for (int k = 0; k < 12; ++k) {
+				const bool on = ((mask >> k) & 1u) != 0;
+				if (asDefaults)
+					obs_data_set_default_bool(settings, noteKey(k).c_str(), on);
+				else
+					obs_data_set_bool(settings, noteKey(k).c_str(), on);
+			}
+		} else if (p.kind == klubbot::Parameter::Kind::Toggle) {
+			if (asDefaults)
+				obs_data_set_default_bool(settings, p.id, v >= 0.5);
+			else
+				obs_data_set_bool(settings, p.id, v >= 0.5);
+		} else if (p.kind == klubbot::Parameter::Kind::Integer) {
+			if (asDefaults)
+				obs_data_set_default_int(settings, p.id, std::llround(v));
+			else
+				obs_data_set_int(settings, p.id, std::llround(v));
+		} else {
+			if (asDefaults)
+				obs_data_set_default_double(settings, p.id, v);
+			else
+				obs_data_set_double(settings, p.id, v);
+		}
+	}
+}
+
+/// Réglages du moteur d'après les réglages OBS. Les réglages non exposés sont ceux de KlubBot Original,
+/// d'où dérivent tous les presets.
+klubbot::EngineParams readParams(obs_data_t *settings)
+{
+	klubbot::EngineParams e = klubbot::presets::klubbotOriginal();
+	for (const klubbot::Parameter &p : klubbot::parameters()) {
+		double v;
+		if (std::strcmp(p.id, kNotesId) == 0) {
+			unsigned mask = 0;
+			for (int k = 0; k < 12; ++k)
+				if (obs_data_get_bool(settings, noteKey(k).c_str()))
+					mask |= 1u << k;
+			v = mask;
+		} else if (p.kind == klubbot::Parameter::Kind::Toggle) {
+			v = obs_data_get_bool(settings, p.id) ? 1.0 : 0.0;
+		} else if (p.kind == klubbot::Parameter::Kind::Integer) {
+			v = static_cast<double>(obs_data_get_int(settings, p.id));
+		} else {
+			v = obs_data_get_double(settings, p.id);
+		}
+		klubbot::setParameter(e, p, v);
+	}
 	return e;
 }
+
+/// Réglage qui agit sur le son avec les autres réglages actuels ; sinon il est grisé (et sa bulle dit pourquoi).
+bool parameterActive(const char *id, const klubbot::EngineParams &e)
+{
+	const klubbot::CorrectionParams &c = e.pitch.correction;
+	const bool monotone = c.monotoneMidi >= 0;
+	const auto is = [id](const char *other) { return std::strcmp(id, other) == 0; };
+	if (is("ringmod.frequency"))
+		return e.ringModulator.trackRatio <= 0.0;  // porteuse suiveuse : elle suit la voix
+	if (is("band.peakHz") || is("band.peakQ"))
+		return e.bandFilter.peakDb != 0.0;
+	if (is("band.shelfHz"))
+		return e.bandFilter.shelfDb != 0.0;
+	if (is("correction.intonation"))
+		return !monotone;
+	if (is(kNotesId) || is("correction.snapMin") || is("correction.snapMax") || is("correction.syllableGap"))
+		return !monotone && c.amount > 0.0;
+	return true;
+}
+
+/// Empreinte de ce qui rend des réglages actifs ou inactifs : la fenêtre est redessinée quand elle change.
+unsigned activity(const klubbot::EngineParams &e)
+{
+	unsigned bits = 0, bit = 1;
+	for (const klubbot::Parameter &p : klubbot::parameters()) {
+		if (parameterActive(p.id, e))
+			bits |= bit;
+		bit <<= 1;
+		if (bit == 0)
+			break;
+	}
+	return bits;
+}
+
+bool sameParams(const klubbot::EngineParams &a, const klubbot::EngineParams &b)
+{
+	for (const klubbot::Parameter &p : klubbot::parameters())
+		if (std::fabs(p.get(a) - p.get(b)) > 1e-9)
+			return false;
+	return true;
+}
+
+// --- Presets personnels : { "presets": [ { "name": …, "params": { id: valeur, … } }, … ] } ---
+
+std::string presetsPath()
+{
+	char *path = obs_module_config_path(kPresetsFile);
+	std::string s = path ? path : "";
+	bfree(path);
+	return s;
+}
+
+/// Fichier des presets personnels (objet vide s'il n'existe pas encore). À libérer par l'appelant.
+obs_data_t *loadUserPresets()
+{
+	const std::string path = presetsPath();
+	obs_data_t *data = path.empty() ? nullptr : obs_data_create_from_json_file_safe(path.c_str(), "bak");
+	return data ? data : obs_data_create();
+}
+
+bool saveUserPresets(obs_data_t *data)
+{
+	char *dir = obs_module_config_path("");
+	if (dir) {
+		os_mkdirs(dir);
+		bfree(dir);
+	}
+	const std::string path = presetsPath();
+	return !path.empty() && obs_data_save_json_safe(data, path.c_str(), "tmp", "bak");
+}
+
+/// Position du preset personnel `name` dans la liste ; -1 s'il n'y est pas.
+long findUserPreset(obs_data_array_t *list, const char *name)
+{
+	const std::size_t count = list ? obs_data_array_count(list) : 0;
+	for (std::size_t i = 0; i < count; ++i) {
+		obs_data_t *item = obs_data_array_item(list, i);
+		const bool same = std::strcmp(obs_data_get_string(item, "name"), name) == 0;
+		obs_data_release(item);
+		if (same)
+			return static_cast<long>(i);
+	}
+	return -1;
+}
+
+bool userPresetExists(const std::string &name)
+{
+	obs_data_t *file = loadUserPresets();
+	obs_data_array_t *list = obs_data_get_array(file, "presets");
+	const bool exists = findUserPreset(list, name.c_str()) >= 0;
+	obs_data_array_release(list);
+	obs_data_release(file);
+	return exists;
+}
+
+/// Réglages du preset `id`, d'usine ou personnel ; false s'il n'existe pas.
+bool presetParams(const std::string &id, klubbot::EngineParams &out)
+{
+	if (!isUserPreset(id)) {
+		const klubbot::presets::FactoryPreset *preset = klubbot::presets::findPreset(id.c_str());
+		if (!preset)
+			return false;
+		out = preset->make();
+		return true;
+	}
+	obs_data_t *data = loadUserPresets();
+	obs_data_array_t *list = obs_data_get_array(data, "presets");
+	const long index = findUserPreset(list, id.c_str() + std::strlen(kUserPrefix));
+	if (index >= 0) {
+		obs_data_t *item = obs_data_array_item(list, static_cast<std::size_t>(index));
+		obs_data_t *values = obs_data_get_obj(item, "params");
+		out = klubbot::presets::klubbotOriginal();
+		for (const klubbot::Parameter &p : klubbot::parameters())
+			if (values && obs_data_has_user_value(values, p.id))
+				klubbot::setParameter(out, p, obs_data_get_double(values, p.id));
+		obs_data_release(values);
+		obs_data_release(item);
+	}
+	obs_data_array_release(list);
+	obs_data_release(data);
+	return index >= 0;
+}
+
+/// Enregistre `e` comme preset personnel `name` (remplacé s'il existe) ; false si le fichier n'a pas pu être écrit.
+bool storeUserPreset(const std::string &name, const klubbot::EngineParams &e)
+{
+	obs_data_t *values = obs_data_create();
+	for (const klubbot::Parameter &p : klubbot::parameters())
+		obs_data_set_double(values, p.id, p.get(e));
+	obs_data_t *item = obs_data_create();
+	obs_data_set_string(item, "name", name.c_str());
+	obs_data_set_obj(item, "params", values);
+
+	obs_data_t *file = loadUserPresets();
+	obs_data_array_t *list = obs_data_get_array(file, "presets");
+	if (!list) {
+		list = obs_data_array_create();
+		obs_data_set_array(file, "presets", list);
+	}
+	const long index = findUserPreset(list, name.c_str());
+	if (index >= 0) {
+		obs_data_array_erase(list, static_cast<std::size_t>(index));
+		obs_data_array_insert(list, static_cast<std::size_t>(index), item);
+	} else {
+		obs_data_array_push_back(list, item);
+	}
+	const bool saved = saveUserPresets(file);
+	if (saved)
+		obs_log(LOG_INFO, "preset personnel enregistré : %s", name.c_str());
+	else
+		obs_log(LOG_WARNING, "preset personnel non enregistré : %s", presetsPath().c_str());
+
+	obs_data_array_release(list);
+	obs_data_release(file);
+	obs_data_release(item);
+	obs_data_release(values);
+	return saved;
+}
+
+bool removeUserPreset(const std::string &name)
+{
+	obs_data_t *file = loadUserPresets();
+	obs_data_array_t *list = obs_data_get_array(file, "presets");
+	const long index = findUserPreset(list, name.c_str());
+	bool removed = false;
+	if (index >= 0) {
+		obs_data_array_erase(list, static_cast<std::size_t>(index));
+		removed = saveUserPresets(file);
+		if (removed)
+			obs_log(LOG_INFO, "preset personnel supprimé : %s", name.c_str());
+	}
+	obs_data_array_release(list);
+	obs_data_release(file);
+	return removed;
+}
+
+/// Filet de sécurité : avant que des réglages retouchés ne soient remplacés, ils sont enregistrés sous
+/// « Réglages précédents ». Aucun changement de preset, voulu ou non, ne fait perdre un réglage.
+void keepPreviousSettings(obs_data_t *settings)
+{
+	klubbot::EngineParams loaded;
+	const klubbot::EngineParams current = readParams(settings);
+	if (!presetParams(obs_data_get_string(settings, kSettingLoadedPreset), loaded) || !sameParams(current, loaded))
+		storeUserPreset(obs_module_text("Preset.Backup"), current);
+}
+
+/// Charge dans les réglages les valeurs du preset choisi (KlubBot Original s'il n'existe plus).
+void loadPreset(obs_data_t *settings)
+{
+	std::string id = obs_data_get_string(settings, kSettingPreset);
+	klubbot::EngineParams e;
+	if (!presetParams(id, e)) {
+		id = klubbot::presets::factoryPresets()[0].id;
+		obs_data_set_string(settings, kSettingPreset, id.c_str());
+		e = klubbot::presets::factoryPresets()[0].make();
+	}
+	writeParams(settings, e, false);
+	obs_data_set_string(settings, kSettingLoadedPreset, id.c_str());
+}
+
+// --- Filtre ---
 
 struct KlubBotFilter {
 	obs_source_t *context = nullptr;
@@ -70,7 +358,54 @@ struct KlubBotFilter {
 	std::mutex pendingMutex;
 	klubbot::EngineParams pending;
 	std::atomic<bool> hasPending{false};
+
+	// État de la fenêtre des réglages (fil de l'interface). OBS ne relit la description de la fenêtre
+	// (boutons actifs, libellés, liste des presets) que si on le lui demande ; la demande part du tic
+	// vidéo, hors des rappels de la fenêtre (OBS la reconstruit alors sans risque).
+	std::string referenceId;              ///< preset de référence des réglages
+	klubbot::EngineParams reference;      ///< ses valeurs enregistrées
+	std::atomic<bool> modified{false};    ///< réglages retouchés depuis
+	unsigned activity = ~0u;              ///< réglages actifs au dernier changement (voir parameterActive)
+	std::atomic<bool> deleteArmed{false}; ///< premier clic sur « Supprimer » fait : le suivant confirme
+	std::atomic<std::uint64_t> redrawAt{0}; ///< instant (ns) du redessin demandé ; 0 = aucun
 };
+
+/// Demande à OBS de redessiner la fenêtre des réglages dans `delayNs` ; repoussé tant que les réglages
+/// bougent (un curseur qu'on tire n'est pas interrompu).
+void requestRedraw(KlubBotFilter *f, std::uint64_t delayNs)
+{
+	f->redrawAt.store(os_gettime_ns() + delayNs);
+}
+
+void filterTick(void *data, float)
+{
+	auto *f = static_cast<KlubBotFilter *>(data);
+	std::uint64_t at = f->redrawAt.load();
+	if (at != 0 && os_gettime_ns() >= at && f->redrawAt.compare_exchange_strong(at, 0))
+		obs_source_update_properties(f->context);
+}
+
+/// Après tout changement de réglages : preset de référence, état « modifié », redessin si l'un d'eux change.
+void refreshState(KlubBotFilter *f, obs_data_t *settings, const klubbot::EngineParams &current)
+{
+	const std::string loaded = obs_data_get_string(settings, kSettingLoadedPreset);
+	const bool presetChanged = loaded != f->referenceId;
+	if (presetChanged) {
+		f->referenceId = loaded;
+		if (!presetParams(loaded, f->reference))
+			f->reference = current;
+		f->deleteArmed = false;
+	}
+	const bool modified = !sameParams(current, f->reference);
+	const bool modifiedChanged = f->modified.exchange(modified) != modified;
+	const unsigned active = activity(current);
+	const bool activityChanged = active != f->activity;
+	f->activity = active;
+	if (presetChanged)
+		requestRedraw(f, 0);
+	else if (modifiedChanged || activityChanged || f->redrawAt.load() != 0)
+		requestRedraw(f, kRedrawDelayNs);
+}
 
 const char *filterName(void *)
 {
@@ -84,13 +419,20 @@ void *filterCreate(obs_data_t *settings, obs_source_t *source)
 		return nullptr;
 	f->context = source;
 
+	// Filtre neuf (ou enregistré avant que les réglages ne soient exposés) : valeurs de son preset.
+	if (std::strcmp(obs_data_get_string(settings, kSettingLoadedPreset), "") == 0)
+		loadPreset(settings);
+
 	audio_t *audio = obs_get_audio();
 	const double sampleRate = static_cast<double>(audio_output_get_sample_rate(audio));
 	f->channels = static_cast<int>(audio_output_get_channels(audio));
 
 	// Réglages de départ appliqués avant tout traitement : aucune transition au démarrage.
-	f->engine.setParams(engineParamsFrom(settings));
+	const klubbot::EngineParams params = readParams(settings);
+	refreshState(f, settings, params);
+	f->engine.setParams(params);
 	f->engine.prepare({sampleRate, AUDIO_OUTPUT_FRAMES, f->channels});
+	obs_add_tick_callback(filterTick, f);
 
 	obs_log(LOG_INFO, "filtre créé : %.0f Hz, %d canaux, latence %d échantillons", sampleRate, f->channels,
 		f->engine.latencySamples());
@@ -99,13 +441,24 @@ void *filterCreate(obs_data_t *settings, obs_source_t *source)
 
 void filterDestroy(void *data)
 {
-	delete static_cast<KlubBotFilter *>(data);
+	auto *f = static_cast<KlubBotFilter *>(data);
+	obs_remove_tick_callback(filterTick, f);
+	delete f;
 }
 
 void filterUpdate(void *data, obs_data_t *settings)
 {
 	auto *f = static_cast<KlubBotFilter *>(data);
-	const klubbot::EngineParams params = engineParamsFrom(settings);
+	// Autre preset choisi (liste de la fenêtre, annulation d'OBS, outil externe) : ses valeurs remplacent les
+	// réglages ici, avant d'aller au moteur. La fenêtre d'OBS transmet les réglages au filtre AVANT d'appeler
+	// le rappel de la liste ; charger le preset dans ce rappel laissait le moteur un preset en retard.
+	if (std::strcmp(obs_data_get_string(settings, kSettingPreset),
+			obs_data_get_string(settings, kSettingLoadedPreset)) != 0) {
+		keepPreviousSettings(settings);
+		loadPreset(settings);
+	}
+	const klubbot::EngineParams params = readParams(settings);
+	refreshState(f, settings, params);
 	{
 		std::lock_guard<std::mutex> lock(f->pendingMutex);
 		f->pending = params;
@@ -139,22 +492,268 @@ struct obs_audio_data *filterAudio(void *data, struct obs_audio_data *audio)
 void filterDefaults(obs_data_t *settings)
 {
 	obs_data_set_default_string(settings, kSettingPreset, klubbot::presets::factoryPresets()[0].id);
-	for (const char *module : {kSettingPitch, kSettingCompressor, kSettingFilter, kSettingRingModulator, kSettingResonator})
-		obs_data_set_default_bool(settings, module, true);
+	obs_data_set_default_string(settings, kSettingLoadedPreset, "");
+	obs_data_set_default_string(settings, kSettingNewName, "");
+	writeParams(settings, klubbot::presets::factoryPresets()[0].make(), true);
 }
 
-obs_properties_t *filterProperties(void *)
+// --- Cadre des presets ---
+// Les boutons ne demandent jamais à OBS de redessiner directement (ce redessin réutiliserait l'ancienne
+// liste des presets) : ils changent les réglages, puis refreshState demande un redessin complet.
+
+/// Autre preset choisi dans la liste : filterUpdate, appelé juste avant par OBS, en a déjà chargé les valeurs
+/// (et le moteur avec) ; ici, les curseurs sont seulement redessinés pour les montrer.
+bool presetModified(obs_properties_t *, obs_property_t *, obs_data_t *)
 {
-	obs_properties_t *props = obs_properties_create();
-	obs_property_t *preset = obs_properties_add_list(props, kSettingPreset, obs_module_text("Preset"),
-							 OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
+	return true;
+}
+
+/// « Annuler les modifications » : les valeurs enregistrées du preset choisi.
+bool revertClicked(obs_properties_t *, obs_property_t *, void *data)
+{
+	auto *f = static_cast<KlubBotFilter *>(data);
+	obs_data_t *settings = obs_source_get_settings(f->context);
+	keepPreviousSettings(settings);
+	obs_data_set_string(settings, kSettingPreset, obs_data_get_string(settings, kSettingLoadedPreset));
+	loadPreset(settings);
+	f->deleteArmed = false;
+	obs_data_release(settings);
+	obs_source_update(f->context, nullptr);
+	requestRedraw(f, 0);
+	return false;
+}
+
+/// « Enregistrer les modifications » : les réglages remplacent ceux du preset personnel choisi.
+bool saveClicked(obs_properties_t *, obs_property_t *, void *data)
+{
+	auto *f = static_cast<KlubBotFilter *>(data);
+	obs_data_t *settings = obs_source_get_settings(f->context);
+	const std::string id = obs_data_get_string(settings, kSettingLoadedPreset);
+	if (isUserPreset(id) && storeUserPreset(id.substr(std::strlen(kUserPrefix)), readParams(settings)))
+		f->referenceId.clear();  // valeurs de référence relues : plus rien de modifié
+	f->deleteArmed = false;
+	obs_data_release(settings);
+	obs_source_update(f->context, nullptr);
+	requestRedraw(f, 0);
+	return false;
+}
+
+/// « Créer le preset avec ces réglages » : nouveau preset personnel au nom saisi (« nom (2) » si ce nom
+/// est déjà pris : un preset existant n'est jamais remplacé par une création).
+bool createClicked(obs_properties_t *, obs_property_t *, void *data)
+{
+	auto *f = static_cast<KlubBotFilter *>(data);
+	obs_data_t *settings = obs_source_get_settings(f->context);
+	std::string name = obs_data_get_string(settings, kSettingNewName);
+	name.erase(0, name.find_first_not_of(" \t"));
+	name.erase(name.find_last_not_of(" \t") + 1);
+	if (!name.empty()) {
+		std::string unique = name;
+		for (int n = 2; userPresetExists(unique); ++n)
+			unique = name + " (" + std::to_string(n) + ")";
+		if (storeUserPreset(unique, readParams(settings))) {
+			const std::string id = kUserPrefix + unique;
+			obs_data_set_string(settings, kSettingPreset, id.c_str());
+			obs_data_set_string(settings, kSettingLoadedPreset, id.c_str());
+			obs_data_set_string(settings, kSettingNewName, "");
+		}
+	}
+	f->deleteArmed = false;
+	obs_data_release(settings);
+	obs_source_update(f->context, nullptr);
+	requestRedraw(f, 0);
+	return false;
+}
+
+/// « Supprimer » : un premier clic arme le bouton (son libellé demande confirmation), le second supprime
+/// le preset personnel. Le son ne change pas : les réglages restent, rattachés à KlubBot Original (modifié).
+bool deleteClicked(obs_properties_t *, obs_property_t *, void *data)
+{
+	auto *f = static_cast<KlubBotFilter *>(data);
+	if (!f->deleteArmed.exchange(true)) {
+		requestRedraw(f, 0);
+		return false;
+	}
+	f->deleteArmed = false;
+	obs_data_t *settings = obs_source_get_settings(f->context);
+	const std::string id = obs_data_get_string(settings, kSettingLoadedPreset);
+	if (isUserPreset(id) && removeUserPreset(id.substr(std::strlen(kUserPrefix)))) {
+		const char *fallback = klubbot::presets::factoryPresets()[0].id;
+		obs_data_set_string(settings, kSettingPreset, fallback);
+		obs_data_set_string(settings, kSettingLoadedPreset, fallback);
+	}
+	obs_data_release(settings);
+	obs_source_update(f->context, nullptr);
+	requestRedraw(f, 0);
+	return false;
+}
+
+void addPresetFrame(obs_properties_t *props, KlubBotFilter *f)
+{
+	obs_data_t *settings = f ? obs_source_get_settings(f->context) : nullptr;
+	const std::string current = settings ? obs_data_get_string(settings, kSettingLoadedPreset) : "";
+	const std::string chosen = settings ? obs_data_get_string(settings, kSettingPreset) : "";
+	obs_data_release(settings);
+	const bool modified = f && f->modified.load();
+	const bool user = isUserPreset(current);
+	const std::string userName = user ? current.substr(std::strlen(kUserPrefix)) : "";
+
+	obs_properties_t *frame = obs_properties_create();
+
+	// Liste : presets d'usine, puis personnels ; le preset en cours porte la mention « modifié ».
+	obs_property_t *list = obs_properties_add_list(frame, kSettingPreset, obs_module_text("Preset"),
+						       OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
+	const std::string mark = obs_module_text("Preset.Modified");
 	for (const auto &p : klubbot::presets::factoryPresets())
-		obs_property_list_add_string(preset, p.name, p.id);
-	obs_properties_add_bool(props, kSettingPitch, obs_module_text("Pitch"));
-	obs_properties_add_bool(props, kSettingCompressor, obs_module_text("Compressor"));
-	obs_properties_add_bool(props, kSettingFilter, obs_module_text("Filter"));
-	obs_properties_add_bool(props, kSettingRingModulator, obs_module_text("RingModulator"));
-	obs_properties_add_bool(props, kSettingResonator, obs_module_text("Resonator"));
+		obs_property_list_add_string(list, (p.name + (modified && current == p.id ? mark : "")).c_str(), p.id);
+	obs_data_t *file = loadUserPresets();
+	obs_data_array_t *users = obs_data_get_array(file, "presets");
+	const std::size_t count = users ? obs_data_array_count(users) : 0;
+	for (std::size_t i = 0; i < count; ++i) {
+		obs_data_t *item = obs_data_array_item(users, i);
+		const std::string name = obs_data_get_string(item, "name");
+		const std::string id = kUserPrefix + name;
+		const std::string label = name + obs_module_text("Preset.UserSuffix") + (modified && current == id ? mark : "");
+		obs_property_list_add_string(list, label.c_str(), id.c_str());
+		obs_data_release(item);
+	}
+	obs_data_array_release(users);
+	obs_data_release(file);
+	// Preset choisi mais disparu (personnel supprimé ailleurs, preset d'usine renommé ou retiré d'une version) :
+	// gardé dans la liste, signalé introuvable. Absent, la liste d'OBS se rabattrait d'elle-même sur sa
+	// première entrée et en chargerait les valeurs par-dessus les réglages.
+	bool listed = false;
+	for (std::size_t i = 0; i < obs_property_list_item_count(list); ++i)
+		listed = listed || chosen == obs_property_list_item_string(list, i);
+	if (!listed && !chosen.empty()) {
+		const std::string label = isUserPreset(chosen)
+			? chosen.substr(std::strlen(kUserPrefix)) + obs_module_text("Preset.Missing")
+			: chosen + obs_module_text("Preset.MissingFactory");
+		obs_property_list_add_string(list, label.c_str(), chosen.c_str());
+	}
+	obs_property_set_modified_callback(list, presetModified);
+
+	obs_property_t *revert =
+		obs_properties_add_button(frame, "revert_preset", obs_module_text("Preset.Revert"), revertClicked);
+	obs_property_set_long_description(revert, obs_module_text("Preset.Revert.Help"));
+	obs_property_set_enabled(revert, modified);
+
+	if (user) {
+		obs_property_t *save = obs_properties_add_button(
+			frame, "save_preset", textWith("Preset.Save", userName).c_str(), saveClicked);
+		obs_property_set_long_description(save, obs_module_text("Preset.Save.Help"));
+		obs_property_set_enabled(save, modified);
+		const bool armed = f && f->deleteArmed.load();
+		obs_property_t *remove = obs_properties_add_button(
+			frame, "delete_preset",
+			textWith(armed ? "Preset.DeleteConfirm" : "Preset.Delete", userName).c_str(), deleteClicked);
+		obs_property_set_long_description(remove, obs_module_text("Preset.Delete.Help"));
+	}
+
+	obs_property_t *name =
+		obs_properties_add_text(frame, kSettingNewName, obs_module_text("Preset.NewName"), OBS_TEXT_DEFAULT);
+	obs_property_set_long_description(name, obs_module_text("Preset.NewName.Help"));
+	obs_property_t *create =
+		obs_properties_add_button(frame, "create_preset", obs_module_text("Preset.Create"), createClicked);
+	obs_property_set_long_description(create, obs_module_text("Preset.Create.Help"));
+
+	obs_properties_add_group(props, "preset_frame", obs_module_text("Preset.Frame"), OBS_GROUP_NORMAL, frame);
+}
+
+// --- Réglages des modules ---
+
+/// Suffixe affiché après la valeur d'un curseur (son unité), et pas du curseur.
+void sliderUnit(const char *unit, const char *&suffix, double &step)
+{
+	suffix = "";
+	step = 0.01;
+	if (std::strcmp(unit, "dB") == 0) {
+		suffix = " dB";
+		step = 0.1;
+	} else if (std::strcmp(unit, "Hz") == 0) {
+		suffix = " Hz";
+		step = 0.1;
+	} else if (std::strcmp(unit, "ms") == 0) {
+		suffix = " ms";
+		step = 1.0;
+	} else if (std::strcmp(unit, "st") == 0) {
+		suffix = obs_module_text("Unit.Semitones");
+	}
+}
+
+void describe(obs_property_t *prop, const char *id, bool active);
+
+/// Liste des notes du mode monocorde (désactivé, ou une note de mi 1 à do 6).
+void addMonotoneList(obs_properties_t *group, const klubbot::Parameter &p)
+{
+	obs_property_t *list =
+		obs_properties_add_list(group, p.id, obs_module_text(p.id), OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
+	obs_property_list_add_int(list, obs_module_text("Monotone.Off"), -1);
+	describe(list, p.id, true);
+	for (int midi = 28; midi <= 84; ++midi) {
+		char label[64];
+		std::snprintf(label, sizeof(label), "%s %d (%.0f Hz)",
+			      obs_module_text(("Note." + std::to_string(midi % 12)).c_str()), midi / 12 - 1,
+			      440.0 * std::exp2((midi - 69) / 12.0));
+		obs_property_list_add_int(list, label, midi);
+	}
+}
+
+/// Bulle d'aide d'un réglage, s'il en a une (« <id>.Help ») ; grisé s'il est sans effet.
+void describe(obs_property_t *prop, const char *id, bool active)
+{
+	const char *help = nullptr;
+	if (obs_module_get_string((std::string(id) + ".Help").c_str(), &help))
+		obs_property_set_long_description(prop, help);
+	obs_property_set_enabled(prop, active);
+}
+
+obs_properties_t *filterProperties(void *data)
+{
+	auto *f = static_cast<KlubBotFilter *>(data);
+	obs_properties_t *props = obs_properties_create();
+	addPresetFrame(props, f);
+	klubbot::EngineParams current = klubbot::presets::klubbotOriginal();
+	if (f) {
+		obs_data_t *settings = obs_source_get_settings(f->context);
+		current = readParams(settings);
+		obs_data_release(settings);
+	}
+
+	// Un groupe à cocher par module (son réglage « .enabled »), avec ses réglages, dans l'ordre de la chaîne.
+	obs_properties_t *group = nullptr;
+	for (const klubbot::Parameter &p : klubbot::parameters()) {
+		if (endsWith(p.id, ".enabled")) {
+			group = obs_properties_create();
+			obs_properties_add_group(props, p.id, obs_module_text(p.id), OBS_GROUP_CHECKABLE, group);
+			continue;
+		}
+		if (!group)
+			continue;
+		const bool active = parameterActive(p.id, current);
+		if (std::strcmp(p.id, kNotesId) == 0) {
+			for (int k = 0; k < 12; ++k)
+				describe(obs_properties_add_bool(group, noteKey(k).c_str(),
+								 obs_module_text(("Note." + std::to_string(k)).c_str())),
+					 p.id, active);
+		} else if (std::strcmp(p.id, kMonotoneId) == 0) {
+			addMonotoneList(group, p);
+		} else if (p.kind == klubbot::Parameter::Kind::Toggle) {
+			describe(obs_properties_add_bool(group, p.id, obs_module_text(p.id)), p.id, active);
+		} else if (p.kind == klubbot::Parameter::Kind::Integer) {
+			describe(obs_properties_add_int_slider(group, p.id, obs_module_text(p.id), static_cast<int>(p.min),
+							       static_cast<int>(p.max), 1),
+				 p.id, active);
+		} else {
+			const char *suffix;
+			double step;
+			sliderUnit(p.unit, suffix, step);
+			obs_property_t *slider =
+				obs_properties_add_float_slider(group, p.id, obs_module_text(p.id), p.min, p.max, step);
+			obs_property_float_set_suffix(slider, suffix);
+			describe(slider, p.id, active);
+		}
+	}
 	return props;
 }
 

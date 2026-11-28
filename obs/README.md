@@ -30,8 +30,21 @@ charger.
 
 Dans les filtres d'une source audio : **+** → **KlubBot Voice Engine**.
 
-- **Preset** : KlubBot Original (d'autres viendront).
-- **Hauteur et correction**, **Compresseur**, **Coupe-bas**, **Modulateur en anneau**, **Résonateur** : active ou
-  coupe chaque module, sans clic.
+- Cadre **Preset**, comme dans un plugin audio :
+  - la liste propose les presets d'usine (KlubBot Original, Assistante douce, Roger Roger, Centurion de chrome,
+    Exterminator, GLaGLa, AL, MUR-e), puis vos presets « (perso) » ; choisir un preset remplit tous les
+    réglages, et toute retouche le marque « — modifié » ;
+  - **Annuler les modifications** (actif dès qu'une retouche existe) revient aux valeurs enregistrées ;
+  - **Enregistrer les modifications dans « … »** (presets perso seulement : ceux d'usine ne changent pas) ;
+  - **Supprimer « … »** (presets perso seulement, deux clics ; le son ne change pas) ;
+  - **Nom du nouveau preset** + **Créer le preset avec ces réglages** : nouveau preset perso (un nom déjà pris
+    reçoit un numéro ; aucun preset n'est remplacé) ;
+  - filet de sécurité : des retouches abandonnées (changement de preset, annulation) sont gardées dans le preset
+    « Réglages précédents (perso) ».
+  Les presets perso sont dans `presets.json`, dossier `plugin_config/klubbot-voice-engine` de la configuration
+  d'OBS, et servent à toutes les sources.
+- Un groupe par module, dans l'ordre de la chaîne : **Hauteur**, **Correction de hauteur**, **Compresseur**,
+  **Coupe-bas**, **Modulateur en anneau**, **Résonateur**, **Saturation**, **Bitcrusher**, **Filtre de bande**.
+  La case du groupe active ou coupe le module ; ses curseurs le règlent, en direct et sans clic.
 
 Latence : environ 24 ms (OBS ne la compense pas, comme pour tout filtre audio).
