@@ -1,6 +1,6 @@
 # Les effets
 
-KB Voice Engine enchaîne onze effets, toujours dans le même ordre :
+KB Voice Engine enchaîne dix effets, toujours dans le même ordre :
 
 **Hauteur** (et sa correction) → **Compresseur** → **Coupe-bas** → **Modulateur en anneau** → **Résonateur** →
 **Saturation** → **Bitcrusher** → **Filtre de bande** → **Écho** → **Réverbération**
