@@ -1,7 +1,11 @@
 # KB Voice Engine
 
-Moteur de voix de robot pour le stream : un seul filtre qui transforme une source audio (micro, TTS…)
-en voix de robot, à partir de presets que l'on peut retoucher et enregistrer.
+Moteur de voix pour le stream : un seul filtre qui transforme une source audio (micro, TTS…) en voix de
+robot, mais aussi en vieille radio, en créature ou en annonceur de stade, à partir de presets que l'on peut
+retoucher et enregistrer. Chaque effet se voit en direct dans un panneau, pour comprendre ce que change un
+réglage.
+
+![Le panneau d'OBS : la vue de la hauteur](docs/images/panneau/hauteur.png)
 
 Le son se trouve entièrement dans un cœur C++ portable, sans dépendance. Chaque logiciel hôte n'a
 qu'une couche mince autour de ce cœur.
@@ -42,9 +46,29 @@ sauter le volume. Je mets le dépôt à jour rapidement avec les nouveautés.
 Chaque preset est un point de départ : dans OBS, tous les réglages du moteur sont accessibles, et vos
 propres réglages s'enregistrent comme presets personnels.
 
+## Les effets
+
+Dans l'ordre de la chaîne ; chacun peut être coupé, et un preset n'allume que ceux dont il a besoin. Le détail de
+chaque effet, ses réglages, sa vue et les presets qui l'utilisent : **[docs/effets.md](docs/effets.md)**.
+
+| Effet | Ce qu'il fait |
+|---|---|
+| [Hauteur et correction](docs/effets.md#hauteur-et-correction) | transpose la voix, formants réglables ; la ramène sur des notes, la rend monocorde, amplifie ou aplatit son intonation |
+| [Compresseur](docs/effets.md#compresseur) | rapproche passages forts et faibles : une voix plus égale |
+| [Coupe-bas](docs/effets.md#coupe-bas) | retire le grave : une voix plus légère |
+| [Modulateur en anneau](docs/effets.md#modulateur-en-anneau) | multiplie la voix par une porteuse, fixe ou qui suit la voix : son métallique, synthétique |
+| [Résonateur](docs/effets.md#résonateur) | fait sonner une fréquence et ses harmoniques : timbre métallique, voix « en boîte » |
+| [Saturation](docs/effets.md#saturation) | arrondit les crêtes : chaleur, ou son rauque |
+| [Bitcrusher](docs/effets.md#bitcrusher) | paliers et niveaux réduits : grain numérique des années 80 |
+| [Filtre de bande](docs/effets.md#filtre-de-bande) | réduit la voix à une bande : petit haut-parleur, radio, téléphone |
+| [Écho](docs/effets.md#écho) | répétitions de plus en plus faibles et sombres, ping-pong stéréo |
+| [Réverbération](docs/effets.md#réverbération) | la voix dans une pièce, de la petite salle à la cathédrale |
+
+Par-dessus le preset, trois **réglages rapides** : intensité de l'effet, décalage de hauteur, volume.
+
 ## Voir le son
 
-Un panneau montre en direct ce que fait chaque module, pour comprendre ce que change un réglage plutôt que
+Un panneau montre en direct ce que fait chaque effet, pour comprendre ce que change un réglage plutôt que
 de régler à l'aveugle. Les vues s'animent avec le son, mais chaque mouvement explique quelque chose : l'effet
 d'un réglage sur la voix, son enveloppe, sa hauteur. Rien n'y est décoratif. La courbe du preset enregistré
 reste en trace large et peu soutenue sous la courbe du réglage en cours ; dès qu'un réglage bouge, la
@@ -59,6 +83,8 @@ crêtes), le **bitcrusher** (les marches, au ralenti), l'**écho** (ses répéti
 et après, brillance chiffrée). Toutes partagent le même cadre : nom et état (en direct, en pause, pas de
 signal, inactif), la même légende, quelques mesures clés, une phrase qui dit ce que fait le module ; le réglage
 qu'on vient de bouger est expliqué avec son effet mesuré. Pensées pour un panneau étroit d'OBS (dès 320 px).
+
+![Un geste : la fréquence du coupe-bas remontée, son effet chiffré](docs/images/panneau/geste-coupe-bas.png)
 
 ## Où en est le projet
 
@@ -86,6 +112,7 @@ nom du preset et la voix qu'il doit évoquer.
 | [`viz/`](viz/) | vues des modules : ce que fait chaque traitement, dessiné en direct, sans bibliothèque graphique | MIT |
 | [`cli/`](cli/) | `kbve-render` : traite un fichier WAV avec le moteur | MIT |
 | [`tests/`](tests/) | tests du cœur et des vues | MIT |
+| [`docs/`](docs/) | les effets en détail, images du panneau | MIT |
 | [`obs/`](obs/) | filtre audio OBS natif et son panneau d'affichage | GPL v2 ou ultérieure |
 
 Tout le dépôt est sous licence MIT ([LICENSE](LICENSE)), sauf `obs/`, sous GPL v2 ou ultérieure
@@ -100,21 +127,6 @@ Tout le dépôt est sous licence MIT ([LICENSE](LICENSE)), sauf `obs/`, sous GPL
 - Les réglages changent sans clic (lissage échantillon par échantillon).
 - Les mesures destinées aux vues passent par une file sans verrou : le traitement n'attend jamais
   l'affichage, et le son est le même avec ou sans panneau (vérifié au bit près).
-
-## Modules
-
-Dans l'ordre de la chaîne :
-
-| Module | Rôle |
-|---|---|
-| Hauteur et correction | transposition à formants réglables ; correction vers des notes, voix monocorde, intonation amplifiée ou aplatie, une note par syllabe |
-| Compresseur | compresseur à courbe libre |
-| Coupe-bas | filtre passe-haut |
-| Modulateur en anneau | porteuse fixe, ou qui suit la hauteur de la voix |
-| Résonateur | résonance en peigne, sur toutes les harmoniques ou les impaires seulement |
-| Saturation | saturation douce, asymétrique au besoin |
-| Bitcrusher | fréquence d'échantillonnage et résolution réduites |
-| Filtre de bande | bande passante, résonance et brillance |
 
 ## Construire
 
@@ -131,3 +143,26 @@ Le filtre OBS se construit à part : voir [obs/README.md](obs/README.md).
 ## Fichiers audio de test
 
 Les fichiers audio de test restent hors du dépôt (voir [.gitignore](.gitignore)).
+
+## Captures
+
+**Panneau d'OBS** — une vue par effet ; toutes sont dans [docs/effets.md](docs/effets.md).
+
+<table>
+<tr>
+<td><img src="docs/images/panneau/modulateur-en-anneau.png" alt="Vue du modulateur en anneau"></td>
+<td><img src="docs/images/panneau/resonateur.png" alt="Vue du résonateur"></td>
+</tr>
+<tr>
+<td><img src="docs/images/panneau/echo.png" alt="Vue de l'écho"></td>
+<td><img src="docs/images/panneau/reverberation.png" alt="Vue de la réverbération"></td>
+</tr>
+<tr>
+<td><img src="docs/images/panneau/compresseur.png" alt="Vue du compresseur"></td>
+<td><img src="docs/images/panneau/timbre.png" alt="Vue du timbre"></td>
+</tr>
+</table>
+
+**Fenêtre du filtre dans OBS** — captures à venir (mode simple, mode avancé).
+
+**Plugin autonome (VST3)** — captures quand il sera disponible.
