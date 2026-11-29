@@ -18,7 +18,7 @@ struct Parameter {
     Kind kind;
     double min;
     double max;
-    const char* unit;  ///< "dB", "Hz", "ms", "st" (demi-tons) ou "" (rapport, 0..1)
+    const char* unit;  ///< "dB", "Hz", "ms", "s", "st" (demi-tons) ou "" (rapport, 0..1)
     double (*get)(const EngineParams&);
     void (*set)(EngineParams&, double);
 };
@@ -40,8 +40,8 @@ T fromDouble(double v) {
     }
 
 /// Tous les réglages exposés, module par module, dans l'ordre de la chaîne.
-inline const std::array<Parameter, 52>& parameters() {
-    static const std::array<Parameter, 52> table = {
+inline const std::array<Parameter, 64>& parameters() {
+    static const std::array<Parameter, 64> table = {
         KBVE_PARAMETER("pitch.enabled", Toggle, 0, 1, "", pitchEnabled),
         KBVE_PARAMETER("pitch.shift", Continuous, -24, 24, "st", pitch.shiftSemitones),
         KBVE_PARAMETER("pitch.formantFollow", Continuous, 0, 1, "", pitch.formantFollow),
@@ -94,6 +94,18 @@ inline const std::array<Parameter, 52>& parameters() {
         KBVE_PARAMETER("band.shelfDb", Continuous, -12, 18, "dB", bandFilter.shelfDb),
         KBVE_PARAMETER("band.mix", Continuous, 0, 1, "", bandFilter.mix),
         KBVE_PARAMETER("band.outputDb", Continuous, -24, 12, "dB", bandFilter.outputDb),
+        KBVE_PARAMETER("delay.enabled", Toggle, 0, 1, "", delayEnabled),
+        KBVE_PARAMETER("delay.time", Continuous, 20, 2000, "ms", delay.timeMs),
+        KBVE_PARAMETER("delay.feedback", Continuous, 0, 0.95, "", delay.feedback),
+        KBVE_PARAMETER("delay.tone", Continuous, 500, 20000, "Hz", delay.toneHz),
+        KBVE_PARAMETER("delay.pingPong", Toggle, 0, 1, "", delay.pingPong),
+        KBVE_PARAMETER("delay.mix", Continuous, 0, 1, "", delay.mix),
+        KBVE_PARAMETER("reverb.enabled", Toggle, 0, 1, "", reverbEnabled),
+        KBVE_PARAMETER("reverb.size", Continuous, 0, 1, "", reverb.size),
+        KBVE_PARAMETER("reverb.decay", Continuous, 0.2, 10, "s", reverb.decaySeconds),
+        KBVE_PARAMETER("reverb.tone", Continuous, 1000, 20000, "Hz", reverb.toneHz),
+        KBVE_PARAMETER("reverb.predelay", Continuous, 0, 200, "ms", reverb.preDelayMs),
+        KBVE_PARAMETER("reverb.mix", Continuous, 0, 1, "", reverb.mix),
     };
     return table;
 }

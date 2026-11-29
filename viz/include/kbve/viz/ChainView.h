@@ -53,6 +53,11 @@ struct ViewLabels {
     const char* rate = "Rate";
     const char* resolution = "Resolution";
     const char* bits = "bits";
+    const char* time = "Time";
+    const char* repeats = "Repeats";
+    const char* level = "Level";
+    const char* size = "Size";
+    const char* decay = "Decay";
     const char* brightness = "Brightness";
 
     // Descriptions (une phrase en mots, sans les valeurs : elles sont dans les mesures).
@@ -67,12 +72,17 @@ struct ViewLabels {
     const char* crushText = "The voice is held in steps and rounded to %s levels: digital grain.";
     const char* timbreVsInput = "Compared with the original voice, levels matched.";
     const char* timbreVsPreset = "Compared with the saved preset, levels matched.";
+    const char* echoText = "Each repeat comes back after the same time, a little quieter and darker.";
+    const char* pingPongText = " Left, right, in turn.";
+    const char* reverbText = "The voice lingers in the room: its reflections fade little by little, the highs first.";
 
     // Effet mesuré d'un geste (après « réglage valeur : »).
     const char* brightnessEffect = "brightness %s → %s Hz";
     const char* gapEffect = "gap %s → %s dB";
     const char* ringingEffect = "rings %s ms";
     const char* shareEffect = "%s% of the voice in the curve";
+    const char* repeatsEffect = "%s audible repeats";
+    const char* decayEffect = "fades in %s s";
     const char* unchanged = "no audible change";
 
     // Repères et voies.

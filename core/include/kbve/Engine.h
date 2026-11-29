@@ -5,9 +5,11 @@
 #include "kbve/Bitcrusher.h"
 #include "kbve/Chain.h"
 #include "kbve/Compressor.h"
+#include "kbve/Delay.h"
 #include "kbve/Filter.h"
 #include "kbve/Pitch.h"
 #include "kbve/Resonator.h"
+#include "kbve/Reverb.h"
 #include "kbve/RingModulator.h"
 #include "kbve/Saturator.h"
 #include "kbve/util/SmoothedValue.h"
@@ -40,11 +42,16 @@ struct EngineParams {
     BitcrusherParams bitcrusher;
     bool bandFilterEnabled = false;
     BandFilterParams bandFilter;
+    bool delayEnabled = false;
+    DelayParams delay;
+    bool reverbEnabled = false;
+    ReverbParams reverb;
     MasterParams master;  ///< hors preset (voir MasterParams)
 };
 
 /// Le moteur complet, tel qu'un hôte l'utilise : tous les modules, dans un ordre fixe
-/// (hauteur, compresseur, coupe-bas, modulateur en anneau, résonateur, saturation, bitcrusher, filtre de bande).
+/// (hauteur, compresseur, coupe-bas, modulateur en anneau, résonateur, saturation, bitcrusher, filtre de bande,
+/// écho, réverbération).
 ///
 /// Changer de preset ne change que des réglages : rien n'est alloué, tout est rejoint en douceur, on
 /// peut donc le faire en plein traitement (fil audio, entre deux process()). Un module coupé l'est par
@@ -71,7 +78,7 @@ public:
     int latencySamples() const noexcept { return chain_.latencySamples(); }
 
     /// Modules dans l'ordre de la chaîne, par le préfixe de leurs réglages (« pitch », « compressor »…).
-    static constexpr int kStages = 8;
+    static constexpr int kStages = 10;
     static const char* stageModule(int stage) noexcept;
 
     /// Comme process(), en recopiant le premier canal après chaque module : stages[k] reçoit la sortie du module
@@ -103,6 +110,8 @@ private:
     Saturator saturator_;
     Bitcrusher bitcrusher_;
     BandFilter bandFilter_;
+    Delay delay_;
+    Reverb reverb_;
     Chain chain_;
     std::vector<float> pitchBus_;
     // Voix d'origine retardée de la latence de la chaîne : un tampon circulaire par canal.

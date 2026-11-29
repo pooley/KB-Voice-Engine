@@ -807,6 +807,9 @@ void sliderUnit(const char *unit, const char *&suffix, double &step)
 	} else if (std::strcmp(unit, "ms") == 0) {
 		suffix = " ms";
 		step = 1.0;
+	} else if (std::strcmp(unit, "s") == 0) {
+		suffix = " s";
+		step = 0.05;
 	} else if (std::strcmp(unit, "st") == 0) {
 		suffix = obs_module_text("Unit.Semitones");
 	}

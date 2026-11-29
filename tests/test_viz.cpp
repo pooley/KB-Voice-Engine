@@ -228,7 +228,7 @@ void testPauseKeepsLastPhrase() {
 class RecordingCanvas final : public kbve::viz::Canvas {
 public:
     using Style = kbve::viz::TextStyle;
-    int polylines = 0, polygons = 0, texts = 0;
+    int polylines = 0, polygons = 0, texts = 0, lines = 0;
     bool finite = true;
     float width = 1e9f, height = 1e9f;  ///< taille de la vue : un texte qui en sort est compté
     int overflows = 0;
@@ -239,7 +239,10 @@ public:
 
     void fillRect(float x, float y, float w, float h, kbve::viz::Color) override { check(x, y, w, h); }
     void strokeRect(float x, float y, float w, float h, kbve::viz::Color, float) override { check(x, y, w, h); }
-    void line(kbve::viz::Point a, kbve::viz::Point b, kbve::viz::Color, float, bool) override { check(a.x, a.y, b.x, b.y); }
+    void line(kbve::viz::Point a, kbve::viz::Point b, kbve::viz::Color, float, bool) override {
+        ++lines;
+        check(a.x, a.y, b.x, b.y);
+    }
     void polyline(const kbve::viz::Point* p, std::size_t n, kbve::viz::Color, float, bool) override {
         ++polylines;
         for (std::size_t i = 0; i < n; ++i) check(p[i].x, p[i].y, 0, 0);
@@ -550,7 +553,7 @@ struct ModuleBench : ChainBench {
 
 /// Dessin à plusieurs tailles (dont les largeurs d'un panneau OBS : 320, 420, 560 px), pointeur au milieu puis
 /// près du bord droit : rien de non fini, des courbes quand il y a la place, aucun texte hors de la vue.
-void drawsEverywhere(kbve::viz::ChainView& view) {
+void drawsEverywhere(kbve::viz::ChainView& view, bool stems = false) {
     for (float w : {50.0f, 320.0f, 420.0f, 560.0f, 640.0f})
         for (float h : {40.0f, 220.0f, 360.0f})
             for (float px : {0.5f, 0.92f}) {
@@ -559,7 +562,7 @@ void drawsEverywhere(kbve::viz::ChainView& view) {
                 view.draw(c, w, h, kbve::viz::Theme::dark(), kbve::viz::ViewLabels{});
                 CHECK(c.finite);
                 if (w >= 320.0f && h >= 220.0f) {
-                    CHECK(c.polylines >= 2);
+                    CHECK(stems ? c.lines >= 12 : c.polylines >= 2);  // courbes, ou barres (écho)
                     CHECK(c.overflows == 0);
                     if (c.overflows != 0)
                         for (const std::string& s : c.strings) std::fprintf(stderr, "      [%.0fx%.0f] %s\n", w, h, s.c_str());
@@ -655,6 +658,48 @@ void testModuleViews() {
         bench.retouch(view, hot, params);
         CHECK(view.knee() < knee && view.share() > share);
         CHECK(view.explained() == "saturator.drive");
+        drawsEverywhere(view);
+    }
+    {  // Écho : répétitions au temps réglé, de plus en plus faibles ; plus renvoyées, plus nombreuses à s'entendre.
+        kbve::viz::EchoView view;
+        kbve::EngineParams echo = params;
+        echo.delayEnabled = true;
+        echo.delay.timeMs = 300.0;
+        echo.delay.feedback = 0.4;
+        echo.delay.mix = 0.5;
+        ModuleBench bench(view, echo);
+        CHECK(view.hasData());
+        const auto& taps = view.taps(1);
+        CHECK(taps.size() >= 3 && std::fabs(taps[0].seconds - 0.3) < 1e-9 && taps[1].db < taps[0].db - 3.0);
+        CHECK(taps[0].db > -7.5 && taps[0].db < -5.5);                  // niveau 50 % : environ -6 dB à 1 kHz
+        CHECK(std::fabs((taps[1].db - taps[0].db) - 20.0 * std::log10(0.4)) < 1.0);  // chaque passage : 40 %
+        const int before = view.repeats(1);
+        kbve::EngineParams longer = echo;
+        longer.delay.feedback = 0.8;
+        bench.retouch(view, longer, echo);
+        CHECK(view.explained() == "delay.feedback" && view.repeats(1) > before && view.repeats(0) == before);
+        const std::vector<kbve::viz::Metric> m = view.metrics(labels);
+        CHECK(m.size() == 3 && m[0].value == "300\xC2\xA0ms" && !m[1].previous.empty() && m[1].param == "delay.feedback");
+        CHECK(view.explanation(labels).find(std::to_string(view.repeats(1))) != std::string::npos);
+        drawsEverywhere(view, true);
+    }
+    {  // Réverbération : durée mesurée proche du réglage ; plus longue, la courbe s'étire.
+        kbve::viz::ReverbView view;
+        kbve::EngineParams room = params;
+        room.reverbEnabled = true;
+        room.reverb.decaySeconds = 1.5;
+        room.reverb.mix = 0.4;
+        ModuleBench bench(view, room);
+        CHECK(view.hasData());
+        CHECK(view.decaySeconds(1) > 1.1 && view.decaySeconds(1) < 1.9);
+        CHECK(view.levelDb(1, 0.01) < -100.0);  // pré-délai de 20 ms : rien tout de suite
+        kbve::EngineParams hall = room;
+        hall.reverb.decaySeconds = 3.0;
+        bench.retouch(view, hall, room);
+        CHECK(view.explained() == "reverb.decay" && view.decaySeconds(1) > view.decaySeconds(0) + 0.8);
+        CHECK(view.levelDb(1, 1.5) > view.levelDb(0, 1.5) + 6.0);
+        const std::vector<kbve::viz::Metric> m = view.metrics(labels);
+        CHECK(m.size() == 3 && m[0].param == "reverb.decay" && !m[0].previous.empty() && m[0].value.find("\xC2\xA0s") != std::string::npos);
         drawsEverywhere(view);
     }
     {  // Module coupé : état « inactif », la phrase le dit, le tracé reste (estompé).

@@ -166,6 +166,11 @@ kbve::viz::ViewLabels viewLabels()
 	l.rate = obs_module_text("Chain.Metric.Rate");
 	l.resolution = obs_module_text("Chain.Metric.Resolution");
 	l.bits = obs_module_text("Chain.Metric.Bits");
+	l.time = obs_module_text("Chain.Metric.Time");
+	l.repeats = obs_module_text("Chain.Metric.Repeats");
+	l.level = obs_module_text("Chain.Metric.Level");
+	l.size = obs_module_text("Chain.Metric.Size");
+	l.decay = obs_module_text("Chain.Metric.Decay");
 	l.brightness = obs_module_text("Spectrum.Brightness");
 	l.compressorText = obs_module_text("Chain.Text.Compressor");
 	l.lowCutText = obs_module_text("Chain.Text.LowCut");
@@ -178,10 +183,15 @@ kbve::viz::ViewLabels viewLabels()
 	l.crushText = obs_module_text("Chain.Text.Crush");
 	l.timbreVsInput = obs_module_text("Chain.Text.TimbreVsInput");
 	l.timbreVsPreset = obs_module_text("Chain.Text.TimbreVsPreset");
+	l.echoText = obs_module_text("Chain.Text.Echo");
+	l.pingPongText = obs_module_text("Chain.Text.PingPong");
+	l.reverbText = obs_module_text("Chain.Text.Reverb");
 	l.brightnessEffect = obs_module_text("Spectrum.Effect");
 	l.gapEffect = obs_module_text("Chain.Effect.Gap");
 	l.ringingEffect = obs_module_text("Chain.Effect.Ringing");
 	l.shareEffect = obs_module_text("Chain.Effect.Share");
+	l.repeatsEffect = obs_module_text("Chain.Effect.Repeats");
+	l.decayEffect = obs_module_text("Chain.Effect.Reverb");
 	l.unchanged = obs_module_text("Chain.Unchanged");
 	l.equalized = obs_module_text("Spectrum.Equalized");
 	l.noEffect = obs_module_text("Chain.NoEffect");
@@ -206,6 +216,7 @@ const ViewEntry kViews[] = {
 	{"filter.enabled", "filter", nullptr},    {"ringmod.enabled", "ringmod", nullptr},
 	{"resonator.enabled", "resonator", nullptr}, {"saturator.enabled", "saturator", nullptr},
 	{"bitcrusher.enabled", "bitcrusher", nullptr}, {"band.enabled", "band", nullptr},
+	{"delay.enabled", "delay", nullptr},           {"reverb.enabled", "reverb", nullptr},
 	{"Dock.View.Spectrum", nullptr, nullptr},
 };
 constexpr int kViewCount = static_cast<int>(sizeof(kViews) / sizeof(kViews[0]));
@@ -237,6 +248,8 @@ public:
 		chainViews_.push_back(std::make_unique<kbve::viz::CurveView>());
 		chainViews_.push_back(std::make_unique<ScopeView>(ScopeView::Kind::Bitcrusher));
 		chainViews_.push_back(std::make_unique<ResponseView>(ResponseView::Kind::Band));
+		chainViews_.push_back(std::make_unique<kbve::viz::EchoView>());
+		chainViews_.push_back(std::make_unique<kbve::viz::ReverbView>());
 		chainViews_.push_back(std::make_unique<kbve::viz::SpectrumView>());
 		// Chaque vue porte en tête le nom de son module : un clic dessus ouvre le choix de la vue.
 		pitch_.setTitle(obs_module_text(kViews[0].nameKey), true);

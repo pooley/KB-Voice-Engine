@@ -457,8 +457,29 @@ inline void band(EngineParams& e, double low, double high, bool steep, double pe
     e.bandFilter.outputDb = outputDb;
 }
 
+/// Écho : répétitions toutes les `timeMs`, renvoyées à `feedback`, assombries au-dessus de `toneHz`.
+inline void withDelay(EngineParams& e, double timeMs, double feedback, double toneHz, double mix, bool pingPong = false) {
+    e.delayEnabled = true;
+    e.delay.timeMs = timeMs;
+    e.delay.feedback = feedback;
+    e.delay.toneHz = toneHz;
+    e.delay.pingPong = pingPong;
+    e.delay.mix = mix;
+}
+
+/// Réverbération : pièce de taille `size` (0..1), extinction en `decaySeconds`, aigus éteints plus vite au-dessus
+/// de `toneHz`, premières réflexions après `preDelayMs`.
+inline void withReverb(EngineParams& e, double size, double decaySeconds, double toneHz, double preDelayMs, double mix) {
+    e.reverbEnabled = true;
+    e.reverb.size = size;
+    e.reverb.decaySeconds = decaySeconds;
+    e.reverb.toneHz = toneHz;
+    e.reverb.preDelayMs = preDelayMs;
+    e.reverb.mix = mix;
+}
+
 /// Vieille radio : poste à lampes des années 40. Bande étroite au médium nasillard, chaleur d'une saturation douce,
-/// léger grain d'un vieil enregistrement, dynamique tassée.
+/// léger grain d'un vieil enregistrement, dynamique tassée ; le poste joue dans une petite pièce.
 inline EngineParams vieilleRadio() {
     EngineParams e = cleanVoice();
     e.compressorEnabled = true;
@@ -472,6 +493,7 @@ inline EngineParams vieilleRadio() {
     e.bitcrusher.rateHz = 11025.0;
     e.bitcrusher.bits = 10.0;
     e.bitcrusher.mix = 0.2;
+    withReverb(e, 0.2, 0.5, 4000.0, 5.0, 0.12);
     band(e, 300.0, 3500.0, true, 1200.0, 4.0, 0.7, -8.0);  // même niveau que les voix de robot
     return e;
 }
@@ -493,7 +515,8 @@ inline EngineParams telephone() {
     return e;
 }
 
-/// Talkie-walkie : radio portative poussée à fond. Bande très étroite, médium criard, saturation forte, grain.
+/// Talkie-walkie : radio portative poussée à fond. Bande très étroite, médium criard, saturation forte, et le grain
+/// bien audible d'une transmission numérique bas de gamme.
 inline EngineParams talkieWalkie() {
     EngineParams e = cleanVoice();
     e.compressorEnabled = true;
@@ -504,15 +527,15 @@ inline EngineParams talkieWalkie() {
     e.saturator.mix = 0.8;
     e.saturator.outputDb = -8.0;
     e.bitcrusherEnabled = true;
-    e.bitcrusher.rateHz = 6000.0;
-    e.bitcrusher.bits = 8.0;
-    e.bitcrusher.mix = 0.3;
+    e.bitcrusher.rateHz = 5000.0;
+    e.bitcrusher.bits = 6.0;
+    e.bitcrusher.mix = 0.45;
     band(e, 500.0, 2800.0, true, 1500.0, 6.0, 1.2, -6.5);  // même niveau que les voix de robot
     return e;
 }
 
-/// Mégaphone : pavillon qui sature. Bande de haut-parleur à pavillon, médium aigu très présent, saturation forte,
-/// légère résonance de cornet.
+/// Mégaphone : pavillon qui sature, en plein air. Bande de haut-parleur à pavillon, médium aigu très présent,
+/// saturation forte, légère résonance de cornet ; l'écho court d'une façade et la réverbération de la rue.
 inline EngineParams megaphone() {
     EngineParams e = cleanVoice();
     e.compressorEnabled = true;
@@ -528,12 +551,15 @@ inline EngineParams megaphone() {
     e.saturator.asymmetry = 0.1;
     e.saturator.mix = 1.0;
     e.saturator.outputDb = -10.0;
+    withDelay(e, 110.0, 0.15, 2500.0, 0.25);
+    withReverb(e, 0.8, 1.6, 3000.0, 40.0, 0.18);
     band(e, 600.0, 4000.0, true, 2000.0, 8.0, 1.0, -8.0);  // même niveau que les voix de robot
     return e;
 }
 
 /// Alien : voix venue d'ailleurs. Hauteur un peu montée mais formants très descendus (un corps qui ne colle pas
-/// à la voix), intonation qui ondule, battement d'une porteuse fixe mêlé à la voix, petite résonance.
+/// à la voix), intonation qui ondule, battement d'une porteuse fixe mêlé à la voix, petite résonance ; un écho qui
+/// passe d'un côté à l'autre.
 inline EngineParams alien() {
     EngineParams e = cleanVoice();
     e.pitchEnabled = true;
@@ -556,12 +582,13 @@ inline EngineParams alien() {
     e.resonator.feedback = 0.5;
     e.resonator.dry = 0.8;
     e.resonator.wet = 0.3;
+    withDelay(e, 180.0, 0.35, 4000.0, 0.25, true);
     band(e, 150.0, 8000.0, false, 2500.0, 3.0, 1.0, -2.0);  // même niveau que les voix de robot
     return e;
 }
 
 /// Géant : grand corps. Voix bien plus grave aux formants qui descendent en partie (une grande cage
-/// thoracique, pas un ralenti), poitrine renforcée, aigus adoucis.
+/// thoracique, pas un ralenti), poitrine renforcée, aigus adoucis ; la voix remplit une caverne.
 inline EngineParams geant() {
     EngineParams e = cleanVoice();
     e.pitchEnabled = true;
@@ -569,13 +596,15 @@ inline EngineParams geant() {
     e.pitch.formantFollow = 0.6;
     e.compressorEnabled = true;
     e.compressor.amount = 0.5;
+    withReverb(e, 0.9, 2.2, 3500.0, 30.0, 0.2);
     band(e, 40.0, 9000.0, false, 120.0, 3.0, 0.7, -5.0);  // même niveau que les voix de robot
     e.bandFilter.shelfHz = 4000.0;
     e.bandFilter.shelfDb = -3.0;
     return e;
 }
 
-/// Lutin : petit être espiègle. Voix montée aux formants de petit gabarit, intonation sautillante, brillante.
+/// Lutin : petit être espiègle. Voix montée aux formants de petit gabarit, intonation sautillante, brillante ; dans
+/// une petite pièce claire.
 inline EngineParams lutin() {
     EngineParams e = cleanVoice();
     e.pitchEnabled = true;
@@ -585,6 +614,7 @@ inline EngineParams lutin() {
     e.pitch.correctionEnabled = true;
     e.pitch.correction.amount = 0.0;
     e.pitch.correction.intonation = 1.6;
+    withReverb(e, 0.25, 0.6, 9000.0, 5.0, 0.12);
     band(e, 200.0, 10000.0, false, 3000.0, 2.0, 1.0, -6.0);  // même niveau que les voix de robot
     e.bandFilter.shelfHz = 6000.0;
     e.bandFilter.shelfDb = 3.0;
@@ -592,7 +622,7 @@ inline EngineParams lutin() {
 }
 
 /// Démon : voix d'outre-tombe. Une octave plus bas, formants très graves, grondement d'une porteuse lente,
-/// saturation rauque et asymétrique, grave poitrinaire.
+/// saturation rauque et asymétrique, grave poitrinaire ; une réverbération vaste et sombre.
 inline EngineParams demon() {
     EngineParams e = cleanVoice();
     e.pitchEnabled = true;
@@ -613,6 +643,7 @@ inline EngineParams demon() {
     e.saturator.asymmetry = 0.4;
     e.saturator.mix = 0.7;
     e.saturator.outputDb = -6.0;
+    withReverb(e, 1.0, 3.5, 2000.0, 60.0, 0.3);
     band(e, 40.0, 6000.0, false, 200.0, 5.0, 0.8, -11.5);  // même niveau que les voix de robot
     return e;
 }
@@ -637,7 +668,7 @@ inline EngineParams console8Bits() {
     e.bitcrusher.rateHz = 6000.0;
     e.bitcrusher.bits = 4.0;
     e.bitcrusher.mix = 1.0;
-    band(e, 200.0, 5000.0, true, 1500.0, 0.0, 1.0, -7.5);  // même niveau que les voix de robot
+    band(e, 200.0, 5000.0, true, 1500.0, 0.0, 1.0, -6.5);  // même niveau que les voix de robot
     return e;
 }
 
@@ -651,8 +682,95 @@ inline EngineParams helium() {
     return e;
 }
 
+/// Écho de montagne : la voix renvoyée par la vallée. Répétitions espacées, qui s'assombrissent et s'éloignent, dans
+/// le souffle de la vallée.
+inline EngineParams echoMontagne() {
+    EngineParams e = cleanVoice();
+    e.delayEnabled = true;
+    e.delay.timeMs = 420.0;
+    e.delay.feedback = 0.45;
+    e.delay.toneHz = 3500.0;
+    e.delay.pingPong = false;
+    e.delay.mix = 0.5;
+    withReverb(e, 1.0, 2.5, 3000.0, 80.0, 0.15);
+    band(e, 80.0, 12000.0, false, 1500.0, 0.0, 1.0, -7.0);  // même niveau que les voix de robot
+    return e;
+}
+
+/// Fête foraine : l'aboyeur au micro, sur les haut-parleurs du manège. Bande de sono criarde, saturée, l'écho des
+/// haut-parleurs lointains et le plein air.
+inline EngineParams feteForaine() {
+    EngineParams e = cleanVoice();
+    e.compressorEnabled = true;
+    e.compressor.amount = 0.8;
+    e.saturatorEnabled = true;
+    e.saturator.driveDb = 14.0;
+    e.saturator.asymmetry = 0.1;
+    e.saturator.mix = 0.6;
+    e.saturator.outputDb = -6.0;
+    withDelay(e, 160.0, 0.2, 3000.0, 0.3);
+    withReverb(e, 0.9, 1.8, 3500.0, 50.0, 0.2);
+    band(e, 400.0, 5000.0, true, 2200.0, 6.0, 1.0, -5.5);  // même niveau que les voix de robot
+    return e;
+}
+
+/// DJ old school : la voix d'antenne des radios FM. Très compressée, poitrine et brillance poussées, un soupçon de
+/// saturation, un écho « dub » et une petite réverbération de studio.
+inline EngineParams djOldSchool() {
+    EngineParams e = cleanVoice();
+    e.compressorEnabled = true;
+    e.compressor.amount = 1.0;
+    e.saturatorEnabled = true;
+    e.saturator.driveDb = 8.0;
+    e.saturator.mix = 0.3;
+    e.saturator.outputDb = -2.0;
+    withDelay(e, 375.0, 0.35, 2500.0, 0.2);
+    withReverb(e, 0.4, 1.2, 7000.0, 10.0, 0.12);
+    band(e, 60.0, 12000.0, false, 150.0, 4.0, 0.7, -9.0);  // même niveau que les voix de robot
+    e.bandFilter.shelfHz = 5000.0;
+    e.bandFilter.shelfDb = 4.0;
+    return e;
+}
+
+/// Stade : l'annonceur sur la sono d'un stade. Bande de haut-parleur, voix tassée, l'écho des tribunes d'en face et
+/// la longue réverbération de l'enceinte.
+inline EngineParams stade() {
+    EngineParams e = cleanVoice();
+    e.compressorEnabled = true;
+    e.compressor.amount = 0.9;
+    withDelay(e, 180.0, 0.25, 2500.0, 0.3);
+    withReverb(e, 1.0, 2.8, 3000.0, 90.0, 0.3);
+    band(e, 250.0, 6000.0, true, 2500.0, 4.0, 1.0, -4.0);  // même niveau que les voix de robot
+    return e;
+}
+
+/// Cathédrale : la voix sous les voûtes. Longue réverbération claire, premières réflexions lointaines.
+inline EngineParams cathedrale() {
+    EngineParams e = cleanVoice();
+    withReverb(e, 1.0, 5.5, 5000.0, 40.0, 0.4);
+    band(e, 100.0, 12000.0, false, 1500.0, 0.0, 1.0, -7.5);  // même niveau que les voix de robot
+    return e;
+}
+
+/// Fantôme : une présence qui flotte. Voix un peu plus grave, mélodie aplatie (étrange, sans émotion), échos qui
+/// passent d'un côté à l'autre, longue réverbération sourde.
+inline EngineParams fantome() {
+    EngineParams e = cleanVoice();
+    e.pitchEnabled = true;
+    e.pitch.shiftSemitones = -3.0;
+    e.pitch.formantFollow = 0.0;
+    e.pitch.formantShiftSemitones = 1.0;
+    e.pitch.correctionEnabled = true;
+    e.pitch.correction.amount = 0.0;
+    e.pitch.correction.intonation = 0.4;
+    withDelay(e, 300.0, 0.4, 3000.0, 0.25, true);
+    withReverb(e, 0.9, 4.0, 3000.0, 30.0, 0.4);
+    band(e, 200.0, 7000.0, false, 1500.0, 0.0, 1.0, -4.0);  // même niveau que les voix de robot
+    return e;
+}
+
 /// Preset d'usine : identifiant stable (enregistré par les hôtes), nom affiché, réglages, famille (« robots »,
-/// « radio », « creatures », « fun » : l'hôte en traduit le nom).
+/// « radio », « creatures », « lieux », « fun » : l'hôte en traduit le nom).
 struct FactoryPreset {
     const char* id;
     const char* name;
@@ -661,13 +779,13 @@ struct FactoryPreset {
 };
 
 /// Familles, dans l'ordre de la liste.
-inline const std::array<const char*, 4>& presetCategories() {
-    static const std::array<const char*, 4> list = {{"robots", "radio", "creatures", "fun"}};
+inline const std::array<const char*, 5>& presetCategories() {
+    static const std::array<const char*, 5> list = {{"robots", "radio", "creatures", "lieux", "fun"}};
     return list;
 }
 
-inline const std::array<FactoryPreset, 18>& factoryPresets() {
-    static const std::array<FactoryPreset, 18> list = {{
+inline const std::array<FactoryPreset, 24>& factoryPresets() {
+    static const std::array<FactoryPreset, 24> list = {{
         {"klubbot_original", "KlubBot Original", &klubbotOriginal, "robots"},
         {"assistante_douce", "Assistante douce", &assistanteDouce, "robots"},
         {"roger_roger", "Roger Roger", &rogerRoger, "robots"},
@@ -684,8 +802,14 @@ inline const std::array<FactoryPreset, 18>& factoryPresets() {
         {"geant", "Géant", &geant, "creatures"},
         {"lutin", "Lutin", &lutin, "creatures"},
         {"demon", "Démon", &demon, "creatures"},
+        {"fantome", "Fantôme", &fantome, "creatures"},
+        {"echo_montagne", "Écho de montagne", &echoMontagne, "lieux"},
+        {"stade", "Stade", &stade, "lieux"},
+        {"cathedrale", "Cathédrale", &cathedrale, "lieux"},
         {"console_8_bits", "Console 8 bits", &console8Bits, "fun"},
         {"helium", "Hélium", &helium, "fun"},
+        {"fete_foraine", "Fête foraine", &feteForaine, "fun"},
+        {"dj_old_school", "DJ old school", &djOldSchool, "fun"},
     }};
     return list;
 }

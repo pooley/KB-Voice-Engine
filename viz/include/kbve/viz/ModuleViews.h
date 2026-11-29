@@ -164,4 +164,70 @@ private:
     double curveRange_ = 0.0;                 ///< range_ des courbes calculées
 };
 
+/// Écho : ce que devient un son bref (la voix, en gris, à l'instant zéro) : chaque répétition en barre, à son temps
+/// et à son niveau (gain à 1 kHz), mesurés sur le module lui-même ; on voit le rythme des répétitions et leur
+/// extinction. La trace du preset est un repère à son niveau.
+/// Mesures : temps, répétitions audibles (au-dessus de -40 dB), niveau.
+class EchoView final : public ChainView {
+public:
+    struct Tap {
+        double seconds = 0.0;
+        double db = 0.0;
+    };
+
+    void prepare(double sampleRate) override;
+    std::vector<Metric> metrics(const ViewLabels& labels) const override;
+    std::string description(const ViewLabels& labels) const override;
+    /// Répétitions audibles (au-dessus de -40 dB) : 0 preset, 1 réglage en cours.
+    int repeats(int which) const noexcept;
+    const std::vector<Tap>& taps(int which) const noexcept { return taps_[which]; }
+
+    static constexpr double kAudibleDb = -40.0;
+
+private:
+    const char* module() const noexcept override { return "delay"; }
+    std::string effect(const ViewLabels& labels) const override;
+    void refresh(const ShadowChain& chain) override;
+    void drawPlot(Canvas& c, float left, float top, float right, float bottom, const Theme& theme,
+                  const ViewLabels& labels) override;
+
+    void compute(int which, const EngineParams& params);
+
+    double sampleRate_ = 48000.0;
+    std::vector<Tap> taps_[2], from_[2];
+    std::uint64_t generation_[2] = {~std::uint64_t{0}, ~std::uint64_t{0}};
+};
+
+/// Réverbération : ce que devient un son bref (la voix, en gris, à l'instant zéro) : la courbe d'extinction de la
+/// réverbération à 1 kHz (énergie par tranches de 10 ms), mesurée sur le module lui-même ; on voit le pré-délai, la
+/// montée des réflexions et leur extinction. Mesures : durée (extinction de 60 dB, mesurée), taille, niveau.
+class ReverbView final : public ChainView {
+public:
+    void prepare(double sampleRate) override;
+    std::vector<Metric> metrics(const ViewLabels& labels) const override;
+    std::string description(const ViewLabels& labels) const override;
+    /// Durée mesurée (extinction de 60 dB à 1 kHz, en s) : 0 preset, 1 réglage en cours ; 0 sans réverbération.
+    double decaySeconds(int which) const noexcept { return decay_[which]; }
+    /// Niveau (dB, voix = 0 dB) de la tranche de 10 ms commençant à `seconds`.
+    double levelDb(int which, double seconds) const noexcept;
+
+    static constexpr double kSlice = 0.01;    ///< tranches de 10 ms
+    static constexpr double kSeconds = 10.0;  ///< durée calculée
+
+private:
+    const char* module() const noexcept override { return "reverb"; }
+    std::string effect(const ViewLabels& labels) const override;
+    void refresh(const ShadowChain& chain) override;
+    void drawPlot(Canvas& c, float left, float top, float right, float bottom, const Theme& theme,
+                  const ViewLabels& labels) override;
+
+    void compute(int which, const EngineParams& params);
+
+    double sampleRate_ = 48000.0;
+    std::vector<double> curve_[2], from_[2];  ///< niveau par tranche (dB), preset et réglage en cours
+    double decay_[2] = {0.0, 0.0};
+    double end_[2] = {0.0, 0.0};              ///< fin utile de la courbe (s) : sous -60 dB ensuite
+    std::uint64_t generation_[2] = {~std::uint64_t{0}, ~std::uint64_t{0}};
+};
+
 }  // namespace kbve::viz

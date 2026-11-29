@@ -1,0 +1,89 @@
+#include "kbve/Delay.h"
+
+#include <algorithm>
+#include <cmath>
+#include <initializer_list>
+
+namespace kbve {
+
+namespace {
+constexpr double kSmoothingSeconds = 0.02;
+constexpr double kTimeSmoothingSeconds = 0.1;  // le temps glisse plus lentement : pas de saut de hauteur brutal
+constexpr double kMaxFeedback = 0.95;
+constexpr double kLowCutHz = 100.0;
+constexpr double kTwoPi = 6.28318530717958647692;
+
+/// Coefficient d'un filtre à un pôle de fréquence de coupure `hz`.
+double onePole(double hz, double sampleRate) {
+    return 1.0 - std::exp(-kTwoPi * hz / sampleRate);
+}
+}  // namespace
+
+void Delay::setParams(const DelayParams& params) noexcept {
+    params_ = params;
+    time_.setTarget(std::clamp(params.timeMs, 20.0, kMaxTimeMs) * 0.001 * sampleRate_);
+    feedback_.setTarget(std::clamp(params.feedback, 0.0, kMaxFeedback));
+    mix_.setTarget(std::clamp(params.mix, 0.0, 1.0));
+    tone_.setTarget(onePole(std::clamp(params.toneHz, 500.0, std::min(20000.0, 0.45 * sampleRate_)), sampleRate_));
+}
+
+void Delay::prepare(const ProcessSpec& spec) {
+    sampleRate_ = spec.sampleRate;
+    for (SmoothedValue* s : {&feedback_, &mix_, &tone_}) s->prepare(sampleRate_, kSmoothingSeconds);
+    time_.prepare(sampleRate_, kTimeSmoothingSeconds);
+    highCoeff_ = static_cast<float>(onePole(kLowCutHz, sampleRate_));
+    const auto channels = static_cast<std::size_t>(std::max(1, spec.numChannels));
+    lines_.assign(channels, FractionalDelay());
+    for (FractionalDelay& line : lines_) line.prepare(static_cast<int>(std::ceil(kMaxTimeMs * 0.001 * sampleRate_)) + 4);
+    loops_.assign(channels, Loop());
+    setParams(params_);  // le temps dépend de la fréquence d'échantillonnage
+    reset();
+}
+
+void Delay::reset() noexcept {
+    for (SmoothedValue* s : {&time_, &feedback_, &mix_, &tone_}) s->snap(s->target());
+    for (FractionalDelay& line : lines_) line.reset();
+    std::fill(loops_.begin(), loops_.end(), Loop());
+}
+
+float Delay::filter(Loop& loop, float x) const noexcept {
+    loop.low += static_cast<float>(tone_.current()) * (x - loop.low);
+    loop.high += highCoeff_ * (loop.low - loop.high);
+    return loop.low - loop.high;  // passe-bas, moins son grave
+}
+
+void Delay::process(float* const* channels, int numChannels, int numFrames) noexcept {
+    const int nch = std::min(numChannels, static_cast<int>(lines_.size()));
+    const bool pingPong = params_.pingPong && nch >= 2;
+    for (int i = 0; i < numFrames; ++i) {
+        const double delay = time_.next();
+        const auto feedback = static_cast<float>(feedback_.next());
+        const auto mix = static_cast<float>(mix_.next());
+        tone_.next();
+        if (pingPong) {
+            // Gauche reçoit la voix et les répétitions de droite ; droite, les répétitions de gauche.
+            const float left = lines_[0].read(delay), right = lines_[1].read(delay);
+            const float voice = 0.5f * (channels[0][i] + channels[1][i]);
+            lines_[0].write(filter(loops_[0], voice + feedback * right));
+            lines_[1].write(filter(loops_[1], feedback * left));
+            if (mix != 0.0f) {
+                channels[0][i] += mix * left;
+                channels[1][i] += mix * right;
+            }
+            for (int c = 2; c < nch; ++c) {  // canaux suivants : écho simple
+                const float echo = lines_[static_cast<std::size_t>(c)].read(delay);
+                lines_[static_cast<std::size_t>(c)].write(filter(loops_[static_cast<std::size_t>(c)], channels[c][i] + feedback * echo));
+                if (mix != 0.0f) channels[c][i] += mix * echo;
+            }
+            continue;
+        }
+        for (int c = 0; c < nch; ++c) {
+            const auto k = static_cast<std::size_t>(c);
+            const float echo = lines_[k].read(delay);
+            lines_[k].write(filter(loops_[k], channels[c][i] + feedback * echo));
+            if (mix != 0.0f) channels[c][i] += mix * echo;  // niveau nul : la voix telle quelle, au bit près (-0 compris)
+        }
+    }
+}
+
+}  // namespace kbve

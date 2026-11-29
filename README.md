@@ -31,8 +31,9 @@ Et pour d'autres usages que les robots :
 | Famille | Presets | État |
 |---|---|---|
 | Radio et téléphone | Vieille radio, Téléphone, Talkie-walkie, Mégaphone | nouveaux |
-| Créatures | Alien, Géant, Lutin, Démon | nouveaux |
-| Fun | Console 8 bits, Hélium | nouveaux |
+| Créatures | Alien, Géant, Lutin, Démon, Fantôme | nouveaux |
+| Lieux | Écho de montagne, Stade, Cathédrale | nouveaux |
+| Fun | Console 8 bits, Hélium, Fête foraine, DJ old school | nouveaux |
 
 À part KlubBot Original et Roger Roger, les voix sont en cours de réglage (*work in progress*) : elles
 fonctionnent, mais elles vont encore évoluer. Toutes sortent au même niveau : changer de preset ne fait pas
@@ -53,7 +54,8 @@ Une vue par module : la **hauteur** (voix d'origine, voix produite, notes permis
 (enveloppe avant et après, gain appliqué), le **coupe-bas** et le **filtre de bande** (courbe du filtre sur la
 silhouette de la voix), le **résonateur** (pics de résonance sur les harmoniques de la voix), le **modulateur
 en anneau** (la voix, la porteuse et leur produit, au ralenti), la **saturation** (courbe qui arrondit les
-crêtes) et le **bitcrusher** (les marches, au ralenti) ; plus le **timbre** de toute la chaîne (spectre avant
+crêtes), le **bitcrusher** (les marches, au ralenti), l'**écho** (ses répétitions et leur extinction) et la
+**réverbération** (sa courbe d'extinction) ; plus le **timbre** de toute la chaîne (spectre avant
 et après, brillance chiffrée). Toutes partagent le même cadre : nom et état (en direct, en pause, pas de
 signal, inactif), la même légende, quelques mesures clés, une phrase qui dit ce que fait le module ; le réglage
 qu'on vient de bouger est expliqué avec son effet mesuré. Pensées pour un panneau étroit d'OBS (dès 320 px).

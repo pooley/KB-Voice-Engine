@@ -19,6 +19,8 @@ Engine::Engine() {
     chain_.add(saturator_);
     chain_.add(bitcrusher_);
     chain_.add(bandFilter_);
+    chain_.add(delay_);
+    chain_.add(reverb_);
     mix_.snap(1.0);  // réglages d'ensemble par défaut, avant tout setParams()
     gain_.snap(1.0);
 }
@@ -92,6 +94,14 @@ void Engine::setParams(const EngineParams& params) noexcept {
     BandFilterParams bandFilter = params.bandFilter;
     if (!params.bandFilterEnabled) bandFilter.mix = 0.0;
     bandFilter_.setParams(bandFilter);
+
+    DelayParams delay = params.delay;
+    if (!params.delayEnabled) delay.mix = 0.0;  // répétitions muettes : la voix passe telle quelle
+    delay_.setParams(delay);
+
+    ReverbParams reverb = params.reverb;
+    if (!params.reverbEnabled) reverb.mix = 0.0;  // réverbération muette : la voix passe telle quelle
+    reverb_.setParams(reverb);
 }
 
 void Engine::run(float* const* channels, int numChannels, int numFrames, float* const* stages) noexcept {
@@ -134,8 +144,8 @@ void Engine::run(float* const* channels, int numChannels, int numFrames, float* 
 }
 
 const char* Engine::stageModule(int stage) noexcept {
-    static const char* const names[kStages] = {"pitch",     "compressor", "filter",     "ringmod",
-                                               "resonator", "saturator",  "bitcrusher", "band"};
+    static const char* const names[kStages] = {"pitch",     "compressor", "filter",     "ringmod", "resonator",
+                                               "saturator", "bitcrusher", "band",       "delay",   "reverb"};
     return stage >= 0 && stage < kStages ? names[stage] : "";
 }
 

@@ -42,9 +42,9 @@ La fenêtre s'ouvre en **mode simple** : on choisit un preset, puis on dose avec
 - Cadre **Preset**, comme dans un plugin audio :
   - la liste range les presets d'usine par famille — **Robots** (KlubBot Original, Assistante douce, Roger Roger,
     Centurion de chrome, Exterminator, GLaGLa, AL, MUR-e), **Radio et téléphone** (Vieille radio, Téléphone,
-    Talkie-walkie, Mégaphone), **Créatures** (Alien, Géant, Lutin, Démon), **Fun** (Console 8 bits, Hélium) —,
-    puis **Mes presets** (vos presets « (perso) ») ; choisir un preset remplit tous les réglages, et toute
-    retouche le marque « — modifié » ;
+    Talkie-walkie, Mégaphone), **Créatures** (Alien, Géant, Lutin, Démon, Fantôme), **Lieux** (Écho de montagne,
+    Stade, Cathédrale), **Fun** (Console 8 bits, Hélium, Fête foraine, DJ old school) —, puis **Mes presets** (vos
+    presets « (perso) ») ; choisir un preset remplit tous les réglages, et toute retouche le marque « — modifié » ;
   - **Annuler les modifications** (actif dès qu'une retouche existe) revient aux valeurs enregistrées ;
   - en mode avancé seulement :
     - **Enregistrer les modifications dans « … »** (presets perso seulement : ceux d'usine ne changent pas) ;
@@ -56,7 +56,8 @@ La fenêtre s'ouvre en **mode simple** : on choisit un preset, puis on dose avec
   Les presets perso sont dans `presets.json`, dossier `plugin_config/kb-voice-engine` de la configuration
   d'OBS, et servent à toutes les sources.
 - En mode avancé, les modules en accordéon, dans l'ordre de la chaîne : **Hauteur**, **Correction de hauteur**, **Compresseur**,
-  **Coupe-bas**, **Modulateur en anneau**, **Résonateur**, **Saturation**, **Bitcrusher**, **Filtre de bande**.
+  **Coupe-bas**, **Modulateur en anneau**, **Résonateur**, **Saturation**, **Bitcrusher**, **Filtre de bande**,
+  **Écho**, **Réverbération**.
   - La case du titre montre et change l'état du module (actif ou coupé), même replié.
   - **Régler ▸**, sur la ligne du titre à droite, déplie ses curseurs (le module ouvert jusque-là se replie) ;
     **Replier ▴**, au même endroit, les range. Replié, un module tient sur une ligne. Les curseurs règlent le
@@ -123,6 +124,12 @@ la dernière phrase :
   seuil, dosage.
 - **Bitcrusher** : au ralenti, la voix et ses marches (paliers de maintien, niveaux de quantification) ;
   mesures : échantillonnage, résolution, dosage.
+- **Écho** : ce que devient un son bref (la voix, à l'instant zéro) : chaque répétition en barre, à son temps et à
+  son niveau, le preset en repère ; on voit le rythme des répétitions et leur extinction. Mesures : temps,
+  répétitions audibles, niveau.
+- **Réverbération** : ce que devient un son bref : la courbe d'extinction de la réverbération à 1 kHz (pré-délai,
+  montée des réflexions, extinction). Mesures : durée mesurée (extinction de 60 dB à 1 kHz ; plus courte que le
+  réglage quand la couleur assourdit les aigus), taille, niveau.
 
 Ces vues et la vue Timbre lisent des copies du moteur (le même code, mono) sur la voix des 3 dernières
 secondes : calculées seulement quand l'une d'elles est à l'écran.

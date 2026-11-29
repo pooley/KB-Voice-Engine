@@ -4,8 +4,10 @@
 add_library(kbve_viz STATIC
   src/ChainView.cpp
   src/CurveView.cpp
+  src/EchoView.cpp
   src/EnvelopeView.cpp
   src/PitchView.cpp
+  src/ReverbView.cpp
   src/ResponseView.cpp
   src/ScopeView.cpp
   src/ShadowChain.cpp

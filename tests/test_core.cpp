@@ -17,6 +17,9 @@
 #include "kbve/Bitcrusher.h"
 #include "kbve/Chain.h"
 #include "kbve/Compressor.h"
+#include "kbve/Delay.h"
+#include "kbve/Reverb.h"
+#include "kbve/util/Biquad.h"
 #include "kbve/Engine.h"
 #include "kbve/Saturator.h"
 #include "kbve/Filter.h"
@@ -560,6 +563,194 @@ void testEngineAllModules() {
     }
 }
 
+void testDelay() {
+    // Écho seul, sur une impulsion : la voix, puis des répétitions à intervalles réguliers, chacune plus faible.
+    const int t = static_cast<int>(0.1 * kRate);  // 100 ms
+    const auto impulse = [](int channels, int frames) {
+        Signal s(static_cast<std::size_t>(channels), std::vector<float>(static_cast<std::size_t>(frames), 0.0f));
+        for (auto& ch : s) ch[0] = 1.0f;
+        return s;
+    };
+    const auto run = [](kbve::Delay& d, Signal s, int block) {
+        std::vector<float*> p(s.size());
+        for (int start = 0; start < static_cast<int>(s[0].size()); start += block) {
+            for (std::size_t c = 0; c < s.size(); ++c) p[c] = s[c].data() + start;
+            d.process(p.data(), static_cast<int>(s.size()), std::min(block, static_cast<int>(s[0].size()) - start));
+        }
+        return s;
+    };
+    const auto peak = [](const std::vector<float>& x, int from, int to) {
+        float m = 0.0f;
+        for (int i = from; i < to; ++i) m = std::max(m, std::fabs(x[static_cast<std::size_t>(i)]));
+        return m;
+    };
+    kbve::DelayParams p;
+    p.timeMs = 100.0;
+    p.feedback = 0.5;
+    p.toneHz = 20000.0;
+    p.mix = 0.5;
+    {
+        kbve::Delay d;
+        d.setParams(p);
+        d.prepare({kRate, 512, 1});
+        const Signal out = run(d, impulse(1, 4 * t), 512);
+        const float first = peak(out[0], t - 8, t + 32), second = peak(out[0], 2 * t - 8, 2 * t + 32);
+        CHECK(out[0][0] == 1.0f);                  // la voix, entière
+        CHECK(peak(out[0], 1, t - 8) < 1e-6f);     // rien avant la première répétition
+        CHECK(first > 0.3f && first < 0.55f);      // à son niveau (filtres de la boucle compris)
+        CHECK(second > 0.35f * first && second < 0.55f * first);  // chaque répétition renvoyée à 50 %
+    }
+    {  // Indépendant du découpage, au bit près.
+        kbve::Delay a, b;
+        for (kbve::Delay* d : {&a, &b}) {
+            d->setParams(p);
+            d->prepare({kRate, 4096, 2});
+        }
+        const Signal input = testSignal(2, 20000);
+        CHECK(identical(run(a, input, 4096), run(b, input, 1)));
+    }
+    {  // Niveau nul : la voix passe telle quelle, au bit près.
+        kbve::DelayParams off = p;
+        off.mix = 0.0;
+        kbve::Delay d;
+        d.setParams(off);
+        d.prepare({kRate, 512, 2});
+        const Signal input = testSignal(2, 20000);
+        CHECK(identical(run(d, input, 512), input));
+    }
+    {  // Ping-pong : la première répétition à gauche, la deuxième à droite.
+        kbve::DelayParams pp = p;
+        pp.pingPong = true;
+        kbve::Delay d;
+        d.setParams(pp);
+        d.prepare({kRate, 512, 2});
+        const Signal out = run(d, impulse(2, 4 * t), 512);
+        CHECK(peak(out[0], t - 8, t + 32) > 0.3f && peak(out[1], t - 8, t + 32) < 1e-6f);
+        CHECK(peak(out[1], 2 * t - 8, 2 * t + 32) > 0.1f && peak(out[0], 2 * t - 8, 2 * t + 32) < 1e-6f);
+    }
+    {  // Temps changé en plein traitement, répétitions au maximum : rien de non fini, l'écho s'éteint.
+        kbve::DelayParams loud = p;
+        loud.feedback = 0.95;
+        kbve::Delay d;
+        d.setParams(loud);
+        d.prepare({kRate, 512, 2});
+        Signal s = testSignal(2, 20000);
+        s = run(d, s, 512);
+        loud.timeMs = 20.0;
+        d.setParams(loud);
+        Signal tail(2, std::vector<float>(static_cast<std::size_t>(30 * kRate), 0.0f));
+        tail = run(d, tail, 512);
+        bool finite = true;
+        for (const auto& ch : tail)
+            for (float v : ch) finite = finite && std::isfinite(v);
+        CHECK(finite && peak(tail[0], static_cast<int>(29 * kRate), static_cast<int>(30 * kRate)) < 1e-4f);
+    }
+}
+
+void testReverb() {
+    const auto run = [](kbve::Reverb& r, Signal s, int block) {
+        std::vector<float*> p(s.size());
+        for (int start = 0; start < static_cast<int>(s[0].size()); start += block) {
+            for (std::size_t c = 0; c < s.size(); ++c) p[c] = s[c].data() + start;
+            r.process(p.data(), static_cast<int>(s.size()), std::min(block, static_cast<int>(s[0].size()) - start));
+        }
+        return s;
+    };
+    kbve::ReverbParams p;
+    p.size = 0.6;
+    p.decaySeconds = 1.5;
+    p.toneHz = 8000.0;
+    p.preDelayMs = 50.0;
+    p.mix = 1.0;
+    const int frames = static_cast<int>(3.0 * kRate);
+    Signal impulse(2, std::vector<float>(static_cast<std::size_t>(frames), 0.0f));
+    impulse[0][0] = impulse[1][0] = 1.0f;
+    kbve::Reverb r;
+    r.setParams(p);
+    r.prepare({kRate, 512, 2});
+    Signal wet = run(r, impulse, 512);
+    for (auto& ch : wet) ch[0] -= 1.0f;  // la réverbération seule (la voix reste entière)
+
+    // Rien avant la fin du pré-délai.
+    double early = 0.0;
+    for (int i = 0; i < static_cast<int>(0.05 * kRate) - 1; ++i) early = std::max(early, static_cast<double>(std::fabs(wet[0][static_cast<std::size_t>(i)])));
+    CHECK(early < 1e-9);
+
+    // Durée : extinction mesurée à 1 kHz (énergie par tranches de 10 ms, pente entre -5 et -35 dB), proche du réglage.
+    kbve::Biquad band;
+    band.design(kbve::Biquad::Type::BandPass, kRate, 1000.0, 1.4);
+    std::vector<double> envelope;
+    const int slice = static_cast<int>(0.01 * kRate);
+    for (int start = 0; start + slice <= frames; start += slice) {
+        double e = 0.0;
+        for (int i = start; i < start + slice; ++i) {
+            const double v = band.process(wet[0][static_cast<std::size_t>(i)]);
+            e += v * v;
+        }
+        envelope.push_back(10.0 * std::log10(e + 1e-30));
+    }
+    const std::size_t top = static_cast<std::size_t>(std::max_element(envelope.begin(), envelope.end()) - envelope.begin());
+    double t5 = -1.0, t35 = -1.0;
+    for (std::size_t k = top; k < envelope.size(); ++k) {
+        if (t5 < 0.0 && envelope[k] < envelope[top] - 5.0) t5 = 0.01 * static_cast<double>(k);
+        if (t35 < 0.0 && envelope[k] < envelope[top] - 35.0) t35 = 0.01 * static_cast<double>(k);
+    }
+    const double t60 = 2.0 * (t35 - t5);
+    CHECK(t5 > 0.0 && t35 > t5 && t60 > 1.1 && t60 < 1.9);
+    if (!(t60 > 1.1 && t60 < 1.9)) std::fprintf(stderr, "   (réverbération : durée mesurée %.2f s pour 1,5 s)\n", t60);
+
+    // Stéréo : gauche et droite décorrélées.
+    double lr = 0.0, ll = 0.0, rr = 0.0;
+    for (std::size_t i = 0; i < wet[0].size(); ++i) {
+        lr += static_cast<double>(wet[0][i]) * wet[1][i];
+        ll += static_cast<double>(wet[0][i]) * wet[0][i];
+        rr += static_cast<double>(wet[1][i]) * wet[1][i];
+    }
+    CHECK(std::fabs(lr) / std::sqrt(ll * rr) < 0.5);
+
+    {  // Indépendant du découpage, au bit près.
+        kbve::Reverb a, b;
+        for (kbve::Reverb* x : {&a, &b}) {
+            x->setParams(p);
+            x->prepare({kRate, 4096, 2});
+        }
+        const Signal input = testSignal(2, 20000);
+        CHECK(identical(run(a, input, 4096), run(b, input, 1)));
+    }
+    {  // Niveau nul : la voix passe telle quelle, au bit près.
+        kbve::ReverbParams off = p;
+        off.mix = 0.0;
+        kbve::Reverb x;
+        x.setParams(off);
+        x.prepare({kRate, 512, 2});
+        const Signal input = testSignal(2, 20000);
+        CHECK(identical(run(x, input, 512), input));
+    }
+    {  // Taille, durée et pré-délai changés en plein traitement : rien de non fini, puis la queue s'éteint.
+        kbve::ReverbParams big = p;
+        big.size = 1.0;
+        big.decaySeconds = 10.0;
+        kbve::Reverb x;
+        x.setParams(big);
+        x.prepare({kRate, 512, 2});
+        run(x, testSignal(2, 20000), 512);
+        big.size = 0.0;
+        big.decaySeconds = 0.5;
+        big.preDelayMs = 0.0;
+        x.setParams(big);
+        Signal tail(2, std::vector<float>(static_cast<std::size_t>(10 * kRate), 0.0f));
+        tail = run(x, tail, 512);
+        bool finite = true;
+        float last = 0.0f;
+        for (const auto& ch : tail)
+            for (std::size_t i = 0; i < ch.size(); ++i) {
+                finite = finite && std::isfinite(ch[i]);
+                if (i > ch.size() - static_cast<std::size_t>(kRate)) last = std::max(last, std::fabs(ch[i]));
+            }
+        CHECK(finite && last < 1e-5f);
+    }
+}
+
 void testMaster() {
     // Réglages d'ensemble (hors preset) : dosage avec la voix d'origine, volume de sortie.
     const kbve::EngineParams params = kbve::presets::rogerRoger();
@@ -631,6 +822,8 @@ int main() {
     testNewModules();
     testParameters();
     testEngineAllModules();
+    testDelay();
+    testReverb();
     testMaster();
     if (g_failures == 0) std::printf("Tous les tests passent (%d vérifications).\n", g_checks);
     else std::fprintf(stderr, "%d échec(s) sur %d vérifications.\n", g_failures, g_checks);

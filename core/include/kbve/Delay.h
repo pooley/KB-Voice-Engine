@@ -1,0 +1,56 @@
+#pragma once
+#include <vector>
+
+#include "kbve/Module.h"
+#include "kbve/util/FractionalDelay.h"
+#include "kbve/util/SmoothedValue.h"
+
+namespace kbve {
+
+/// Réglages de l'écho.
+struct DelayParams {
+    double timeMs = 350.0;   ///< temps entre deux répétitions, 20..2000 ms
+    double feedback = 0.4;   ///< 0..0.95 : part de chaque répétition renvoyée (plus haut, plus de répétitions)
+    double toneHz = 6000.0;  ///< 500..20000 Hz : les répétitions perdent leurs aigus au-dessus, un peu plus à chaque passage
+    bool pingPong = false;   ///< répétitions alternées gauche / droite (stéréo)
+    double mix = 0.35;       ///< 0..1 : niveau des répétitions, ajoutées à la voix (qui reste entière)
+};
+
+/// Écho : la voix répétée à intervalles réguliers, chaque répétition plus faible et plus sombre que la précédente,
+/// comme un écho à bande ou un écho de montagne.
+///
+/// - Une ligne à retard par canal, lue à un retard fractionnaire ; le temps est lissé : le changer fait glisser
+///   l'écho (comme une bande qui ralentit), sans clic.
+/// - Dans la boucle, un passe-bas (couleur des répétitions) et un passe-haut fixe à 100 Hz (le grave ne s'accumule
+///   pas). Répétitions renvoyées au plus à 95 % : l'écho s'éteint toujours.
+/// - Ping-pong : la voix (canaux mélangés) entre à gauche, chaque répétition passe de l'autre côté.
+/// - Sortie : la voix, plus les répétitions à leur niveau. Niveau nul : la voix passe telle quelle, au bit près.
+/// - Sans latence ; un silence reste un silence.
+class Delay final : public Module {
+public:
+    static constexpr double kMaxTimeMs = 2000.0;
+
+    void setParams(const DelayParams& params) noexcept;
+    const DelayParams& params() const noexcept { return params_; }
+
+    void prepare(const ProcessSpec& spec) override;
+    void reset() noexcept override;
+    void process(float* const* channels, int numChannels, int numFrames) noexcept override;
+
+private:
+    /// Filtres de la boucle d'un canal (un pôle chacun).
+    struct Loop {
+        float low = 0.0f;   ///< état du passe-bas
+        float high = 0.0f;  ///< état du passe-haut (grave retiré)
+    };
+    float filter(Loop& loop, float x) const noexcept;
+
+    DelayParams params_;
+    double sampleRate_ = 44100.0;
+    SmoothedValue time_, feedback_, mix_, tone_;
+    float highCoeff_ = 0.0f;
+    std::vector<FractionalDelay> lines_;
+    std::vector<Loop> loops_;
+};
+
+}  // namespace kbve
