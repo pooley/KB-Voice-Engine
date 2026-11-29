@@ -36,6 +36,8 @@ target_compile_features(${CMAKE_PROJECT_NAME} PRIVATE cxx_std_17)
 target_sources(
   ${CMAKE_PROJECT_NAME}
   PRIVATE src/plugin-main.cpp
+          src/kbve-accordion.cpp
+          src/kbve-accordion.h
           src/kbve-filter.cpp
           src/kbve-filter.h
           src/kbve-dock.cpp

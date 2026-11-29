@@ -18,6 +18,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include <obs-module.h>
 
+#include "kbve-accordion.h"
 #include "kbve-dock.h"
 #include "kbve-filter.h"
 #include "plugin-support.h"
@@ -29,12 +30,17 @@ bool obs_module_load(void)
 {
 	registerVoiceEngineFilter();
 	registerVoiceEngineDock();
+	// Fenêtre du filtre : « Régler / Replier » sur la ligne du titre de chaque module.
+	installModuleHeaders({QString::fromUtf8(obs_module_text("Module.Open")), QString::fromUtf8(obs_module_text("Module.Close")),
+			      QString::fromUtf8(obs_module_text("Module.Open.Help")),
+			      QString::fromUtf8(obs_module_text("Module.Close.Help"))});
 	obs_log(LOG_INFO, "plugin chargé (version %s)", PLUGIN_VERSION);
 	return true;
 }
 
 void obs_module_unload(void)
 {
+	removeModuleHeaders();
 	unregisterVoiceEngineDock();
 	obs_log(LOG_INFO, "plugin déchargé");
 }
