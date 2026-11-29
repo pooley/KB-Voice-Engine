@@ -22,6 +22,7 @@
 #include "kbve/Telemetry.h"
 #include "kbve/viz/ModuleViews.h"
 #include "kbve/viz/PitchView.h"
+#include "kbve/viz/PresetView.h"
 #include "kbve/viz/ShadowChain.h"
 #include "kbve/viz/SpectrumView.h"
 
@@ -111,6 +112,39 @@ void testTelemetryLeavesSoundUnchanged() {
     for (const auto& f : frames) voiced += f.voiced ? 1 : 0;
     CHECK(ordered);
     CHECK(voiced > static_cast<int>(frames.size() / 2));
+
+    // Niveaux : sans effet sur le son ; crêtes et énergies publiées égales à celles de l'entrée et de la sortie.
+    {
+        auto levels = std::make_unique<kbve::LevelTelemetry>();
+        kbve::Engine engine;
+        engine.setParams(params);
+        engine.prepare({kRate, 512, 1});
+        engine.setLevelTelemetry(levels.get());
+        std::vector<float> x = input;
+        bool exact = true;
+        for (std::size_t start = 0; start < x.size(); start += 512) {
+            const std::size_t n = std::min<std::size_t>(512, x.size() - start);
+            float inPeak = 0.0f;
+            for (std::size_t i = start; i < start + n; ++i) inPeak = std::max(inPeak, std::fabs(x[i]));
+            float* p[1] = {x.data() + start};
+            engine.process(p, 1, static_cast<int>(n));
+            float outPeak = 0.0f;
+            for (std::size_t i = start; i < start + n; ++i) outPeak = std::max(outPeak, std::fabs(x[i]));
+            kbve::LevelFrame level;
+            exact = exact && levels->pop(level) && level.inputPeak == inPeak && level.outputPeak == outPeak &&
+                    level.samples == static_cast<int>(n);
+        }
+        CHECK(exact);
+        kbve::Engine plain;  // même rendu (mono, blocs de 512), sans les niveaux
+        plain.setParams(params);
+        plain.prepare({kRate, 512, 1});
+        std::vector<float> y = input;
+        for (std::size_t start = 0; start < y.size(); start += 512) {
+            float* p[1] = {y.data() + start};
+            plain.process(p, 1, static_cast<int>(std::min<std::size_t>(512, y.size() - start)));
+        }
+        CHECK(std::memcmp(x.data(), y.data(), x.size() * sizeof(float)) == 0);
+    }
 }
 
 void testPitchViewMatchesEngine() {
@@ -754,6 +788,107 @@ void testModuleViews() {
     }
 }
 
+void testPresetView() {
+    using kbve::viz::ViewState;
+    const kbve::viz::PresetLabels labels;
+    const kbve::EngineParams demon = kbve::presets::demon();
+    kbve::viz::PresetView view;
+    view.prepare(kRate, 2);
+    view.setTitle("Preset", true);
+    view.setPreset({"Demon", "Creatures", "An abyssal voice, deep and rough.", false});
+    view.setSettings(demon, demon);
+
+    // Pastilles : les modules actifs, dans l'ordre du traitement, avec leur valeur.
+    const auto chips = view.chips(labels);
+    std::string order;
+    for (const auto& chip : chips) order += chip.module + " ";
+    CHECK(order == "pitch compressor ringmod saturator band reverb ");
+    CHECK(chips[0].value == "\xE2\x88\x92" "12\xC2\xA0st" && chips.back().value == "3.5\xC2\xA0s");
+    bool clean = true;
+    for (const auto& chip : chips) clean = clean && !chip.retouched;
+    CHECK(clean);
+
+    // Pas encore de son : « pas de signal », niveaux vides, la phrase d'aide.
+    CHECK(view.state() == ViewState::NoSignal);
+    {
+        RecordingCanvas c(420.0f, 280.0f);
+        view.draw(c, 420.0f, 280.0f, kbve::viz::Theme::dark(), labels);
+        CHECK(c.drew("Demon") && c.drew("An abyssal voice") && c.drew(labels.frame.noSignal) && !c.drew(labels.quick));
+        CHECK(c.overflows == 0);
+    }
+
+    // Niveaux : moyenne lissée et crête maintenue, en dBFS.
+    for (int k = 0; k < 100; ++k) {  // 100 blocs de 10 ms : entrée moyenne -20 dB, crête -6 dB ; sortie -14 / -3 dB
+        kbve::LevelFrame f;
+        f.samples = 2 * 441;
+        f.inputPeak = 0.5f;
+        f.inputSquares = 0.01f * static_cast<float>(f.samples);
+        f.outputPeak = 0.7f;
+        f.outputSquares = 0.04f * static_cast<float>(f.samples);
+        view.pushLevels(f);
+    }
+    CHECK(view.state() == ViewState::Live);
+    CHECK(std::fabs(view.inputAverageDb() + 20.0) < 0.5 && std::fabs(view.inputPeakDb() + 6.02) < 0.05);
+    CHECK(std::fabs(view.outputAverageDb() + 14.0) < 0.5);
+
+    // Un réglage retouché : sa pastille porte le point (et le dit en mots), le geste la souligne ; « modifié ».
+    kbve::EngineParams longer = demon;
+    longer.reverb.decaySeconds = 5.0;
+    view.setSettings(longer, demon);
+    view.setPreset({"Demon", "Creatures", "An abyssal voice, deep and rough.", true});
+    view.setQuick({80.0, 2.0, 0.0});
+    const auto after = view.chips(labels);
+    CHECK(after.back().retouched && !after.front().retouched);
+    for (float w : {320.0f, 420.0f, 560.0f}) {
+        RecordingCanvas c(w, 280.0f);
+        view.draw(c, w, 280.0f, kbve::viz::Theme::dark(), labels);
+        CHECK(c.finite && c.overflows == 0);
+        CHECK(c.drew(labels.modified) && c.drew(labels.revert) && c.drew(labels.input) && c.drew(labels.output));
+        if (w >= 420.0f) CHECK(c.drew(labels.quick));
+        if (c.overflows != 0)
+            for (const std::string& s : c.strings) std::fprintf(stderr, "      [%.0f] %s\n", w, s.c_str());
+    }
+    CHECK(view.summary(labels).find(labels.retouched) != std::string::npos && view.summary(labels).find("Demon") == 0);
+
+    // Clic et clavier : la pastille sous le point, le focus qui parcourt la chaîne.
+    std::string first;
+    for (float y = 0.0f; y < 280.0f && first.empty(); y += 1.0f) first = view.moduleAt(14.0f, y);
+    CHECK(first == "pitch");
+    view.moveFocus(1);
+    CHECK(view.focusedModule() == "pitch");
+    view.moveFocus(-1);
+    CHECK(view.focusedModule() == "reverb");
+    bool revert = false;
+    for (float x = 0.0f; x < 560.0f && !revert; x += 2.0f)
+        for (float y = 0.0f; y < 120.0f && !revert; y += 2.0f) revert = view.revertHit(x, y);
+    CHECK(revert);
+
+    // Sortie près de 0 dB : alerte écrite, pas seulement une couleur.
+    kbve::LevelFrame hot;
+    hot.samples = 882;
+    hot.inputPeak = 0.5f;
+    hot.inputSquares = 0.01f * 882.0f;
+    hot.outputPeak = 0.95f;
+    hot.outputSquares = 0.1f * 882.0f;
+    view.pushLevels(hot);
+    {
+        RecordingCanvas c(420.0f, 280.0f);
+        view.draw(c, 420.0f, 280.0f, kbve::viz::Theme::dark(), labels);
+        CHECK(c.drew(labels.nearClip));
+    }
+
+    // Silence plus d'une seconde : « en pause » ; filtre désactivé dans OBS : « inactif », la phrase le dit.
+    kbve::LevelFrame quiet;
+    quiet.samples = 882;
+    for (int k = 0; k < 150; ++k) view.pushLevels(quiet);
+    CHECK(view.state() == ViewState::Paused);
+    view.setFilterEnabled(false);
+    CHECK(view.state() == ViewState::Inactive);
+    RecordingCanvas c(420.0f, 280.0f);
+    view.draw(c, 420.0f, 280.0f, kbve::viz::Theme::dark(), labels);
+    CHECK(c.drew(labels.frame.inactive) && c.drew("Filter off"));
+}
+
 }  // namespace
 
 int main() {
@@ -767,6 +902,7 @@ int main() {
     testModuleViews();
     testPauseKeepsLastPhrase();
     testDraw();
+    testPresetView();
     if (g_failures == 0) std::printf("Tous les tests des vues passent (%d vérifications).\n", g_checks);
     else std::fprintf(stderr, "%d échec(s) sur %d vérifications.\n", g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;

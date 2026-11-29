@@ -7,6 +7,7 @@ add_library(kbve_viz STATIC
   src/EchoView.cpp
   src/EnvelopeView.cpp
   src/PitchView.cpp
+  src/PresetView.cpp
   src/ReverbView.cpp
   src/ResponseView.cpp
   src/ScopeView.cpp

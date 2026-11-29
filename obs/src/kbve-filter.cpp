@@ -431,10 +431,30 @@ void refreshState(VoiceEngineFilter *f, obs_data_t *settings, const kbve::Engine
 	}
 	const bool modified = !sameParams(current, f->reference);
 	const bool modifiedChanged = f->modified.exchange(modified) != modified;
+	// Le preset en mots, pour la vue Preset du panneau : nom, famille, ce qu'on entend (presets d'usine).
+	std::string name, family, description;
+	if (isUserPreset(loaded)) {
+		name = loaded.substr(std::strlen(kUserPrefix));
+		family = obs_module_text("Preset.Category.user");
+	} else if (const kbve::presets::FactoryPreset *p = kbve::presets::findPreset(loaded.c_str())) {
+		name = p->name;
+		family = obs_module_text((std::string("Preset.Category.") + p->category).c_str());
+		description = obs_module_text(("Preset.Desc." + loaded).c_str());
+	} else {
+		name = loaded;
+	}
 	{
 		std::lock_guard<std::mutex> lock(f->monitor->mutex);
 		f->monitor->current = withQuickSettings(current, settings);
 		f->monitor->reference = withQuickSettings(f->reference, settings);
+		f->monitor->advanced = obs_data_get_bool(settings, kSettingAdvanced);
+		f->monitor->presetName = name;
+		f->monitor->presetFamily = family;
+		f->monitor->presetDescription = description;
+		f->monitor->modified = modified;
+		f->monitor->quickIntensity = obs_data_get_double(settings, kQuickIntensity);
+		f->monitor->quickPitch = obs_data_get_double(settings, kQuickPitch);
+		f->monitor->quickVolume = obs_data_get_double(settings, kQuickVolume);
 		++f->monitor->version;
 	}
 	const unsigned active = activity(current);
@@ -469,12 +489,14 @@ void *filterCreate(obs_data_t *settings, obs_source_t *source)
 	// Réglages de départ appliqués avant tout traitement : aucune transition au démarrage.
 	f->monitor->sampleRate = sampleRate;
 	f->monitor->openModule = obs_data_get_string(settings, kSettingOpenModule);
+	f->monitor->channels = f->channels;
 	const kbve::EngineParams params = readParams(settings);
 	refreshState(f, settings, params);
 	f->engine.setParams(withQuickSettings(params, settings));
 	f->engine.prepare({sampleRate, AUDIO_OUTPUT_FRAMES, f->channels});
 	f->engine.setPitchTelemetry(&f->monitor->pitch);
 	f->engine.setInputTelemetry(&f->monitor->input);
+	f->engine.setLevelTelemetry(&f->monitor->levels);
 	obs_add_tick_callback(filterTick, f);
 
 	obs_log(LOG_INFO, "filtre créé : %.0f Hz, %d canaux, latence %d échantillons", sampleRate, f->channels,
@@ -919,6 +941,14 @@ obs_properties_t *filterProperties(void *data)
 }
 
 } // namespace
+
+void revertVoiceEngineFilter(obs_source_t *filter)
+{
+	if (!filter || std::strcmp(obs_source_get_unversioned_id(filter), kVoiceEngineFilterId) != 0)
+		return;
+	if (auto *f = static_cast<VoiceEngineFilter *>(obs_obj_get_data(filter)))
+		revertClicked(nullptr, nullptr, f);
+}
 
 std::shared_ptr<FilterMonitor> filterMonitor(obs_source_t *filter)
 {

@@ -73,7 +73,14 @@ public:
     void reset() noexcept;
     void process(float* const* channels, int numChannels, int numFrames) noexcept {
         if (inputTelemetry_ != nullptr) tapInput(channels, numChannels, numFrames);
+        LevelFrame level;
+        if (levelTelemetry_ != nullptr) measure(channels, numChannels, numFrames, level.inputPeak, level.inputSquares);
         run(channels, numChannels, numFrames, nullptr);
+        if (levelTelemetry_ != nullptr) {
+            measure(channels, numChannels, numFrames, level.outputPeak, level.outputSquares);
+            level.samples = numChannels * numFrames;
+            levelTelemetry_->push(level);
+        }
     }
     int latencySamples() const noexcept { return chain_.latencySamples(); }
 
@@ -93,14 +100,20 @@ public:
     /// Voix d'entrée pour l'affichage (canaux mélangés, avant tout traitement). Sans effet sur le son.
     void setInputTelemetry(AudioTelemetry* telemetry) noexcept { inputTelemetry_ = telemetry; }
 
+    /// Niveaux d'entrée et de sortie de chaque bloc, pour un vu-mètre (voir LevelFrame). Sans effet sur le son.
+    void setLevelTelemetry(LevelTelemetry* telemetry) noexcept { levelTelemetry_ = telemetry; }
+
 private:
     void tapInput(const float* const* channels, int numChannels, int numFrames) noexcept;
+    /// Crête et somme des carrés d'un bloc, tous canaux (lecture seule).
+    static void measure(const float* const* channels, int numChannels, int numFrames, float& peak, float& squares) noexcept;
     /// La chaîne, puis le mélange avec la voix d'origine et le volume (MasterParams). La voix d'origine est
     /// toujours gardée (retardée de la latence de la chaîne) : passer d'un dosage à l'autre ne fait pas de clic.
     /// Dosage complet et volume à 0 dB : la sortie de la chaîne passe telle quelle.
     void run(float* const* channels, int numChannels, int numFrames, float* const* stages) noexcept;
 
     AudioTelemetry* inputTelemetry_ = nullptr;
+    LevelTelemetry* levelTelemetry_ = nullptr;
     EngineParams params_;
     Pitch pitch_;
     Compressor compressor_;

@@ -149,6 +149,19 @@ const char* Engine::stageModule(int stage) noexcept {
     return stage >= 0 && stage < kStages ? names[stage] : "";
 }
 
+void Engine::measure(const float* const* channels, int numChannels, int numFrames, float& peak, float& squares) noexcept {
+    float p = 0.0f;
+    double sum = 0.0;
+    for (int c = 0; c < numChannels; ++c)
+        for (int i = 0; i < numFrames; ++i) {
+            const float v = channels[c][i];
+            p = std::max(p, std::fabs(v));
+            sum += static_cast<double>(v) * v;
+        }
+    peak = p;
+    squares = static_cast<float>(sum);
+}
+
 void Engine::tapInput(const float* const* channels, int numChannels, int numFrames) noexcept {
     // Canaux mélangés par paquets, dans un tampon sur la pile : ni allocation ni attente.
     float mono[256];

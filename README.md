@@ -5,7 +5,7 @@ robot, mais aussi en vieille radio, en créature ou en annonceur de stade, à pa
 retoucher et enregistrer. Chaque effet se voit en direct dans un panneau, pour comprendre ce que change un
 réglage.
 
-![Le panneau d'OBS : la vue de la hauteur](docs/images/panneau/hauteur.png)
+![Le panneau d'OBS : la vue Preset](docs/images/panneau/preset.png)
 
 Le son se trouve entièrement dans un cœur C++ portable, sans dépendance. Chaque logiciel hôte n'a
 qu'une couche mince autour de ce cœur.
@@ -68,7 +68,12 @@ Par-dessus le preset, trois **réglages rapides** : intensité de l'effet, déca
 
 ## Voir le son
 
-Un panneau montre en direct ce que fait chaque effet, pour comprendre ce que change un réglage plutôt que
+La **vue Preset**, par défaut en mode simple, résume le preset en un coup d'œil : son nom, ce qu'on entend en une
+phrase, les modules actifs dans l'ordre du traitement (avec leur valeur clé, et un point sur ceux qu'on a
+retouchés ; un clic ouvre la vue du module), et les niveaux d'entrée et de sortie (moyenne et crête, alerte près
+de 0 dB). « Rétablir » ramène le preset d'origine.
+
+Puis un panneau par effet montre en direct ce qu'il fait, pour comprendre ce que change un réglage plutôt que
 de régler à l'aveugle. Les vues s'animent avec le son, mais chaque mouvement explique quelque chose : l'effet
 d'un réglage sur la voix, son enveloppe, sa hauteur. Rien n'y est décoratif. La courbe du preset enregistré
 reste en trace large et peu soutenue sous la courbe du réglage en cours ; dès qu'un réglage bouge, la

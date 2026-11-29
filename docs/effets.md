@@ -13,6 +13,7 @@ Chaque effet a aussi sa **vue** dans le panneau d'affichage d'OBS (menu **Docks*
 **Afficher le panneau** du filtre). Les images de cette page sont ces vues, dessinées par le moteur sur une vraie
 réplique.
 
+- [La vue Preset](#la-vue-preset)
 - [Lire une vue](#lire-une-vue)
 - [Réglages rapides](#réglages-rapides)
 - [Hauteur et correction](#hauteur-et-correction)
@@ -26,6 +27,23 @@ réplique.
 - [Écho](#écho)
 - [Réverbération](#réverbération)
 - [Timbre (toute la chaîne)](#timbre-toute-la-chaîne)
+
+## La vue Preset
+
+![La vue Preset](images/panneau/preset.png)
+
+C'est la vue par défaut en mode simple : elle explique le preset, sans détail de traitement.
+
+1. **Le preset** : son nom, sa famille, et « modifié » dès qu'un réglage s'écarte des valeurs enregistrées
+   (**Rétablir** les ramène).
+2. **Ce qu'on entend**, en une phrase.
+3. **La chaîne** : une pastille par module actif, dans l'ordre du traitement, avec sa valeur la plus parlante. Un
+   point marque un module retouché (la bulle et le texte lu par les lecteurs d'écran le disent en mots). Un clic,
+   ou les flèches puis Entrée au clavier, ouvre la vue du module.
+4. **Les réglages rapides**, seulement s'ils ne sont pas neutres.
+5. **Les niveaux** d'entrée (avant tout traitement) et de sortie (après tout) : moyenne sur 300 ms (barre) et
+   crête échantillon maintenue 1,5 s (repère), sur la même échelle ; une alerte écrite signale une sortie proche
+   de 0 dB.
 
 ## Lire une vue
 

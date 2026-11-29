@@ -41,15 +41,28 @@ struct FilterMonitor {
 	kbve::PitchTelemetry pitch;
 	/// Voix d'entrée du filtre (canaux mélangés), retraitée par la vue du timbre.
 	kbve::AudioTelemetry input;
+	/// Niveaux d'entrée et de sortie de chaque bloc (vu-mètres de la vue Preset).
+	kbve::LevelTelemetry levels;
 	double sampleRate = 48000.0;
+	int channels = 2;
 
 	/// Réglages en cours et valeurs enregistrées du preset, mis à jour par le fil de l'interface.
 	std::mutex mutex;
 	kbve::EngineParams current;
 	kbve::EngineParams reference;
 	std::string openModule;    ///< module déplié dans la fenêtre du filtre ("" = aucun) : le panneau suit
+	bool advanced = false;     ///< mode avancé de la fenêtre du filtre (sinon : mode simple, vue Preset)
+	std::string presetName;    ///< preset choisi : nom, famille et description (traduits)
+	std::string presetFamily;
+	std::string presetDescription;
+	bool modified = false;     ///< un réglage diffère des valeurs enregistrées du preset
+	double quickIntensity = 100.0, quickPitch = 0.0, quickVolume = 0.0; ///< réglages rapides
 	std::uint64_t version = 0; ///< augmente à chaque changement
 };
+
+/// « Rétablir » : les valeurs enregistrées du preset choisi (les retouches sont gardées dans « Réglages
+/// précédents »), comme le bouton « Annuler les modifications » de la fenêtre du filtre.
+void revertVoiceEngineFilter(obs_source_t *filter);
 
 /// Moniteur du filtre `filter` ; nullptr si ce n'est pas un filtre KB Voice Engine.
 std::shared_ptr<FilterMonitor> filterMonitor(obs_source_t *filter);

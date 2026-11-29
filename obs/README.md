@@ -83,6 +83,12 @@ pas dessiner, d'où ce panneau : ancré à côté d'elle, il montre l'effet des 
 - Prévu pour un panneau étroit (320 px et plus) : quand la place manque, les informations secondaires
   disparaissent (description, mesures en trop, noms de zones) plutôt que de tout rétrécir.
 
+La **vue Preset** est la vue par défaut en mode simple : le preset (nom, famille, « modifié » et **Rétablir**), ce
+qu'on entend en une phrase, la chaîne des modules actifs (pastilles avec leur valeur clé, un point sur celles qu'on
+a retouchées ; clic, ou flèches et Entrée, pour ouvrir la vue d'un module), les réglages rapides s'ils ne sont pas
+neutres, et les niveaux d'entrée et de sortie (moyenne et crête échantillon, alerte près de 0 dB). En mode avancé,
+le panneau suit le module ouvert dans la fenêtre du filtre.
+
 Toutes les vues partagent le même cadre, de haut en bas :
 1. **Nom** du module et **état**, toujours en haut à droite : **En direct** (voix reçue), **En pause** (la voix
    s'est tue : la vue s'arrête sur la dernière phrase, on peut régler sur elle), **Pas de signal** (aucune voix

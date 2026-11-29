@@ -36,6 +36,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QLabel>
 #include <QMainWindow>
 #include <QMenu>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPointer>
@@ -54,6 +55,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "kbve-filter.h"
 #include "kbve/viz/PitchView.h"
+#include "kbve/viz/PresetView.h"
 #include "kbve/viz/ModuleViews.h"
 #include "kbve/viz/ShadowChain.h"
 #include "kbve/viz/SpectrumView.h"
@@ -130,6 +132,37 @@ kbve::viz::PitchLabels pitchLabels()
 const char *parameterName(const char *id)
 {
 	return obs_module_text(id);
+}
+
+kbve::viz::PresetLabels presetLabels()
+{
+	kbve::viz::PresetLabels l;
+	l.frame = frameLabels();
+	l.chain = obs_module_text("PresetView.Chain");
+	l.levels = obs_module_text("PresetView.Levels");
+	l.input = obs_module_text("PresetView.Input");
+	l.output = obs_module_text("PresetView.Output");
+	l.modified = obs_module_text("PresetView.Modified");
+	l.revert = obs_module_text("PresetView.Revert");
+	l.retouched = obs_module_text("PresetView.Retouched");
+	l.noModule = obs_module_text("PresetView.NoModule");
+	l.filterOff = obs_module_text("PresetView.FilterOff");
+	l.nearClip = obs_module_text("PresetView.NearClip");
+	l.quick = obs_module_text("PresetView.Quick");
+	l.intensity = obs_module_text("PresetView.Intensity");
+	l.pitchOffset = obs_module_text("PresetView.PitchOffset");
+	l.volume = obs_module_text("PresetView.Volume");
+	l.semitones = obs_module_text("PresetView.Semitones");
+	l.allNotes = obs_module_text("PresetView.AllNotes");
+	l.intonation = obs_module_text("PresetView.Intonation");
+	l.formants = obs_module_text("PresetView.Formants");
+	l.percent = obs_module_text("Viz.Percent");
+	l.colon = obs_module_text("Viz.Colon");
+	l.decimal = obs_module_text("Viz.Decimal")[0];
+	l.parameterName = parameterName;
+	for (int k = 0; k < 12; ++k)
+		l.noteNames[k] = obs_module_text(("Note." + std::to_string(k)).c_str());
+	return l;
 }
 
 kbve::viz::ViewLabels viewLabels()
@@ -213,7 +246,7 @@ struct ViewEntry {
 	const char *module2;
 };
 const ViewEntry kViews[] = {
-	{"pitch.enabled", "pitch", "correction"}, {"compressor.enabled", "compressor", nullptr},
+	{"Dock.View.Preset", nullptr, nullptr},   {"pitch.enabled", "pitch", "correction"}, {"compressor.enabled", "compressor", nullptr},
 	{"filter.enabled", "filter", nullptr},    {"ringmod.enabled", "ringmod", nullptr},
 	{"resonator.enabled", "resonator", nullptr}, {"saturator.enabled", "saturator", nullptr},
 	{"bitcrusher.enabled", "bitcrusher", nullptr}, {"band.enabled", "band", nullptr},
@@ -235,9 +268,15 @@ int viewOfModule(const std::string &module)
 /// modules et du timbre lisent toutes la même chaîne d'ombre, qui ne calcule que si l'une d'elles est à l'écran.
 class ViewWidget final : public QWidget {
 public:
-	explicit ViewWidget(QWidget *parent) : QWidget(parent), pitchLabels_(pitchLabels()), viewLabels_(viewLabels())
+	explicit ViewWidget(QWidget *parent)
+		: QWidget(parent),
+		  pitchLabels_(pitchLabels()),
+		  viewLabels_(viewLabels()),
+		  presetLabels_(presetLabels())
 	{
 		setMouseTracking(true);
+		setFocusPolicy(Qt::StrongFocus); // pastilles de la vue Preset au clavier
+		setAccessibleName(QString::fromUtf8(obs_module_text("Dock.Title")));
 		setMinimumSize(240, 150);
 		setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 		using kbve::viz::ResponseView;
@@ -253,17 +292,22 @@ public:
 		chainViews_.push_back(std::make_unique<kbve::viz::ReverbView>());
 		chainViews_.push_back(std::make_unique<kbve::viz::SpectrumView>());
 		// Chaque vue porte en tête le nom de son module : un clic dessus ouvre le choix de la vue.
-		pitch_.setTitle(obs_module_text(kViews[0].nameKey), true);
+		preset_.setTitle(obs_module_text(kViews[0].nameKey), true);
+		pitch_.setTitle(obs_module_text(kViews[1].nameKey), true);
 		for (std::size_t i = 0; i < chainViews_.size(); ++i)
-			chainViews_[i]->setTitle(obs_module_text(kViews[i + 1].nameKey), true);
+			chainViews_[i]->setTitle(obs_module_text(kViews[i + 2].nameKey), true);
 	}
+
+	/// Vue Preset : « Rétablir » (les valeurs du preset choisi).
+	std::function<void()> onRevert;
 
 	/// Clic sur le titre (ou clic droit) : l'hôte propose les vues, à cet endroit de l'écran.
 	std::function<void(const QPoint &)> onChooseView;
 
 	/// Autre filtre suivi : vues et chaîne d'ombre repartent de zéro, à sa fréquence d'échantillonnage.
-	void prepare(double sampleRate)
+	void prepare(double sampleRate, int channels)
 	{
+		preset_.prepare(sampleRate, channels);
 		pitch_.prepare(sampleRate);
 		chain_.prepare(sampleRate);
 		for (auto &v : chainViews_)
@@ -271,6 +315,7 @@ public:
 	}
 
 	kbve::viz::PitchView &pitch() { return pitch_; }
+	kbve::viz::PresetView &preset() { return preset_; }
 
 	/// Voix d'entrée du filtre : gardée par la chaîne d'ombre.
 	void pushAudio(const float *samples, std::size_t count) { chain_.push(samples, count); }
@@ -279,6 +324,7 @@ public:
 	{
 		current_ = current;
 		reference_ = reference;
+		preset_.setSettings(current, reference);
 		pitch_.setSettings({current.pitchEnabled, current.pitch}, {reference.pitchEnabled, reference.pitch});
 		chain_.setSettings(current, reference);
 		if (kbve::viz::ChainView *v = chainView())
@@ -288,6 +334,7 @@ public:
 	/// Une image : glissades et explications, calculs de la chaîne d'ombre si sa vue est à l'écran.
 	void animate(double seconds)
 	{
+		preset_.animate(seconds);
 		pitch_.animate(seconds);
 		kbve::viz::ChainView *v = chainView();
 		chain_.setActive(v != nullptr && isVisible());
@@ -324,10 +371,15 @@ protected:
 		theme.surface = {static_cast<std::uint8_t>(window.red()), static_cast<std::uint8_t>(window.green()),
 				 static_cast<std::uint8_t>(window.blue()), 255};
 		const auto w = static_cast<float>(width()), h = static_cast<float>(height());
-		if (kbve::viz::ChainView *v = chainView())
+		if (kbve::viz::ChainView *v = chainView()) {
 			v->draw(canvas, w, h, theme, viewLabels_);
-		else
+		} else if (mode_ == kPresetMode) {
+			preset_.draw(canvas, w, h, theme, presetLabels_);
+			// La vue en mots, pour les lecteurs d'écran (preset, chaîne et retouches, niveaux).
+			setAccessibleDescription(QString::fromStdString(preset_.summary(presetLabels_)));
+		} else {
 			pitch_.draw(canvas, w, h, theme, pitchLabels_);
+		}
 		paintedMode_ = mode_;
 		paintedRevision_ = revision();
 		paintedAnimating_ = animating();
@@ -337,10 +389,15 @@ protected:
 	{
 		const QPointF p = event->position();
 		const auto x = static_cast<float>(p.x()), y = static_cast<float>(p.y());
+		preset_.setPointer(true, x, y);
 		pitch_.setPointer(true, x, y);
 		for (auto &v : chainViews_)
 			v->setPointer(true, x, y);
-		if (titleHit(x, y)) {
+		const bool presetTarget = mode_ == kPresetMode && (!preset_.moduleAt(x, y).empty() || preset_.revertHit(x, y));
+		if (presetTarget) {
+			setCursor(Qt::PointingHandCursor);
+			setToolTip(QString());
+		} else if (titleHit(x, y)) {
 			setCursor(Qt::PointingHandCursor);
 			setToolTip(QString::fromUtf8(obs_module_text("Dock.ChooseView")));
 		} else {
@@ -359,11 +416,69 @@ protected:
 			event->accept();
 			return;
 		}
+		if (mode_ == kPresetMode && event->button() == Qt::LeftButton) {
+			const auto x = static_cast<float>(p.x()), y = static_cast<float>(p.y());
+			if (preset_.revertHit(x, y) && onRevert) {
+				onRevert();
+				event->accept();
+				return;
+			}
+			if (openModuleView(preset_.moduleAt(x, y))) {
+				event->accept();
+				return;
+			}
+		}
 		QWidget::mousePressEvent(event);
+	}
+
+	/// Clavier, vue Preset : flèches pour passer d'une pastille à l'autre, Entrée ou Espace pour ouvrir son module.
+	void keyPressEvent(QKeyEvent *event) override
+	{
+		if (mode_ == kPresetMode) {
+			switch (event->key()) {
+			case Qt::Key_Right:
+			case Qt::Key_Down:
+				preset_.moveFocus(1);
+				update();
+				return;
+			case Qt::Key_Left:
+			case Qt::Key_Up:
+				preset_.moveFocus(-1);
+				update();
+				return;
+			case Qt::Key_Return:
+			case Qt::Key_Enter:
+			case Qt::Key_Space:
+				if (openModuleView(preset_.focusedModule()))
+					return;
+				break;
+			default:
+				break;
+			}
+		}
+		QWidget::keyPressEvent(event);
+	}
+
+	void focusInEvent(QFocusEvent *event) override
+	{
+		preset_.setFocused(true);
+		if (event->reason() == Qt::TabFocusReason || event->reason() == Qt::BacktabFocusReason)
+			if (preset_.focusedModule().empty())
+				preset_.moveFocus(event->reason() == Qt::BacktabFocusReason ? -1 : 1);
+		update();
+		QWidget::focusInEvent(event);
+	}
+
+	void focusOutEvent(QFocusEvent *event) override
+	{
+		preset_.setFocused(false);
+		update();
+		QWidget::focusOutEvent(event);
 	}
 
 	void leaveEvent(QEvent *) override
 	{
+		preset_.setPointer(false, 0.0f, 0.0f);
 		pitch_.setPointer(false, 0.0f, 0.0f);
 		for (auto &v : chainViews_)
 			v->setPointer(false, 0.0f, 0.0f);
@@ -372,36 +487,53 @@ protected:
 	}
 
 private:
-	/// Vue de la chaîne d'ombre à l'écran ; nullptr pour la vue de hauteur.
+	static constexpr int kPresetMode = 0;
+	static constexpr int kPitchMode = 1;
+
+	/// Vue de la chaîne d'ombre à l'écran ; nullptr pour les vues Preset et hauteur.
 	kbve::viz::ChainView *chainView() const
 	{
-		return mode_ > 0 ? chainViews_[static_cast<std::size_t>(mode_ - 1)].get() : nullptr;
+		return mode_ > kPitchMode ? chainViews_[static_cast<std::size_t>(mode_ - 2)].get() : nullptr;
 	}
 	std::uint64_t revision() const
 	{
-		const kbve::viz::ChainView *v = chainView();
-		return v ? v->revision() : pitch_.revision();
+		if (const kbve::viz::ChainView *v = chainView())
+			return v->revision();
+		return mode_ == kPresetMode ? preset_.revision() : pitch_.revision();
 	}
 	bool animating() const
 	{
-		const kbve::viz::ChainView *v = chainView();
-		return v ? v->animating() : pitch_.animating();
+		if (const kbve::viz::ChainView *v = chainView())
+			return v->animating();
+		return mode_ == kPresetMode ? preset_.animating() : pitch_.animating();
 	}
 	bool titleHit(float x, float y) const
 	{
-		const kbve::viz::ChainView *v = chainView();
-		return v ? v->titleHit(x, y) : pitch_.titleHit(x, y);
+		if (const kbve::viz::ChainView *v = chainView())
+			return v->titleHit(x, y);
+		return mode_ == kPresetMode ? preset_.titleHit(x, y) : pitch_.titleHit(x, y);
+	}
+	/// Pastille de la vue Preset : la vue de son module.
+	bool openModuleView(const std::string &module)
+	{
+		const int index = module.empty() ? -1 : viewOfModule(module);
+		if (index < 0)
+			return false;
+		setMode(index);
+		return true;
 	}
 
 	int mode_ = 0;
 	int paintedMode_ = -1;
 	std::uint64_t paintedRevision_ = 0;
 	bool paintedAnimating_ = false;
+	kbve::viz::PresetView preset_;
 	kbve::viz::PitchView pitch_;
 	kbve::viz::ShadowChain chain_;
 	std::vector<std::unique_ptr<kbve::viz::ChainView>> chainViews_;
 	kbve::viz::PitchLabels pitchLabels_;
 	kbve::viz::ViewLabels viewLabels_;
+	kbve::viz::PresetLabels presetLabels_;
 	kbve::EngineParams current_, reference_;
 };
 
@@ -460,6 +592,12 @@ public:
 		layout->addWidget(empty_, 1);
 		view_ = new ViewWidget(this);
 		view_->onChooseView = [this](const QPoint &at) { chooseView(at); };
+		view_->onRevert = [this] {
+			if (obs_source_t *filter = selectedFilter()) {
+				revertVoiceEngineFilter(filter);
+				obs_source_release(filter);
+			}
+		};
 		layout->addWidget(view_, 1);
 
 		connect(filters_, &QComboBox::currentIndexChanged, this, [this](int) { monitor_.reset(); });
@@ -551,6 +689,15 @@ private:
 	}
 
 	/// Moniteur du filtre choisi ; nullptr s'il a disparu.
+	/// Filtre choisi (référence à libérer) ; nullptr s'il a disparu.
+	obs_source_t *selectedFilter() const
+	{
+		const int index = filters_->currentIndex();
+		if (index < 0 || index >= static_cast<int>(entries_.size()))
+			return nullptr;
+		return obs_weak_source_get_source(entries_[static_cast<std::size_t>(index)].weak);
+	}
+
 	std::shared_ptr<FilterMonitor> selectedMonitor() const
 	{
 		const int index = filters_->currentIndex();
@@ -567,11 +714,12 @@ private:
 		if (++frames_ % kScanEveryFrames == 0)
 			scan();
 		std::shared_ptr<FilterMonitor> monitor = selectedMonitor();
-		if (monitor != monitor_) {
+		const bool newFilter = monitor != monitor_;
+		if (newFilter) {
 			monitor_ = monitor;
 			version_ = ~std::uint64_t{0};
 			if (monitor_)
-				view_->prepare(monitor_->sampleRate);
+				view_->prepare(monitor_->sampleRate, monitor_->channels);
 		}
 		if (!monitor_)
 			return;
@@ -581,9 +729,18 @@ private:
 		// Voix d'entrée : toujours gardée ; retraitée seulement si une vue de module ou du timbre est à l'écran.
 		for (std::size_t n; (n = monitor_->input.pop(audio_.data(), audio_.size())) > 0;)
 			view_->pushAudio(audio_.data(), n);
-		bool changed = false;
+		kbve::LevelFrame level;
+		while (monitor_->levels.pop(level))
+			view_->preset().pushLevels(level);
+		if (obs_source_t *filter = selectedFilter()) {
+			view_->preset().setFilterEnabled(obs_source_enabled(filter));
+			obs_source_release(filter);
+		}
+		bool changed = false, advanced = false;
 		kbve::EngineParams current, reference;
 		std::string open;
+		kbve::viz::PresetInfo preset;
+		kbve::viz::QuickInfo quick;
 		{
 			std::lock_guard<std::mutex> lock(monitor_->mutex);
 			if (monitor_->version != version_) {
@@ -591,14 +748,26 @@ private:
 				current = monitor_->current;
 				reference = monitor_->reference;
 				open = monitor_->openModule;
+				advanced = monitor_->advanced;
+				preset = {monitor_->presetName, monitor_->presetFamily, monitor_->presetDescription, monitor_->modified};
+				quick = {monitor_->quickIntensity, monitor_->quickPitch, monitor_->quickVolume};
 				changed = true;
 			}
 		}
-		// Module ouvert dans la fenêtre du filtre : le panneau montre sa vue.
+		if (changed) {
+			view_->preset().setPreset(preset);
+			view_->preset().setQuick(quick);
+		}
+		// Vue montrée : en mode simple, la vue Preset (à l'arrivée sur un filtre, ou au retour du mode avancé) ; un
+		// module ouvert dans la fenêtre du filtre montre sa vue.
+		if (changed && (newFilter || advanced != lastAdvanced_) && !advanced)
+			view_->setMode(0);
+		if (changed)
+			lastAdvanced_ = advanced;
 		if (changed && open != lastOpen_) {
 			lastOpen_ = open;
 			const int index = viewOfModule(open);
-			if (index >= 0)
+			if (index >= 0 && advanced)
 				view_->setMode(index);
 		}
 		if (changed)
@@ -620,6 +789,7 @@ private:
 	QElapsedTimer clock_; ///< temps réel entre deux images
 	std::vector<float> audio_ = std::vector<float>(8192); ///< voix d'entrée lue par paquets
 	std::string lastOpen_;                                ///< dernier module ouvert dans la fenêtre du filtre
+	bool lastAdvanced_ = false;                           ///< mode avancé de la fenêtre du filtre, à la dernière lecture
 	std::vector<FilterEntry> entries_;
 	int frames_ = 0;
 	std::shared_ptr<FilterMonitor> monitor_;
