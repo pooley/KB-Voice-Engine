@@ -62,14 +62,16 @@ void EnvelopeView::refresh(const ShadowChain& chain) {
         }
         if (!glide) from_[k] = target_[k];
     }
-    double gain = 0.0;
+    double gain = 0.0, lowest = 0.0;
     for (std::size_t i = 0; i < count; ++i)
         if (target_[0][i] > ShadowChain::kVoiceDb) {
             for (int k = 0; k < 3; ++k) voiced[k].push_back(target_[k][i]);
             gain += target_[2][i] - target_[0][i];
+            lowest = std::min(lowest, target_[2][i] - target_[0][i]);
         }
     for (int k = 0; k < 3; ++k) gap_[k] = gapDb(voiced[k]);
     meanGain_ = voiced[0].empty() ? 0.0 : gain / static_cast<double>(voiced[0].size());
+    maxReduction_ = lowest;
     hasData_ = !voiced[0].empty();
     touch();
 }
@@ -78,6 +80,7 @@ std::vector<Metric> EnvelopeView::metrics(const ViewLabels& l) const {
     const auto db = [&](double v, bool sign) { return format::number(v, 0, sign, l.decimal); };
     const auto percent = [&](double v) { return format::fill(l.percent, format::number(100.0 * v, 0, false, l.decimal)); };
     return {{l.gap, format::withUnit(db(gap_[2], false), l.db), db(gap_[0], false), ""},
+            {l.maxReduction, format::withUnit(db(maxReduction_, true), l.db), "", ""},
             {l.gain, format::withUnit(db(meanGain_, true), l.db), "", ""},
             {l.amount, percent(current().compressor.amount),
              previousOf("compressor.amount", percent(initial().compressor.amount)), "compressor.amount"}};

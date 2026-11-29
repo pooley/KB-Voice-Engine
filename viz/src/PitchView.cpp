@@ -528,18 +528,33 @@ void PitchView::draw(Canvas& c, float width, float height, const Theme& t, const
             c.fillRect(left, y0, right - left, y1 - y0, zoneColor);
         }
     }
-    for (const NoteLine& n : notes) {
-        const float y = Y(n.position);
-        c.line({left, y}, {right, y}, noteColor, noteWidth);
+    // Note visée en ce moment : la dernière sur laquelle la voix produite a été tenue (à moins d'un quart de
+    // demi-ton ; les glissades de fin de syllabe ne comptent pas). Elle ressort des autres notes permises : on
+    // distingue d'un coup d'œil la voix d'origine (gris) et la note visée.
+    std::size_t held = notes.size();
+    for (std::size_t i = count_; i-- > 0 && held == notes.size();) {
+        const Sample& s = sample(i);
+        if (s.time < start) break;
+        if (!s.voiced || s.time > end) continue;
+        const double produced = shownCurrent(s);
+        for (std::size_t k = 0; k < notes.size(); ++k)
+            if (std::fabs(notes[k].position - produced) < 0.25) held = k;
+    }
+    const Color heldColor = format::mix(noteColor, t.ink, 0.4);
+    for (std::size_t k = 0; k < notes.size(); ++k) {
+        const float y = Y(notes[k].position);
+        c.line({left, y}, {right, y}, k == held ? heldColor : noteColor, k == held ? noteWidth + 0.75f : noteWidth);
     }
     c.resetClip();
     float minGap = 1e9f;
     for (std::size_t k = 1; k < notes.size(); ++k)
         minGap = std::min(minGap, semitone * static_cast<float>(notes[k].position - notes[k - 1].position));
     if (minGap >= 1.05f * lh)
-        for (const NoteLine& n : notes) {
-            const float y = Y(n.position);
-            if (y >= top && y <= bottom) c.text(right + 6.0f, y, l.noteNames[pitchClass(n.note)], styled(t.inkSecondary, kNotes), Align::Left);
+        for (std::size_t k = 0; k < notes.size(); ++k) {
+            const float y = Y(notes[k].position);
+            if (y >= top && y <= bottom)
+                c.text(right + 6.0f, y, l.noteNames[pitchClass(notes[k].note)], k == held ? t.ink : styled(t.inkSecondary, kNotes),
+                       Align::Left);
         }
 
     // --- Courbes : moyenne (pivot de l'intonation), voix d'origine, preset enregistré, réglage en cours ---

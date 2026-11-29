@@ -12,7 +12,8 @@ namespace {
 constexpr int kInputStage = 5;          // entrée de la saturation : sortie du résonateur
 constexpr std::size_t kBins = 48;       // répartition des niveaux de la voix
 constexpr std::size_t kVoiceBlock = 1024;
-constexpr double kKneeU = 0.55;         // tanh(u) s'écarte de 10 % de u : la courbe commence à arrondir
+constexpr double kKneeDeviation = 0.9;  // la courbe s'écarte de 10 % de sa pente au repos : elle commence à arrondir
+constexpr double kNoKnee = 1e9;
 }  // namespace
 
 double CurveView::shape(const EngineParams& p, double x) noexcept {
@@ -25,8 +26,23 @@ double CurveView::shape(const EngineParams& p, double x) noexcept {
     return (1.0 - mix) * x + mix * wet;
 }
 
-double CurveView::knee() const noexcept {
-    return kKneeU / std::pow(10.0, std::clamp(current().saturator.driveDb, 0.0, 36.0) / 20.0);
+double CurveView::knee(int side) const noexcept {
+    // Mesuré sur la courbe elle-même (intensité, asymétrie et dosage compris) : rapport entre la courbe et sa pente
+    // au repos, cherché par dichotomie jusqu'à ce qu'il tombe à 90 %.
+    const EngineParams& p = current();
+    if (!p.saturatorEnabled) return kNoKnee;
+    const double h = 1e-6;
+    const double slope = (shape(p, h) - shape(p, -h)) / (2.0 * h);
+    if (slope <= 0.0) return kNoKnee;
+    const double sign = side < 0 ? -1.0 : 1.0;
+    const auto ratio = [&](double x) { return shape(p, sign * x) / (slope * sign * x); };
+    double lo = 1e-4, hi = 4.0;
+    if (ratio(hi) > kKneeDeviation) return kNoKnee;
+    for (int k = 0; k < 50; ++k) {
+        const double mid = 0.5 * (lo + hi);
+        (ratio(mid) > kKneeDeviation ? lo : hi) = mid;
+    }
+    return hi;
 }
 
 void CurveView::computeCurves() {
@@ -63,11 +79,11 @@ void CurveView::refresh(const ShadowChain& chain) {
     range_ = std::clamp(std::ceil(peak * 10.0) / 10.0, 0.1, 2.0);
     histogram_.assign(kBins, 0.0);
     std::size_t beyond = 0;
-    const double k = knee();
+    const double kneeHigh = knee(1), kneeLow = knee(-1);
     for (float v : voiced) {
         const auto bin = static_cast<std::size_t>(std::clamp((v + range_) / (2.0 * range_), 0.0, 0.999999) * kBins);
         histogram_[bin] += 1.0;
-        beyond += std::fabs(v) > k ? 1u : 0u;
+        beyond += v > kneeHigh || v < -kneeLow ? 1u : 0u;
     }
     share_ = static_cast<double>(beyond) / static_cast<double>(voiced.size());
 
@@ -86,6 +102,15 @@ void CurveView::refresh(const ShadowChain& chain) {
     touch();
 }
 
+std::string CurveView::threshold(const ViewLabels& l) const {
+    // Un seul seuil si la courbe est symétrique ; sinon « −0,02 / +0,05 » (côté négatif, côté positif).
+    const double low = knee(-1), high = knee(1);
+    if (low >= kNoKnee && high >= kNoKnee) return "\xE2\x80\x94";
+    if (std::fabs(low - high) < 0.005) return format::number(high, 2, false, l.decimal);
+    const auto side = [&](double v, double sign) { return v >= kNoKnee ? std::string("\xE2\x80\x94") : format::number(sign * v, 2, true, l.decimal); };
+    return side(low, -1.0) + " / " + side(high, 1.0);
+}
+
 std::vector<Metric> CurveView::metrics(const ViewLabels& l) const {
     const auto db = [&](double v) { return format::number(v, 0, false, l.decimal); };
     const auto percent = [&](double v) { return format::fill(l.percent, format::number(100.0 * v, 0, false, l.decimal)); };
@@ -93,7 +118,7 @@ std::vector<Metric> CurveView::metrics(const ViewLabels& l) const {
     const SaturatorParams& p = initial().saturator;
     return {{l.drive, format::withUnit(db(s.driveDb), l.db), previousOf("saturator.drive", db(p.driveDb)), "saturator.drive"},
             {l.inCurve, percent(share_), "", ""},
-            {l.threshold, format::number(knee(), 2, false, l.decimal), "", ""},
+            {l.threshold, threshold(l), "", ""},
             {l.amount, percent(s.mix), previousOf("saturator.mix", percent(p.mix)), "saturator.mix"}};
 }
 
@@ -154,8 +179,12 @@ void CurveView::drawPlot(Canvas& c, float left, float top, float right, float bo
         else if (curveAbove && X(u) + 4.0f + w < right - 2.0f)
             c.text(X(u) + 4.0f, Y(u) + 0.5f * lhLabel + 3.0f, l.noEffect, t.inkSecondary, Align::Left, TextStyle::Label);
     }
-    if (moduleOn("saturator") && knee() < range_)
-        for (double s : {-knee(), knee()}) c.line({X(s), top}, {X(s), bottom}, format::scaleAlpha(t.current, 0.55), 1.0f, true);
+    // Seuils d'arrondi, un de chaque côté (ils diffèrent avec de l'asymétrie).
+    for (int side : {-1, 1})
+        if (moduleOn("saturator") && knee(side) < range_) {
+            const float x = X(side * knee(side));
+            c.line({x, top}, {x, bottom}, format::scaleAlpha(t.current, 0.55), 1.0f, true);
+        }
     std::vector<Point> curves[2];
     for (int w = 0; w < 2; ++w)
         for (std::size_t i = 0; i < kPoints; ++i) {

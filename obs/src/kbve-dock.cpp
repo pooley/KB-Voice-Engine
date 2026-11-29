@@ -149,6 +149,7 @@ kbve::viz::ViewLabels viewLabels()
 		l.regionWords[r] = obs_module_text(("Spectrum.Word." + std::to_string(r)).c_str());
 	}
 	l.gap = obs_module_text("Chain.Metric.Gap");
+	l.maxReduction = obs_module_text("Chain.Metric.MaxReduction");
 	l.gain = obs_module_text("Chain.Metric.Gain");
 	l.amount = obs_module_text("Chain.Metric.Amount");
 	l.cutoff = obs_module_text("Chain.Metric.Cutoff");

@@ -294,12 +294,15 @@ void ResponseView::drawPlot(Canvas& c, float left, float top, float right, float
             int shownLabels = 0;
             float lastLabel = -1e9f;
             for (int k = 1; r.frequencyHz * k < fHigh; k += r.oddHarmonics ? 2 : 1) {
+                // La fondamentale ressort : repère plus long et plus épais, fréquence en clair.
+                const bool fundamental = k == 1;
                 const float x = X(r.frequencyHz * k);
-                c.line({x, top - 4.0f}, {x, top}, t.current, 1.5f);
+                c.line({x, top - (fundamental ? 6.0f : 4.0f)}, {x, top}, t.current, fundamental ? 2.5f : 1.5f);
                 const std::string label = draw::hz(r.frequencyHz * k, l.decimal);
                 const float w = c.textWidth(label.c_str(), TextStyle::Label);
                 if (shownLabels < 3 && x - 0.5f * w > lastLabel + 6.0f && x + 0.5f * w <= right + draw::kPad) {
-                    c.text(x, top - 0.5f * lhLabel - 5.0f, label.c_str(), t.inkSecondary, Align::Center, TextStyle::Label);
+                    c.text(x, top - 0.5f * lhLabel - 5.0f - (fundamental ? 1.0f : 0.0f), label.c_str(),
+                           fundamental ? t.ink : t.inkSecondary, Align::Center, TextStyle::Label);
                     lastLabel = x + 0.5f * w;
                     ++shownLabels;
                 }

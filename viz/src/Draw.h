@@ -175,9 +175,10 @@ inline PlotArea frame(Canvas& c, const Theme& t, const FrameLabels& l, float wid
     if (showDesc) {
         const float dy = y + 0.5f * lhBody, w = width - 2.0f * kPad;
         const double a = gesture ? f.explanationAlpha : 0.0;
+        // Description un peu plus contrastée que les libellés (elle se lit), moins que les valeurs.
         if (a < 1.0 && !f.description.empty())
-            c.text(kPad, dy, truncate(c, f.description, w, TextStyle::Body).c_str(), format::scaleAlpha(t.inkSecondary, 1.0 - a),
-                   Align::Left);
+            c.text(kPad, dy, truncate(c, f.description, w, TextStyle::Body).c_str(),
+                   format::scaleAlpha(format::mix(t.inkSecondary, t.ink, 0.35), 1.0 - a), Align::Left);
         if (a > 0.0) c.text(kPad, dy, truncate(c, f.explanation, w, TextStyle::Body).c_str(), format::scaleAlpha(t.ink, a), Align::Left);
         y += descH;
     }

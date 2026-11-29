@@ -112,16 +112,16 @@ Vues des modules, une par module de la chaîne. Chacune montre ce qui entre dans
 la dernière phrase :
 - **Compresseur** : l'enveloppe de la voix avant et après, et dessous le **gain appliqué** (sortie − entrée) :
   sous 0 dB le module baisse, au-dessus il remonte. Mesures : écart entre passages forts et faibles (avant →
-  après), gain moyen, dosage.
+  après), plus forte réduction, gain moyen, dosage.
 - **Coupe-bas** et **Filtre de bande** : la courbe du filtre (0 dB = inchangé) posée sur la silhouette de la voix
   qui y entre ; les fréquences de coupure repérées sur l'axe ; l'effet par zone (« Graves −16 dB »).
 - **Résonateur** : les pics de résonance (fréquences repérées au-dessus) sur les harmoniques de la voix, à une
   échelle plus serrée ; mesures : fréquence, harmoniques, durée pendant laquelle les résonances sonnent.
 - **Modulateur en anneau** : au ralenti, la voix, la porteuse et leur produit, en trois voies ; mesures :
   fréquence de la porteuse (celle du moment si elle suit la voix), suivi, dosage.
-- **Saturation** : la courbe **Entrée** → **Sortie**, la diagonale « sans effet », le seuil où les crêtes
-  s'arrondissent, et la silhouette des niveaux de la voix ; mesures : intensité, part de la voix dans la courbe,
-  seuil, dosage.
+- **Saturation** : la courbe **Entrée** → **Sortie**, la diagonale « sans effet », les seuils où les crêtes
+  s'arrondissent (un de chaque côté : ils diffèrent avec de l'asymétrie), et la silhouette des niveaux de la voix ;
+  mesures : intensité, part de la voix dans la courbe, seuil(s), dosage.
 - **Bitcrusher** : au ralenti, la voix et ses marches (paliers de maintien, niveaux de quantification) ;
   mesures : échantillonnage, résolution, dosage.
 - **Écho** : ce que devient un son bref (la voix, à l'instant zéro) : chaque répétition en barre, à son temps et à

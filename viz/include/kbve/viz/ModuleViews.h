@@ -14,7 +14,7 @@ namespace kbve::viz {
 
 /// Compresseur : l'enveloppe de la voix (niveau toutes les 10 ms) avant le module et après, et en dessous, si la
 /// place le permet, la voie du gain appliqué (sortie − entrée). Mesures : l'écart entre passages forts et faibles,
-/// avant → après ; le gain moyen appliqué ; le dosage.
+/// avant → après ; la plus forte réduction ; le gain moyen appliqué ; le dosage.
 class EnvelopeView final : public ChainView {
 public:
     std::vector<Metric> metrics(const ViewLabels& labels) const override;
@@ -23,6 +23,8 @@ public:
     double gap(int curve) const noexcept { return gap_[curve]; }
     /// Gain moyen appliqué par le réglage en cours sur les passages où la voix parle (dB).
     double meanGain() const noexcept { return meanGain_; }
+    /// Plus forte baisse appliquée par le réglage en cours sur ces passages (dB, négatif ; 0 s'il ne baisse jamais).
+    double maxReduction() const noexcept { return maxReduction_; }
 
 private:
     const char* module() const noexcept override { return "compressor"; }
@@ -40,6 +42,7 @@ private:
     double gap_[3] = {0.0, 0.0, 0.0};
     double gapBefore_ = 0.0;
     double meanGain_ = 0.0;
+    double maxReduction_ = 0.0;
 };
 
 /// Filtres et résonateur : la courbe du module (sa réponse, calculée par le moteur sur une impulsion), posée sur
@@ -138,14 +141,17 @@ public:
     std::string description(const ViewLabels& labels) const override;
     /// Part de la voix (0..1) au-delà du seuil d'arrondi, réglage en cours.
     double share() const noexcept { return share_; }
-    /// Seuil d'arrondi (amplitude d'entrée), réglage en cours.
-    double knee() const noexcept;
+    /// Seuil d'arrondi (amplitude d'entrée, positive) du côté `side` (+1 crêtes positives, -1 crêtes négatives),
+    /// réglage en cours : là où la courbe s'écarte de 10 % de sa pente au repos. Avec de l'asymétrie, les deux
+    /// côtés diffèrent. Infini si la courbe ne s'arrondit pas (module coupé, dosage faible).
+    double knee(int side = 1) const noexcept;
 
 private:
     const char* module() const noexcept override { return "saturator"; }
     std::string effect(const ViewLabels& labels) const override;
     void refresh(const ShadowChain& chain) override;
     bool inputAsSilhouette() const noexcept override { return true; }
+    std::string threshold(const ViewLabels& labels) const;  ///< seuil(s) d'arrondi, pour la mesure
     float leftMargin(Canvas& canvas, const ViewLabels& labels) const override;
     void drawPlot(Canvas& c, float left, float top, float right, float bottom, const Theme& theme,
                   const ViewLabels& labels) override;

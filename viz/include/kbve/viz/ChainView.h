@@ -36,7 +36,8 @@ struct ViewLabels {
 
     // Libellés des mesures.
     const char* gap = "Gap";
-    const char* gain = "Gain";
+    const char* maxReduction = "Max reduction";
+    const char* gain = "Mean gain";
     const char* amount = "Mix";
     const char* cutoff = "Cutoff";
     const char* band = "Band";

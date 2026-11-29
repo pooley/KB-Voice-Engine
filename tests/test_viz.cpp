@@ -586,11 +586,13 @@ void testModuleViews() {
         CHECK(view.explained() == "compressor.amount");
         CHECK(std::fabs(view.gap(2) - view.gap(0)) < 0.5);
         CHECK(view.explanation(labels).find("\xE2\x86\x92") != std::string::npos);
-        // Mesures : écart avant → après (la valeur d'entrée rappelée), gain moyen, dosage souligné pendant son geste.
+        // Mesures : écart avant → après (la valeur d'entrée rappelée), réduction max, gain moyen, dosage souligné
+        // pendant son geste.
         const std::vector<kbve::viz::Metric> m = view.metrics(labels);
-        CHECK(m.size() == 3 && m[0].label == labels.gap && !m[0].previous.empty() && m[2].param == "compressor.amount");
-        CHECK(!m[2].previous.empty());  // dosage retouché : celui du preset est rappelé
-        CHECK(std::isfinite(view.meanGain()));
+        CHECK(m.size() == 4 && m[0].label == labels.gap && !m[0].previous.empty() && m[1].label == labels.maxReduction &&
+              m[3].param == "compressor.amount");
+        CHECK(!m[3].previous.empty());  // dosage retouché : celui du preset est rappelé
+        CHECK(std::isfinite(view.meanGain()) && view.maxReduction() <= 0.0 && view.maxReduction() <= view.meanGain());
         drawsEverywhere(view);
     }
     {  // Coupe-bas : les graves sous la fréquence sont atténués ; la fréquence monte, l'atténuation la suit.
@@ -658,6 +660,16 @@ void testModuleViews() {
         bench.retouch(view, hot, params);
         CHECK(view.knee() < knee && view.share() > share);
         CHECK(view.explained() == "saturator.drive");
+        kbve::EngineParams even = hot;
+        even.saturator.asymmetry = 0.0;
+        bench.retouch(view, even, params);
+        CHECK(std::fabs(view.knee(1) - view.knee(-1)) < 1e-3);  // sans asymétrie : un seul seuil
+        // Asymétrie : les crêtes positives s'arrondissent plus tôt que les négatives ; deux seuils, deux pointillés.
+        kbve::EngineParams bent = even;
+        bent.saturator.asymmetry = 0.6;
+        bench.retouch(view, bent, params);
+        CHECK(view.knee(1) < view.knee(-1) - 0.005);
+        CHECK(view.metrics(labels)[2].value.find(" / ") != std::string::npos);
         drawsEverywhere(view);
     }
     {  // Écho : répétitions au temps réglé, de plus en plus faibles ; plus renvoyées, plus nombreuses à s'entendre.
