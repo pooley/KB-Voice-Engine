@@ -10,6 +10,18 @@ réglage.
 Le son se trouve entièrement dans un cœur C++ portable, sans dépendance. Chaque logiciel hôte n'a
 qu'une couche mince autour de ce cœur.
 
+## Installer dans OBS
+
+Pour Windows 64 bits, avec OBS Studio 31 ou plus récent.
+
+1. Téléchargez `kb-voice-engine-…-windows-x64.zip` sur la page
+   [Releases](https://github.com/pooley/KB-Voice-Engine/releases).
+2. OBS fermé, décompressez-le dans `C:\ProgramData\obs-studio\plugins\` : vous obtenez le dossier
+   `C:\ProgramData\obs-studio\plugins\kb-voice-engine\`.
+3. Relancez OBS. Dans les filtres d'une source audio (micro, TTS…) : **+** → **KB Voice Engine**.
+
+Pour désinstaller, supprimez ce dossier `kb-voice-engine`.
+
 ## Pourquoi ce plugin
 
 KlubBot est mon "assistant" robot de stream. Sa voix sortait d'une chaîne de plusieurs plugins VST propriétaires,
@@ -19,29 +31,58 @@ d'autres voix de robots, à essayer et à détourner.
 
 ## Les voix
 
-| Preset | Voix | État |
-|---|---|---|
-| **KlubBot Original** | la voix de KlubBot | prête |
-| **Roger Roger** | fantassin robot à la voix fine, droite, métallique et hachée | prête |
-| Assistante douce | assistante numérique, voix douce et transformée | en cours |
-| Centurion de chrome | guerrier mécanique à la voix grave, monocorde et bourdonnante | en cours |
-| Exterminator | robot menaçant et théâtral, rauque et grésillant | en cours |
-| GLaGLa | intelligence artificielle froide, à la diction chantée | en cours |
-| AL | ordinateur de bord qui parle par l'interphone | en cours |
-| MUR-e | petite créature électronique qui gazouille | en cours |
+25 presets d'usine, rangés par famille comme dans OBS. Tous sortent au même niveau : changer de preset ne fait
+pas sauter le volume.
 
-Et pour d'autres usages que les robots :
+### Robots
 
-| Famille | Presets | État |
-|---|---|---|
-| Radio et téléphone | Vieille radio, Téléphone, Talkie-walkie, Mégaphone | nouveaux |
-| Créatures | Alien, Géant, Lutin, Démon, Fantôme | nouveaux |
-| Lieux | Écho de montagne, Stade, Cathédrale | nouveaux |
-| Fun | Console 8 bits, Hélium, Fête foraine, DJ old school | nouveaux |
+| Preset | Ce qu'on entend |
+|---|---|
+| **KlubBot Original** | La voix de KlubBot : synthétique, métallique et chantante. |
+| **KlubBot Clear** | La voix de KlubBot, plus claire, plus présente et plus chantante. |
+| **Assistante douce** | Une assistante numérique, douce, lisse et un peu chantante. |
+| **Roger Roger** | Un fantassin robot à la voix fine, droite et hachée. |
+| **Centurion de chrome** | Un guerrier mécanique, grave, monocorde et bourdonnant. |
+| **Exterminator** | Un robot menaçant qui déclame, rauque et grésillant. |
+| **GLaGLa** | Une intelligence artificielle froide, à la diction chantée. |
+| **AL** | Un ordinateur de bord calme, qui parle par l'interphone. |
+| **MUR-e** | Une petite créature électronique qui gazouille. |
 
-À part KlubBot Original et Roger Roger, les voix sont en cours de réglage (*work in progress*) : elles
-fonctionnent, mais elles vont encore évoluer. Toutes sortent au même niveau : changer de preset ne fait pas
-sauter le volume. Je mets le dépôt à jour rapidement avec les nouveautés.
+### Radio et téléphone
+
+| Preset | Ce qu'on entend |
+|---|---|
+| **Vieille radio** | Une voix nasillarde, comme sortie d'un vieux poste radio. |
+| **Téléphone** | Une voix étroite et directe, comme au bout du fil. |
+| **Talkie-walkie** | Une transmission radio serrée, saturée et granuleuse. |
+| **Mégaphone** | Une annonce au mégaphone, criarde, en plein air. |
+
+### Créatures
+
+| Preset | Ce qu'on entend |
+|---|---|
+| **Alien** | Une voix étrange, dont la hauteur et le corps ne vont pas ensemble. |
+| **Géant** | Une voix massive et profonde, qui remplit une caverne. |
+| **Lutin** | Une petite voix vive, aiguë et sautillante. |
+| **Démon** | Une voix abyssale, grave et rugueuse. |
+| **Fantôme** | Une voix lointaine et sans émotion, qui flotte et résonne. |
+
+### Lieux
+
+| Preset | Ce qu'on entend |
+|---|---|
+| **Écho de montagne** | La voix renvoyée par la vallée, de plus en plus lointaine. |
+| **Stade** | L'annonceur sur la sono d'un stade, avec l'écho des tribunes. |
+| **Cathédrale** | Une voix sous les voûtes, longue et claire. |
+
+### Fun
+
+| Preset | Ce qu'on entend |
+|---|---|
+| **Console 8 bits** | Une voix de jeu vidéo rétro, en notes électroniques. |
+| **Hélium** | Une voix très aiguë, comme après un ballon d'hélium. |
+| **Fête foraine** | L'aboyeur de la fête foraine, sur les haut-parleurs du manège. |
+| **DJ old school** | Une voix de radio FM, ronde, brillante, avec un peu d'écho. |
 
 Chaque preset est un point de départ : dans OBS, tous les réglages du moteur sont accessibles, et vos
 propres réglages s'enregistrent comme presets personnels.
@@ -93,8 +134,9 @@ qu'on vient de bouger est expliqué avec son effet mesuré. Pensées pour un pan
 
 ## Où en est le projet
 
-- **Filtre OBS natif** (Windows) : disponible, voir [obs/README.md](obs/README.md). Mode simple par défaut (un
-  preset, puis intensité, décalage de hauteur et volume) ; mode avancé pour régler chaque module.
+- **Filtre OBS natif** (Windows) : disponible, à [installer](#installer-dans-obs) depuis la page Releases ;
+  détails dans [obs/README.md](obs/README.md). Mode simple par défaut (un preset, puis intensité, décalage de
+  hauteur et volume) ; mode avancé pour régler chaque module.
 - **Plugins autonomes** (VST3, puis d'autres formats) : en développement, pour utiliser le moteur dans n'importe quel logiciel audio.
 
 ## Vos retours

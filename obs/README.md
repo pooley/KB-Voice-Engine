@@ -19,6 +19,11 @@ plugin a besoin. Le plugin construit avec OBS 31.1.1 fonctionne avec les version
 
 ## Installer
 
+Sans compiler : le zip de la page [Releases](https://github.com/pooley/KB-Voice-Engine/releases), à
+décompresser dans `C:\ProgramData\obs-studio\plugins\` (voir le [README](../README.md#installer-dans-obs)).
+
+Depuis le build :
+
 ```
 cmake --install build_x64 --config RelWithDebInfo
 ```
@@ -40,9 +45,9 @@ La fenêtre s'ouvre en **mode simple** : on choisit un preset, puis on dose avec
   - **Décalage de hauteur** : en demi-tons, ajouté à la transposition du preset ;
   - **Volume** : volume de sortie du filtre.
 - Cadre **Preset**, comme dans un plugin audio :
-  - la liste range les presets d'usine par famille — **Robots** (KlubBot Original, Assistante douce, Roger Roger,
-    Centurion de chrome, Exterminator, GLaGLa, AL, MUR-e), **Radio et téléphone** (Vieille radio, Téléphone,
-    Talkie-walkie, Mégaphone), **Créatures** (Alien, Géant, Lutin, Démon, Fantôme), **Lieux** (Écho de montagne,
+  - la liste range les presets d'usine par famille — **Robots** (KlubBot Original, KlubBot Clear, Assistante douce,
+    Roger Roger, Centurion de chrome, Exterminator, GLaGLa, AL, MUR-e), **Radio et téléphone** (Vieille radio,
+    Téléphone, Talkie-walkie, Mégaphone), **Créatures** (Alien, Géant, Lutin, Démon, Fantôme), **Lieux** (Écho de montagne,
     Stade, Cathédrale), **Fun** (Console 8 bits, Hélium, Fête foraine, DJ old school) —, puis **Mes presets** (vos
     presets « (perso) ») ; choisir un preset remplit tous les réglages, et toute retouche le marque « — modifié » ;
   - **Annuler les modifications** (actif dès qu'une retouche existe) revient aux valeurs enregistrées ;

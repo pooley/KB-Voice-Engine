@@ -101,6 +101,66 @@ inline EngineParams klubbotOriginal() {
     return e;
 }
 
+/// KlubBot Clear : la voix de KlubBot, plus claire, plus présente et plus chantante. Réglée à l'oreille dans OBS à
+/// partir de KlubBot Original : intonation amplifiée, porteuse pure, résonance un peu plus marquée, et un filtre
+/// de bande large qui relève la présence et surtout les aigus (brillance), au même niveau que les autres voix.
+inline EngineParams klubbotClear() {
+    EngineParams e = klubbotOriginal();
+    e.pitchEnabled = true;
+    e.pitch.shiftSemitones = 4.44;
+    e.pitch.formantFollow = 1.0;
+    e.pitch.formantShiftSemitones = 0.0;
+    e.pitch.mix = 1.0;
+    e.pitch.outputDb = 1.15;
+    e.pitch.correctionEnabled = true;
+    e.pitch.correction.amount = 1.0;
+    e.pitch.correction.allowedNotes = 2116u;
+    e.pitch.correction.snapMinSemitones = 0.25;
+    e.pitch.correction.snapMaxSemitones = 2.65;
+    e.pitch.correction.smoothingMs = 50.0;
+    e.pitch.correction.monotoneMidi = -1;
+    e.pitch.correction.intonation = 1.5;
+    e.pitch.correction.syllableGapMs = 0.0;
+    e.compressorEnabled = true;
+    e.compressor.amount = 1.0;
+    e.filterEnabled = true;
+    e.filter.frequencyHz = 154.35;
+    e.ringModulatorEnabled = true;
+    e.ringModulator.frequencyHz = 70.0;
+    e.ringModulator.trackRatio = 0.0;
+    e.ringModulator.bias = 0.0;
+    e.ringModulator.rectify = 0.0;
+    e.ringModulator.spread = 0.3;
+    e.ringModulator.mix = 1.0;
+    e.resonatorEnabled = true;
+    e.resonator.frequencyHz = 119.587;
+    e.resonator.oddHarmonics = true;
+    e.resonator.feedback = 0.8;
+    e.resonator.dry = 0.3;
+    e.resonator.wet = 0.8;
+    e.saturatorEnabled = false;
+    e.saturator.driveDb = 12.0;
+    e.saturator.asymmetry = 0.0;
+    e.saturator.mix = 1.0;
+    e.saturator.outputDb = 0.0;
+    e.bitcrusherEnabled = false;
+    e.bitcrusher.rateHz = 8000.0;
+    e.bitcrusher.bits = 8.0;
+    e.bitcrusher.mix = 1.0;
+    e.bandFilterEnabled = true;
+    e.bandFilter.lowHz = 100.0;
+    e.bandFilter.highHz = 15000.0;
+    e.bandFilter.steep = true;
+    e.bandFilter.peakHz = 3301.8;
+    e.bandFilter.peakDb = 2.4;
+    e.bandFilter.peakQ = 2.02;
+    e.bandFilter.shelfHz = 4000.0;
+    e.bandFilter.shelfDb = 9.0;
+    e.bandFilter.mix = 0.7;
+    e.bandFilter.outputDb = -0.6;
+    return e;
+}
+
 /// Assistante douce : voix lisse et numérique, entièrement traitée. Les bases de KlubBot Original, avec une
 /// porteuse qui suit la voix une octave en dessous : les raies créées tombent sur des harmoniques, sans le
 /// grésillement d'une porteuse fixe (9 dB de rugosité en moins). Correction plus franche, glissements plus lents.
@@ -784,9 +844,10 @@ inline const std::array<const char*, 5>& presetCategories() {
     return list;
 }
 
-inline const std::array<FactoryPreset, 24>& factoryPresets() {
-    static const std::array<FactoryPreset, 24> list = {{
+inline const std::array<FactoryPreset, 25>& factoryPresets() {
+    static const std::array<FactoryPreset, 25> list = {{
         {"klubbot_original", "KlubBot Original", &klubbotOriginal, "robots"},
+        {"klubbot_clear", "KlubBot Clear", &klubbotClear, "robots"},
         {"assistante_douce", "Assistante douce", &assistanteDouce, "robots"},
         {"roger_roger", "Roger Roger", &rogerRoger, "robots"},
         {"centurion_chrome", "Centurion de chrome", &centurionChrome, "robots"},

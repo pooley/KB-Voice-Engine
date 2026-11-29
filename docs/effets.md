@@ -97,7 +97,7 @@ tenue en ce moment ressort, avec son nom en clair. Les détails (zone libre, hau
 temps d'expliquer leur réglage.
 
 **Utilisée par** — tous les robots ; Alien, Géant, Lutin, Démon, Fantôme, Console 8 bits, Hélium. Notes imposées :
-KlubBot Original, Assistante douce, Roger Roger, Centurion de chrome, GLaGLa, Console 8 bits.
+KlubBot Original, KlubBot Clear, Assistante douce, Roger Roger, Centurion de chrome, GLaGLa, Console 8 bits.
 
 ## Compresseur
 
@@ -143,8 +143,8 @@ fixe grésille ; une porteuse qui suit la hauteur de la voix donne un son élect
 On voit la voix découpée par la porteuse. Mesures : fréquence de la porteuse (celle du moment si elle suit la
 voix), suivi, dosage.
 
-**Utilisé par** — KlubBot Original, Assistante douce, Roger Roger, Centurion de chrome, Exterminator, MUR-e,
-Alien, Démon.
+**Utilisé par** — KlubBot Original, KlubBot Clear, Assistante douce, Roger Roger, Centurion de chrome, Exterminator,
+MUR-e, Alien, Démon.
 
 ## Résonateur
 
@@ -161,8 +161,8 @@ voix, en gris : on voit quelles harmoniques de la voix tombent dans les résonan
 plus nettement que ses harmoniques. Mesures : fréquence,
 harmoniques, durée pendant laquelle les résonances sonnent.
 
-**Utilisé par** — KlubBot Original, Assistante douce, Roger Roger, Centurion de chrome, GLaGLa, MUR-e, Mégaphone,
-Alien.
+**Utilisé par** — KlubBot Original, KlubBot Clear, Assistante douce, Roger Roger, Centurion de chrome, GLaGLa, MUR-e,
+Mégaphone, Alien.
 
 ## Saturation
 
