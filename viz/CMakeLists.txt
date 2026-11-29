@@ -4,8 +4,10 @@
 add_library(kbve_viz STATIC
   src/ChainView.cpp
   src/CurveView.cpp
+  src/DeEsserView.cpp
   src/EchoView.cpp
   src/EnvelopeView.cpp
+  src/PerformanceView.cpp
   src/PitchView.cpp
   src/PresetView.cpp
   src/ReverbView.cpp

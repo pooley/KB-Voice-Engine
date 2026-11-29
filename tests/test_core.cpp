@@ -1,6 +1,7 @@
 // Tests du cœur DSP de KB Voice Engine.
 // - Règles communes : sortie indépendante du découpage en blocs, remise à zéro reproductible,
 //   silence en entrée = silence en sortie, aucune valeur non finie même sur une entrée extrême.
+// - Compression classique, de-esser, Clean Speech, coût du traitement, fichiers de presets (version 0.2).
 // - Valeurs de référence du preset KlubBot Original : réponse impulsionnelle du filtre et du
 //   résonateur, gains du compresseur, composition spectrale du modulateur en anneau. Ce sont des
 //   tests de non-régression du son.
@@ -17,6 +18,7 @@
 #include "kbve/Bitcrusher.h"
 #include "kbve/Chain.h"
 #include "kbve/Compressor.h"
+#include "kbve/DeEsser.h"
 #include "kbve/Delay.h"
 #include "kbve/Reverb.h"
 #include "kbve/util/Biquad.h"
@@ -26,6 +28,7 @@
 #include "kbve/Pitch.h"
 #include "kbve/PitchCorrector.h"
 #include "kbve/Parameters.h"
+#include "kbve/PresetFile.h"
 #include "kbve/Presets.h"
 #include "kbve/Resonator.h"
 #include "kbve/RingModulator.h"
@@ -804,6 +807,306 @@ void testMaster() {
     CHECK(s[0][19999] == dry[0][19999]);  // dosage nul rejoint : la voix d'origine, au bit près
 }
 
+// --- Version 0.2 : compression classique, de-esser, Clean Speech, coût du traitement, fichiers de presets ---
+
+double toDb(double amplitude) {
+    return 20.0 * std::log10(amplitude + 1e-12);
+}
+
+/// Crête de `x` entre `start` et la fin.
+double peakFrom(const std::vector<float>& x, std::size_t start) {
+    float p = 0.0f;
+    for (std::size_t i = start; i < x.size(); ++i) p = std::max(p, std::fabs(x[i]));
+    return p;
+}
+
+void testCompressorClassic() {
+    // Courbe statique : rien sous le seuil (coude compris), puis 1 dB pour `ratio` dB ; raccord continu dans le coude.
+    CHECK(kbve::Compressor::classicGain(-30.0, -18.0, 4.0) == 0.0);
+    CHECK(kbve::Compressor::classicGain(-21.0, -18.0, 4.0) == 0.0);           // bas du coude (seuil - 3 dB)
+    CHECK_NEAR(kbve::Compressor::classicGain(-18.0, -18.0, 4.0), -0.5625, 1e-12);  // au seuil : 0,75 × 3² / 12
+    CHECK_NEAR(kbve::Compressor::classicGain(-15.0, -18.0, 4.0), -2.25, 1e-12);    // haut du coude : 0,75 × 3
+    CHECK_NEAR(kbve::Compressor::classicGain(-6.0, -18.0, 4.0), -9.0, 1e-12);
+    CHECK(kbve::Compressor::classicGain(0.0, -18.0, 1.0) == 0.0);  // taux de 1 : aucune compression
+
+    // Sur un son tenu à -6 dB crête (seuil -18 dB, taux 4) : sortie vers -15 dB une fois l'attaque passée. Sans la
+    // courbe KlubBot (dosage nul) : seule la compression classique agit.
+    kbve::CompressorParams p = kbve::presets::klubbot_original::compressor();
+    p.amount = 0.0;
+    p.thresholdDb = -18.0;
+    p.ratio = 4.0;
+    p.classicAttackMs = 5.0;
+    p.classicReleaseMs = 100.0;
+    {
+        kbve::Compressor c;
+        c.setParams(p);
+        const Signal y = render([&](kbve::Chain& ch) { ch.add(c); }, sine(1, static_cast<int>(kRate), 300.0, 0.5), 512);
+        CHECK_NEAR(toDb(peakFrom(y[0], static_cast<std::size_t>(kRate) / 2)), -15.0, 0.6);
+    }
+    // Sous le seuil : la voix passe telle quelle (retardée de 8 échantillons), compensation comprise.
+    {
+        kbve::CompressorParams q = p;
+        q.makeupDb = 6.0;
+        kbve::Compressor c;
+        c.setParams(q);
+        const Signal x = sine(1, 20000, 300.0, 0.03);  // -30 dB crête
+        const Signal y = render([&](kbve::Chain& ch) { ch.add(c); }, x, 441);
+        double worst = 0.0;
+        for (std::size_t i = 10000; i < 20000; ++i)
+            worst = std::max(worst, std::fabs(y[0][i] - std::pow(10.0, 6.0 / 20.0) * x[0][i - kbve::Compressor::kBlock]));
+        CHECK(worst < 1e-5);
+    }
+    // Indépendante du découpage, au bit près.
+    {
+        const Signal input = testSignal(2, 20000);
+        kbve::Compressor ref;
+        ref.setParams(p);
+        const Signal expected = render([&](kbve::Chain& ch) { ch.add(ref); }, input, 20000);
+        for (int block : {1, 7, 441, 4096}) {
+            kbve::Compressor c;
+            c.setParams(p);
+            CHECK(identical(render([&](kbve::Chain& ch) { ch.add(c); }, input, block), expected));
+        }
+    }
+    // Module coupé : ni compression classique ni compensation (le moteur les neutralise).
+    {
+        kbve::EngineParams off = kbve::presets::cleanVoice();
+        kbve::EngineParams offTuned = off;
+        offTuned.compressor.thresholdDb = -40.0;
+        offTuned.compressor.ratio = 8.0;
+        offTuned.compressor.makeupDb = 12.0;
+        const Signal input = testSignal(2, 8000);
+        CHECK(identical(renderEngine(off, input, 512), renderEngine(offTuned, input, 512)));
+    }
+}
+
+void testDeEsser() {
+    const int frames = static_cast<int>(kRate);
+    kbve::DeEsserParams p;  // 6 kHz, seuil -30 dB, 6 dB au plus
+    // Grave et médium seuls (300 Hz, -6 dB) : la bande des sifflantes reste sous le seuil, la voix passe au bit près.
+    {
+        kbve::DeEsser d;
+        d.setParams(p);
+        const Signal x = sine(2, frames, 300.0, 0.5);
+        CHECK(identical(render([&](kbve::Chain& c) { c.add(d); }, x, 512), x));
+    }
+    // Sifflante forte (8 kHz, -10 dB) : réduite de l'étagère à -6 dB (sa valeur à 8 kHz, calculée à part), une fois
+    // l'attaque passée ; le 300 Hz qui l'accompagne ne bouge pas.
+    {
+        Signal x = sine(1, frames, 300.0, 0.25);
+        const Signal hiss = sine(1, frames, 8000.0, 0.316);
+        for (std::size_t i = 0; i < x[0].size(); ++i) x[0][i] += hiss[0][i];
+        kbve::DeEsser d;
+        d.setParams(p);
+        const Signal y = render([&](kbve::Chain& c) { c.add(d); }, x, 480);
+        CHECK_NEAR(d.reductionDb(), 6.0, 1e-6);  // dépassement de 20 dB : plafonné à la réduction maximale
+        kbve::Biquad shelf;
+        shelf.design(kbve::Biquad::Type::HighShelf, kRate, 6000.0, 0.7071, -6.0);
+        const Signal probe = render([&](kbve::Chain&) {}, hiss, 512);
+        std::vector<float> filtered(probe[0].size());
+        for (std::size_t i = 0; i < filtered.size(); ++i) filtered[i] = shelf.process(probe[0][i]);
+        const int half = frames / 2;
+        const double expected = toDb(amplitudeAt(filtered, 8000.0, half, half) / 0.316);
+        CHECK(expected < -3.0);
+        CHECK_NEAR(toDb(amplitudeAt(y[0], 8000.0, half, half) / 0.316), expected, 0.2);
+        CHECK_NEAR(toDb(amplitudeAt(y[0], 300.0, half, half) / 0.25), 0.0, 0.1);
+    }
+    // Réduction maximale nulle : jamais rien, même sur une sifflante très forte.
+    {
+        kbve::DeEsserParams none = p;
+        none.rangeDb = 0.0;
+        kbve::DeEsser d;
+        d.setParams(none);
+        const Signal x = sine(2, frames, 8000.0, 0.9);
+        CHECK(identical(render([&](kbve::Chain& c) { c.add(d); }, x, 512), x));
+    }
+    // Après la sifflante, retour à zéro : la sortie redevient exactement l'entrée.
+    {
+        Signal x = sine(1, frames, 300.0, 0.25);
+        const Signal hiss = sine(1, frames / 4, 8000.0, 0.316);
+        for (std::size_t i = 0; i < hiss[0].size(); ++i) x[0][i] += hiss[0][i];
+        kbve::DeEsser d;
+        d.setParams(p);
+        const Signal y = render([&](kbve::Chain& c) { c.add(d); }, x, 256);
+        CHECK(d.reductionDb() == 0.0);
+        bool tail = true;
+        for (std::size_t i = static_cast<std::size_t>(frames) - 2000; i < static_cast<std::size_t>(frames); ++i)
+            tail = tail && y[0][i] == x[0][i];
+        CHECK(tail);
+    }
+    // Indépendant du découpage, au bit près ; silence = silence ; entrée extrême : rien de non fini.
+    {
+        Signal input = testSignal(2, 20000);
+        const Signal hiss = sine(2, 20000, 7000.0, 0.3);
+        for (std::size_t c = 0; c < 2; ++c)
+            for (std::size_t i = 0; i < input[c].size(); ++i) input[c][i] += (i / 2000) % 2 ? hiss[c][i] : 0.0f;
+        kbve::DeEsser ref;
+        ref.setParams(p);
+        const Signal expected = render([&](kbve::Chain& c) { c.add(ref); }, input, 20000);
+        CHECK(!identical(expected, input));  // il a bien agi
+        for (int block : {1, 7, 441, 4096}) {
+            kbve::DeEsser d;
+            d.setParams(p);
+            CHECK(identical(render([&](kbve::Chain& c) { c.add(d); }, input, block), expected));
+        }
+        kbve::DeEsser quiet;
+        quiet.setParams(p);
+        const Signal silence(2, std::vector<float>(5000, 0.0f));
+        CHECK(identical(render([&](kbve::Chain& c) { c.add(quiet); }, silence, 512), silence));
+        kbve::DeEsser loud;
+        loud.setParams(p);
+        Signal extreme(2, std::vector<float>(20000));
+        for (std::size_t i = 0; i < extreme[0].size(); ++i) extreme[0][i] = extreme[1][i] = (i % 2 ? 1.0e6f : -1.0e6f);
+        bool finite = true;
+        for (const auto& ch : render([&](kbve::Chain& c) { c.add(loud); }, extreme, 512))
+            for (float v : ch) finite = finite && std::isfinite(v);
+        CHECK(finite);
+    }
+    CHECK(kbve::DeEsser().latencySamples() == 0);
+    CHECK(kbve::DeEsser::reductionFor(-40.0, p) == 0.0);
+    CHECK_NEAR(kbve::DeEsser::reductionFor(-25.0, p), 3.75, 1e-12);  // 5 dB au-dessus : 0,75 × 5
+}
+
+void testCleanSpeech() {
+    const kbve::EngineParams e = kbve::presets::cleanSpeech();
+    const kbve::presets::FactoryPreset* preset = kbve::presets::findPreset("clean_speech");
+    CHECK(preset != nullptr && std::strcmp(preset->category, "parole") == 0);
+    // Coupe-bas, compression classique légère, de-esser ; rien d'autre, et pas de nivellement KlubBot.
+    CHECK(e.filterEnabled && e.compressorEnabled && e.deEsserEnabled);
+    CHECK(!e.pitchEnabled && !e.ringModulatorEnabled && !e.resonatorEnabled && !e.saturatorEnabled &&
+          !e.bitcrusherEnabled && !e.bandFilterEnabled && !e.delayEnabled && !e.reverbEnabled);
+    CHECK(e.compressor.amount == 0.0 && e.compressor.ratio > 1.0 && e.compressor.ratio <= 3.0);
+    // Ses valeurs sont toutes dans la table : un hôte qui ne garde que la table le retrouve à l'identique.
+    kbve::EngineParams rebuilt = kbve::presets::klubbotOriginal();
+    for (const kbve::Parameter& p : kbve::parameters()) kbve::setParameter(rebuilt, p, p.get(e));
+    const Signal input = testSignal(2, 20000);
+    CHECK(identical(renderEngine(rebuilt, input, 512), renderEngine(e, input, 512)));
+    // Grave sous le coupe-bas atténué ; voix à -30 dB crête (sous le seuil) : passe, au gain de compensation près.
+    const Signal low = renderEngine(e, sine(1, static_cast<int>(kRate), 40.0, 0.03), 512);
+    const Signal mid = renderEngine(e, sine(1, static_cast<int>(kRate), 1000.0, 0.03), 512);
+    const int half = static_cast<int>(kRate) / 2;
+    const double midGain = toDb(amplitudeAt(mid[0], 1000.0, half, half) / 0.03);
+    CHECK_NEAR(midGain, e.compressor.makeupDb + kbve::presets::klubbot_original::filter().outputDb, 0.1);
+    CHECK(toDb(amplitudeAt(low[0], 40.0, half, half) / 0.03) < midGain - 12.0);
+}
+
+double g_fakeTime = 0.0;
+double fakeClock() noexcept {
+    g_fakeTime += 0.25e-3;  // chaque lecture avance de 0,25 ms : un bloc « coûte » 0,25 ms
+    return g_fakeTime;
+}
+
+void testLoadTelemetry() {
+    // Le coût de chaque bloc est publié (temps entre le début et la fin du traitement, images du bloc) sans
+    // changer le son ; horloge factice : exactement 0,25 ms par bloc.
+    const kbve::EngineParams params = kbve::presets::rogerRoger();
+    const Signal input = testSignal(2, 4410);
+    const Signal expected = renderEngine(params, input, 441);
+    kbve::Engine engine;
+    kbve::LoadTelemetry load;
+    engine.setParams(params);
+    engine.prepare({kRate, 441, 2});
+    engine.setLoadTelemetry(&load, &fakeClock);
+    Signal s = input;
+    std::vector<float*> p(2);
+    for (int start = 0; start < 4410; start += 441) {
+        for (std::size_t c = 0; c < 2; ++c) p[c] = s[c].data() + start;
+        engine.process(p.data(), 2, 441);
+    }
+    CHECK(identical(s, expected));
+    kbve::LoadFrame f;
+    int count = 0;
+    bool exact = true;
+    while (load.pop(f)) {
+        ++count;
+        exact = exact && f.frames == 441 && std::fabs(f.seconds - 0.25e-3f) < 1e-9f;
+    }
+    CHECK(count == 10 && exact);
+    // Horloge réelle : des durées positives et finies.
+    kbve::Engine real;
+    kbve::LoadTelemetry realLoad;
+    real.setParams(params);
+    real.prepare({kRate, 441, 2});
+    real.setLoadTelemetry(&realLoad);
+    Signal t = input;
+    for (std::size_t c = 0; c < 2; ++c) p[c] = t[c].data();
+    real.process(p.data(), 2, 441);
+    CHECK(realLoad.pop(f) && f.frames == 441 && f.seconds >= 0.0f && std::isfinite(f.seconds));
+}
+
+void testPresetFile() {
+    namespace pf = kbve::presetfile;
+    const kbve::EngineParams base = kbve::presets::klubbotOriginal();
+    // Aller-retour : tous les presets d'usine, valeurs de la table relues à l'identique.
+    std::vector<kbve::NamedPreset> all;
+    for (const auto& p : kbve::presets::factoryPresets()) all.push_back({p.name, p.make()});
+    all.push_back({"Guillemets \" et \\ barre, tab\tici, \xC3\xA9t\xC3\xA9", kbve::presets::cleanSpeech()});
+    const std::string text = pf::write(all);
+    const pf::ReadResult r = pf::read(text, base);
+    CHECK(r.ok() && r.version == pf::kVersion && r.presets.size() == all.size());
+    bool same = r.presets.size() == all.size();
+    for (std::size_t k = 0; same && k < all.size(); ++k) {
+        same = r.presets[k].name == pf::cleanName(all[k].name);
+        for (const kbve::Parameter& p : kbve::parameters()) same = same && p.get(r.presets[k].params) == p.get(all[k].params);
+    }
+    CHECK(same);
+    CHECK(r.issues.empty());  // noms déjà nettoyés à l'écriture (la tabulation du dernier devient une espace)
+    CHECK(text.find("\"format\": \"kb-voice-engine.presets\"") != std::string::npos);
+
+    // Refus : JSON invalide, autre format, version plus récente ou absente, aucun preset, trop gros, trop imbriqué.
+    CHECK(pf::read("{\"presets\": [", base).error == pf::Error::NotJson);
+    CHECK(pf::read("[1, 2]", base).error == pf::Error::NotPresetFile);
+    CHECK(pf::read("{\"format\": \"autre\", \"version\": 1, \"presets\": []}", base).error == pf::Error::NotPresetFile);
+    CHECK(pf::read("{\"format\": \"kb-voice-engine.presets\", \"version\": 2, \"presets\": []}", base).error == pf::Error::NewerVersion);
+    CHECK(pf::read("{\"format\": \"kb-voice-engine.presets\", \"presets\": []}", base).error == pf::Error::BadVersion);
+    CHECK(pf::read("{\"format\": \"kb-voice-engine.presets\", \"version\": 1.5, \"presets\": []}", base).error == pf::Error::BadVersion);
+    CHECK(pf::read("{\"format\": \"kb-voice-engine.presets\", \"version\": 1, \"presets\": []}", base).error == pf::Error::NoPreset);
+    CHECK(pf::read(std::string(pf::kMaxBytes + 1, ' '), base).error == pf::Error::TooLarge);
+    CHECK(pf::read(std::string(200, '[') + std::string(200, ']'), base).error == pf::Error::NotJson);
+    {
+        std::string many = "{\"presets\": [";
+        for (std::size_t k = 0; k <= pf::kMaxPresets; ++k) many += k ? ",{}" : "{}";
+        CHECK(pf::read(many + "]}", base).error == pf::Error::TooManyPresets);
+    }
+
+    // Lecture prudente : réglage inconnu ignoré, valeur hors plage ramenée, texte au lieu d'un nombre ignoré,
+    // réglages absents pris dans la base ; entrée sans nom ou qui n'est pas un preset : ignorée.
+    const pf::ReadResult careful = pf::read(
+        "\xEF\xBB\xBF{\"format\": \"kb-voice-engine.presets\", \"version\": 1, \"presets\": ["
+        "{\"name\": \"  Voix \\u00e9t\\u00e9 \\ud83c\\udfa4  \", \"params\": {\"pitch.shift\": 99, \"futur.reglage\": 1,"
+        " \"reverb.mix\": \"fort\", \"deesser.enabled\": true}},"
+        "{\"name\": \"\", \"params\": {}}, 42]}",
+        base);
+    CHECK(careful.ok() && careful.presets.size() == 1);
+    if (careful.ok() && !careful.presets.empty()) {
+        const kbve::EngineParams& e = careful.presets[0].params;
+        CHECK(careful.presets[0].name == "Voix \xC3\xA9t\xC3\xA9 \xF0\x9F\x8E\xA4");
+        CHECK(e.pitch.shiftSemitones == 24.0 && e.deEsserEnabled);
+        CHECK(e.reverb.mix == base.reverb.mix && e.resonator.feedback == base.resonator.feedback);
+    }
+    const auto has = [&](pf::Warning w, const std::string& detail) {
+        for (const pf::Issue& i : careful.issues)
+            if (i.kind == w && (detail.empty() || i.detail == detail)) return true;
+        return false;
+    };
+    CHECK(has(pf::Warning::OutOfRange, "pitch.shift") && has(pf::Warning::UnknownParameter, "futur.reglage") &&
+          has(pf::Warning::NotANumber, "reverb.mix") && has(pf::Warning::UnnamedPreset, "") &&
+          has(pf::Warning::InvalidPreset, "") &&
+          has(pf::Warning::MissingParameters, std::to_string(kbve::parameters().size() - 2)) &&
+          has(pf::Warning::NameShortened, ""));
+
+    // Le fichier presets.json du filtre OBS (sans « format ») : lu comme une version 0.
+    const pf::ReadResult legacy = pf::read("{\"presets\":[{\"name\":\"Perso\",\"params\":{\"pitch.enabled\":1.0}}]}", base);
+    CHECK(legacy.ok() && legacy.version == 0 && legacy.presets.size() == 1 && legacy.presets[0].params.pitchEnabled);
+
+    // Noms : contrôles remplacés, espaces retirés, longueur bornée sans couper un caractère, UTF-8 invalide remplacé.
+    CHECK(pf::cleanName("  a\nb  ") == "a b");
+    CHECK(pf::cleanName("   ").empty());
+    CHECK(pf::cleanName("\xC3(") == "?(");
+    const std::string longName = pf::cleanName(std::string(pf::kMaxNameBytes - 1, 'a') + "\xC3\xA9\xC3\xA9");
+    CHECK(longName.size() == pf::kMaxNameBytes - 1 && longName.back() == 'a');
+}
+
 }  // namespace
 
 int main() {
@@ -825,6 +1128,11 @@ int main() {
     testDelay();
     testReverb();
     testMaster();
+    testCompressorClassic();
+    testDeEsser();
+    testCleanSpeech();
+    testLoadTelemetry();
+    testPresetFile();
     if (g_failures == 0) std::printf("Tous les tests passent (%d vérifications).\n", g_checks);
     else std::fprintf(stderr, "%d échec(s) sur %d vérifications.\n", g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;

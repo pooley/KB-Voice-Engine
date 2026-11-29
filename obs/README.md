@@ -45,7 +45,8 @@ La fenêtre s'ouvre en **mode simple** : on choisit un preset, puis on dose avec
   - **Décalage de hauteur** : en demi-tons, ajouté à la transposition du preset ;
   - **Volume** : volume de sortie du filtre.
 - Cadre **Preset**, comme dans un plugin audio :
-  - la liste range les presets d'usine par famille — **Robots** (KlubBot Original, KlubBot Clear, Assistante douce,
+  - la liste range les presets d'usine par famille — **Voix et parole** (Clean Speech), **Robots** (KlubBot
+    Original, KlubBot Clear, Assistante douce,
     Roger Roger, Centurion de chrome, Exterminator, GLaGLa, AL, MUR-e), **Radio et téléphone** (Vieille radio,
     Téléphone, Talkie-walkie, Mégaphone), **Créatures** (Alien, Géant, Lutin, Démon, Fantôme), **Lieux** (Écho de montagne,
     Stade, Cathédrale), **Fun** (Console 8 bits, Hélium, Fête foraine, DJ old school) —, puis **Mes presets** (vos
@@ -56,13 +57,20 @@ La fenêtre s'ouvre en **mode simple** : on choisit un preset, puis on dose avec
     - **Supprimer « … »** (presets perso seulement, deux clics ; le son ne change pas) ;
     - **Nom du nouveau preset** + **Créer le preset avec ces réglages** : nouveau preset perso (un nom déjà
       pris reçoit un numéro ; aucun preset n'est remplacé) ;
+    - **Exporter ce preset…** : le preset en cours, avec ses retouches, dans un fichier `.kbvoice` (du JSON
+      lisible, avec un numéro de version) ;
+    - **Exporter mes presets…** : tous les presets perso dans un seul fichier, pour une autre machine ;
+    - **Importer des presets…** : les presets d'un fichier `.kbvoice` (ou d'un `presets.json` du plugin) rejoignent
+      « Mes presets ». Le fichier est vérifié : version plus récente, autre format ou JSON invalide sont refusés ;
+      réglages inconnus ignorés, valeurs hors plage ramenées. Un compte rendu le dit. Aucun preset n'est remplacé :
+      un nom déjà pris reçoit « (2) », et un preset au nom d'un preset d'usine devient un preset perso ;
   - filet de sécurité : des retouches abandonnées (changement de preset, annulation) sont gardées dans le preset
     « Réglages précédents (perso) ».
   Les presets perso sont dans `presets.json`, dossier `plugin_config/kb-voice-engine` de la configuration
   d'OBS, et servent à toutes les sources.
 - En mode avancé, les modules en accordéon, dans l'ordre de la chaîne : **Hauteur**, **Correction de hauteur**, **Compresseur**,
   **Coupe-bas**, **Modulateur en anneau**, **Résonateur**, **Saturation**, **Bitcrusher**, **Filtre de bande**,
-  **Écho**, **Réverbération**.
+  **De-esser**, **Écho**, **Réverbération**.
   - La case du titre montre et change l'état du module (actif ou coupé), même replié.
   - **Régler ▸**, sur la ligne du titre à droite, déplie ses curseurs (le module ouvert jusque-là se replie) ;
     **Replier ▴**, au même endroit, les range. Replié, un module tient sur une ligne. Les curseurs règlent le
@@ -71,7 +79,10 @@ La fenêtre s'ouvre en **mode simple** : on choisit un preset, puis on dose avec
   - Un module coupé se déplie aussi, mais son contenu est grisé (comportement d'OBS) : on l'active pour le
     régler.
 
-Latence : environ 24 ms (OBS ne la compense pas, comme pour tout filtre audio).
+Latence du traitement : 23,8 ms (1049 échantillons à 44,1 kHz), la même quels que soient le preset et les
+modules actifs ; la vue **Latence et CPU** du panneau l'affiche. OBS ne compense pas la latence des filtres audio : si
+la voix semble en retard sur l'image, réglez le décalage de synchronisation de la source à −24 ms (Propriétés audio
+avancées).
 
 Lisibilité des vues : les courbes gardent leurs rôles (voix d'origine en gris, preset en trace large, réglage
 en cours en trait vif) ; un liseré de la couleur du fond détache le trait vif et la voix d'origine de ce
@@ -135,6 +146,9 @@ la dernière phrase :
   mesures : intensité, part de la voix dans la courbe, seuil(s), dosage.
 - **Bitcrusher** : au ralenti, la voix et ses marches (paliers de maintien, niveaux de quantification) ;
   mesures : échantillonnage, résolution, dosage.
+- **De-esser** : le niveau de la bande des sifflantes avant et après, le seuil en tireté, et dessous la baisse
+  mesurée de cette bande là où la voix parle ; mesures : part de la voix réduite, plus forte baisse, seuil,
+  fréquence.
 - **Écho** : ce que devient un son bref (la voix, à l'instant zéro) : chaque répétition en barre, à son temps et à
   son niveau, le preset en repère ; on voit le rythme des répétitions et leur extinction. Mesures : temps,
   répétitions audibles, niveau.
@@ -153,3 +167,13 @@ Vue **Timbre** :
   puis les deux zones qui changent le plus.
 - Tous les réglages du moteur agissent sur cette vue : un geste donne son effet sur la brillance
   (« Coupe-bas · Fréquence 900 Hz : brillance 1027 → 1369 Hz »).
+
+Vue **Latence et CPU** (en fin de liste) :
+- **Latence** : celle du traitement de ce filtre, exacte (fixée par le moteur, en ms et en échantillons) ; puis,
+  séparés, ce qu'OBS en dit : la taille des blocs audio reçus (mesurée), le décalage de synchronisation de la source
+  et le tampon audio d'OBS (réglages ; quand le tampon varie, OBS ne publie que son plafond, et la vue le dit).
+  Rien n'est estimé ni additionné. Un conseil donne le décalage qui compense le filtre ; une fois réglé, la vue le
+  reconnaît.
+- **CPU** : la part du temps réel d'un cœur prise par ce filtre (moyenne sur 1 s, pointe sur 3 s) et le temps de
+  calcul d'un bloc, mesurés dans le fil audio (deux lectures d'horloge par bloc, sans verrou). C'est du temps écoulé :
+  le système peut ajouter des pointes.

@@ -54,6 +54,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <vector>
 
 #include "kbve-filter.h"
+#include "kbve/viz/PerformanceView.h"
 #include "kbve/viz/PitchView.h"
 #include "kbve/viz/PresetView.h"
 #include "kbve/viz/ModuleViews.h"
@@ -185,6 +186,7 @@ kbve::viz::ViewLabels viewLabels()
 	l.maxReduction = obs_module_text("Chain.Metric.MaxReduction");
 	l.gain = obs_module_text("Chain.Metric.Gain");
 	l.amount = obs_module_text("Chain.Metric.Amount");
+	l.leveling = obs_module_text("Chain.Metric.Leveling");
 	l.cutoff = obs_module_text("Chain.Metric.Cutoff");
 	l.band = obs_module_text("Chain.Metric.Band");
 	l.frequency = obs_module_text("Chain.Metric.Frequency");
@@ -206,6 +208,9 @@ kbve::viz::ViewLabels viewLabels()
 	l.size = obs_module_text("Chain.Metric.Size");
 	l.decay = obs_module_text("Chain.Metric.Decay");
 	l.brightness = obs_module_text("Spectrum.Brightness");
+	l.sibilance = obs_module_text("Chain.Metric.Sibilance");
+	l.deesserText = obs_module_text("Chain.Text.DeEsser");
+	l.sibilanceEffect = obs_module_text("Chain.Effect.Sibilance");
 	l.compressorText = obs_module_text("Chain.Text.Compressor");
 	l.lowCutText = obs_module_text("Chain.Text.LowCut");
 	l.bandText = obs_module_text("Chain.Text.Band");
@@ -238,8 +243,41 @@ kbve::viz::ViewLabels viewLabels()
 	return l;
 }
 
-/// Vues proposées, dans l'ordre de la liste « Vue » : la hauteur, chaque module dans l'ordre de la chaîne, puis le
-/// timbre de toute la chaîne. Chaque entrée : le réglage qui la nomme (« compressor.enabled »…).
+/// Textes de la vue Latence et CPU.
+kbve::viz::PerformanceLabels performanceLabels()
+{
+	kbve::viz::PerformanceLabels l;
+	l.frame = frameLabels();
+	l.latency = obs_module_text("Perf.Latency");
+	l.processing = obs_module_text("Perf.Processing");
+	l.exact = obs_module_text("Perf.Exact");
+	l.samplesAt = obs_module_text("Perf.SamplesAt");
+	l.host = obs_module_text("Perf.Host");
+	l.blocks = obs_module_text("Perf.Blocks");
+	l.measured = obs_module_text("Perf.Measured");
+	l.setting = obs_module_text("Perf.Setting");
+	l.syncOffset = obs_module_text("Perf.SyncOffset");
+	l.buffering = obs_module_text("Perf.Buffering");
+	l.bufferingFixed = obs_module_text("Perf.BufferingFixed");
+	l.bufferingDynamic = obs_module_text("Perf.BufferingDynamic");
+	l.notPublished = obs_module_text("Perf.NotPublished");
+	l.compensate = obs_module_text("Perf.Compensate");
+	l.compensated = obs_module_text("Perf.Compensated");
+	l.cpu = obs_module_text("Perf.Cpu");
+	l.thisFilter = obs_module_text("Perf.ThisFilter");
+	l.average = obs_module_text("Perf.Average");
+	l.peak = obs_module_text("Perf.Peak");
+	l.perBlock = obs_module_text("Perf.PerBlock");
+	l.cpuNote = obs_module_text("Perf.CpuNote");
+	l.waiting = obs_module_text("Perf.Waiting");
+	l.colon = obs_module_text("Viz.Colon");
+	l.decimal = obs_module_text("Viz.Decimal")[0];
+	return l;
+}
+
+/// Vues proposées, dans l'ordre de la liste « Vue » : la hauteur, chaque module dans l'ordre de la chaîne, le
+/// timbre de toute la chaîne, puis la latence et le CPU du filtre. Chaque entrée : le réglage qui la nomme
+/// (« compressor.enabled »…).
 struct ViewEntry {
 	const char *nameKey;
 	const char *module; ///< modules dont l'ouverture dans la fenêtre du filtre affiche cette vue
@@ -250,8 +288,9 @@ const ViewEntry kViews[] = {
 	{"filter.enabled", "filter", nullptr},    {"ringmod.enabled", "ringmod", nullptr},
 	{"resonator.enabled", "resonator", nullptr}, {"saturator.enabled", "saturator", nullptr},
 	{"bitcrusher.enabled", "bitcrusher", nullptr}, {"band.enabled", "band", nullptr},
-	{"delay.enabled", "delay", nullptr},           {"reverb.enabled", "reverb", nullptr},
-	{"Dock.View.Spectrum", nullptr, nullptr},
+	{"deesser.enabled", "deesser", nullptr},       {"delay.enabled", "delay", nullptr},
+	{"reverb.enabled", "reverb", nullptr},         {"Dock.View.Spectrum", nullptr, nullptr},
+	{"Dock.View.Performance", nullptr, nullptr},
 };
 constexpr int kViewCount = static_cast<int>(sizeof(kViews) / sizeof(kViews[0]));
 
@@ -272,7 +311,8 @@ public:
 		: QWidget(parent),
 		  pitchLabels_(pitchLabels()),
 		  viewLabels_(viewLabels()),
-		  presetLabels_(presetLabels())
+		  presetLabels_(presetLabels()),
+		  performanceLabels_(performanceLabels())
 	{
 		setMouseTracking(true);
 		setFocusPolicy(Qt::StrongFocus); // pastilles de la vue Preset au clavier
@@ -288,6 +328,7 @@ public:
 		chainViews_.push_back(std::make_unique<kbve::viz::CurveView>());
 		chainViews_.push_back(std::make_unique<ScopeView>(ScopeView::Kind::Bitcrusher));
 		chainViews_.push_back(std::make_unique<ResponseView>(ResponseView::Kind::Band));
+		chainViews_.push_back(std::make_unique<kbve::viz::DeEsserView>());
 		chainViews_.push_back(std::make_unique<kbve::viz::EchoView>());
 		chainViews_.push_back(std::make_unique<kbve::viz::ReverbView>());
 		chainViews_.push_back(std::make_unique<kbve::viz::SpectrumView>());
@@ -296,6 +337,7 @@ public:
 		pitch_.setTitle(obs_module_text(kViews[1].nameKey), true);
 		for (std::size_t i = 0; i < chainViews_.size(); ++i)
 			chainViews_[i]->setTitle(obs_module_text(kViews[i + 2].nameKey), true);
+		performance_.setTitle(obs_module_text(kViews[kPerformanceMode].nameKey), true);
 	}
 
 	/// Vue Preset : « Rétablir » (les valeurs du preset choisi).
@@ -305,9 +347,11 @@ public:
 	std::function<void(const QPoint &)> onChooseView;
 
 	/// Autre filtre suivi : vues et chaîne d'ombre repartent de zéro, à sa fréquence d'échantillonnage.
-	void prepare(double sampleRate, int channels)
+	void prepare(double sampleRate, int channels, int latencySamples)
 	{
 		preset_.prepare(sampleRate, channels);
+		performance_.prepare(sampleRate);
+		performance_.setLatency(latencySamples);
 		pitch_.prepare(sampleRate);
 		chain_.prepare(sampleRate);
 		for (auto &v : chainViews_)
@@ -316,6 +360,7 @@ public:
 
 	kbve::viz::PitchView &pitch() { return pitch_; }
 	kbve::viz::PresetView &preset() { return preset_; }
+	kbve::viz::PerformanceView &performance() { return performance_; }
 
 	/// Voix d'entrée du filtre : gardée par la chaîne d'ombre.
 	void pushAudio(const float *samples, std::size_t count) { chain_.push(samples, count); }
@@ -336,6 +381,7 @@ public:
 	{
 		preset_.animate(seconds);
 		pitch_.animate(seconds);
+		performance_.animate(seconds);
 		kbve::viz::ChainView *v = chainView();
 		chain_.setActive(v != nullptr && isVisible());
 		chain_.update(seconds);
@@ -377,6 +423,9 @@ protected:
 			preset_.draw(canvas, w, h, theme, presetLabels_);
 			// La vue en mots, pour les lecteurs d'écran (preset, chaîne et retouches, niveaux).
 			setAccessibleDescription(QString::fromStdString(preset_.summary(presetLabels_)));
+		} else if (mode_ == kPerformanceMode) {
+			performance_.draw(canvas, w, h, theme, performanceLabels_);
+			setAccessibleDescription(QString::fromStdString(performance_.summary(performanceLabels_)));
 		} else {
 			pitch_.draw(canvas, w, h, theme, pitchLabels_);
 		}
@@ -489,28 +538,36 @@ protected:
 private:
 	static constexpr int kPresetMode = 0;
 	static constexpr int kPitchMode = 1;
+	static constexpr int kPerformanceMode = kViewCount - 1;
 
-	/// Vue de la chaîne d'ombre à l'écran ; nullptr pour les vues Preset et hauteur.
+	/// Vue de la chaîne d'ombre à l'écran ; nullptr pour les vues Preset, hauteur, latence et CPU.
 	kbve::viz::ChainView *chainView() const
 	{
-		return mode_ > kPitchMode ? chainViews_[static_cast<std::size_t>(mode_ - 2)].get() : nullptr;
+		return mode_ > kPitchMode && mode_ < kPerformanceMode ? chainViews_[static_cast<std::size_t>(mode_ - 2)].get()
+								      : nullptr;
 	}
 	std::uint64_t revision() const
 	{
 		if (const kbve::viz::ChainView *v = chainView())
 			return v->revision();
+		if (mode_ == kPerformanceMode)
+			return performance_.revision();
 		return mode_ == kPresetMode ? preset_.revision() : pitch_.revision();
 	}
 	bool animating() const
 	{
 		if (const kbve::viz::ChainView *v = chainView())
 			return v->animating();
+		if (mode_ == kPerformanceMode)
+			return performance_.animating();
 		return mode_ == kPresetMode ? preset_.animating() : pitch_.animating();
 	}
 	bool titleHit(float x, float y) const
 	{
 		if (const kbve::viz::ChainView *v = chainView())
 			return v->titleHit(x, y);
+		if (mode_ == kPerformanceMode)
+			return performance_.titleHit(x, y);
 		return mode_ == kPresetMode ? preset_.titleHit(x, y) : pitch_.titleHit(x, y);
 	}
 	/// Pastille de la vue Preset : la vue de son module.
@@ -529,11 +586,13 @@ private:
 	bool paintedAnimating_ = false;
 	kbve::viz::PresetView preset_;
 	kbve::viz::PitchView pitch_;
+	kbve::viz::PerformanceView performance_;
 	kbve::viz::ShadowChain chain_;
 	std::vector<std::unique_ptr<kbve::viz::ChainView>> chainViews_;
 	kbve::viz::PitchLabels pitchLabels_;
 	kbve::viz::ViewLabels viewLabels_;
 	kbve::viz::PresetLabels presetLabels_;
+	kbve::viz::PerformanceLabels performanceLabels_;
 	kbve::EngineParams current_, reference_;
 };
 
@@ -543,6 +602,24 @@ struct FilterEntry {
 	std::string label; ///< « source — filtre »
 	obs_weak_source_t *weak = nullptr;
 };
+
+/// Ce qu'OBS dit de sa latence, pour ce filtre : réglages seulement (OBS ne publie pas la valeur du moment de son
+/// tampon audio quand il varie).
+kbve::viz::HostLatency hostLatency(obs_source_t *filter)
+{
+	kbve::viz::HostLatency h;
+	if (obs_source_t *parent = obs_filter_get_parent(filter)) {
+		h.hasSyncOffset = true;
+		h.syncOffsetMs = static_cast<double>(obs_source_get_sync_offset(parent)) / 1e6;
+	}
+	obs_audio_info2 audio = {};
+	if (obs_get_audio_info2(&audio)) {
+		h.hasBuffering = true;
+		h.bufferingMs = static_cast<double>(audio.max_buffering_ms);
+		h.bufferingFixed = audio.fixed_buffering;
+	}
+	return h;
+}
 
 void collectFilters(obs_source_t *parent, obs_source_t *filter, void *param)
 {
@@ -719,7 +796,7 @@ private:
 			monitor_ = monitor;
 			version_ = ~std::uint64_t{0};
 			if (monitor_)
-				view_->prepare(monitor_->sampleRate, monitor_->channels);
+				view_->prepare(monitor_->sampleRate, monitor_->channels, monitor_->latencySamples);
 		}
 		if (!monitor_)
 			return;
@@ -732,8 +809,12 @@ private:
 		kbve::LevelFrame level;
 		while (monitor_->levels.pop(level))
 			view_->preset().pushLevels(level);
+		kbve::LoadFrame load;
+		while (monitor_->load.pop(load))
+			view_->performance().pushLoad(load);
 		if (obs_source_t *filter = selectedFilter()) {
 			view_->preset().setFilterEnabled(obs_source_enabled(filter));
+			view_->performance().setHost(hostLatency(filter));
 			obs_source_release(filter);
 		}
 		bool changed = false, advanced = false;

@@ -5,12 +5,14 @@ add_library(kbve_core STATIC
   src/Bitcrusher.cpp
   src/Chain.cpp
   src/Compressor.cpp
+  src/DeEsser.cpp
   src/Delay.cpp
   src/Engine.cpp
   src/Filter.cpp
   src/Pitch.cpp
   src/PitchCorrector.cpp
   src/PitchDetector.cpp
+  src/PresetFile.cpp
   src/RingModulator.cpp
   src/Resonator.cpp
   src/Reverb.cpp

@@ -39,6 +39,7 @@ struct ViewLabels {
     const char* maxReduction = "Max reduction";
     const char* gain = "Mean gain";
     const char* amount = "Mix";
+    const char* leveling = "Leveling";  ///< part de la courbe de KlubBot dans le compresseur
     const char* cutoff = "Cutoff";
     const char* band = "Band";
     const char* frequency = "Frequency";
@@ -60,6 +61,7 @@ struct ViewLabels {
     const char* size = "Size";
     const char* decay = "Decay";
     const char* brightness = "Brightness";
+    const char* sibilance = "Sibilance reduced";
 
     // Descriptions (une phrase en mots, sans les valeurs : elles sont dans les mesures).
     const char* compressorText = "Brings loud and soft passages closer: a more even voice.";
@@ -75,6 +77,7 @@ struct ViewLabels {
     const char* timbreVsPreset = "Compared with the saved preset, levels matched.";
     const char* echoText = "Each repeat comes back after the same time, a little quieter and darker.";
     const char* pingPongText = " Left, right, in turn.";
+    const char* deesserText = "Softens the sibilants (s, sh) when they go over the threshold, without touching the rest of the voice.";
     const char* reverbText = "The voice lingers in the room: its reflections fade little by little, the highs first.";
 
     // Effet mesuré d'un geste (après « réglage valeur : »).
@@ -84,6 +87,7 @@ struct ViewLabels {
     const char* shareEffect = "%s% of the voice in the curve";
     const char* repeatsEffect = "%s audible repeats";
     const char* decayEffect = "fades in %s s";
+    const char* sibilanceEffect = "voice reduced %s → %s %";
     const char* unchanged = "no audible change";
 
     // Repères et voies.

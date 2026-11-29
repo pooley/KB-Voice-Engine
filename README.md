@@ -1,8 +1,8 @@
 # KB Voice Engine
 
 Moteur de voix pour le stream : un seul filtre qui transforme une source audio (micro, TTS…) en voix de
-robot, mais aussi en vieille radio, en créature ou en annonceur de stade, à partir de presets que l'on peut
-retoucher et enregistrer. Chaque effet se voit en direct dans un panneau, pour comprendre ce que change un
+robot, mais aussi en vieille radio, en créature ou en annonceur de stade, ou qui nettoie simplement une voix pour la
+diffusion, à partir de presets que l'on peut retoucher, enregistrer, exporter et importer. Chaque effet se voit en direct dans un panneau, pour comprendre ce que change un
 réglage.
 
 ![Le panneau d'OBS : la vue Preset](docs/images/panneau/preset.png)
@@ -31,8 +31,16 @@ d'autres voix de robots, à essayer et à détourner.
 
 ## Les voix
 
-25 presets d'usine, rangés par famille comme dans OBS. Tous sortent au même niveau : changer de preset ne fait
-pas sauter le volume.
+26 presets d'usine, rangés par famille comme dans OBS. Les voix créatives sortent toutes au même niveau :
+changer de preset ne fait pas sauter le volume. Clean Speech, lui, garde le niveau de la voix d'origine.
+
+### Voix et parole
+
+| Preset | Ce qu'on entend |
+|---|---|
+| **Clean Speech** | Votre voix telle quelle, nettoyée pour la diffusion : grondements coupés, pointes tenues, sifflantes adoucies. |
+
+Pour les églises, les écoles, les conférences : un coupe-bas, une compression légère et un de-esser, rien d'autre.
 
 ### Robots
 
@@ -85,7 +93,8 @@ pas sauter le volume.
 | **DJ old school** | Une voix de radio FM, ronde, brillante, avec un peu d'écho. |
 
 Chaque preset est un point de départ : dans OBS, tous les réglages du moteur sont accessibles, et vos
-propres réglages s'enregistrent comme presets personnels.
+propres réglages s'enregistrent comme presets personnels. Un preset s'exporte dans un fichier `.kbvoice`, à
+garder, à partager ou à importer sur une autre machine.
 
 ## Les effets
 
@@ -95,13 +104,14 @@ chaque effet, ses réglages, sa vue et les presets qui l'utilisent : **[docs/eff
 | Effet | Ce qu'il fait |
 |---|---|
 | [Hauteur et correction](docs/effets.md#hauteur-et-correction) | transpose la voix, formants réglables ; la ramène sur des notes, la rend monocorde, amplifie ou aplatit son intonation |
-| [Compresseur](docs/effets.md#compresseur) | rapproche passages forts et faibles : une voix plus égale |
+| [Compresseur](docs/effets.md#compresseur) | rapproche passages forts et faibles : nivellement de KlubBot, ou compression classique (seuil, taux) qui tient les pointes |
 | [Coupe-bas](docs/effets.md#coupe-bas) | retire le grave : une voix plus légère |
 | [Modulateur en anneau](docs/effets.md#modulateur-en-anneau) | multiplie la voix par une porteuse, fixe ou qui suit la voix : son métallique, synthétique |
 | [Résonateur](docs/effets.md#résonateur) | fait sonner une fréquence et ses harmoniques : timbre métallique, voix « en boîte » |
 | [Saturation](docs/effets.md#saturation) | arrondit les crêtes : chaleur, ou son rauque |
 | [Bitcrusher](docs/effets.md#bitcrusher) | paliers et niveaux réduits : grain numérique des années 80 |
 | [Filtre de bande](docs/effets.md#filtre-de-bande) | réduit la voix à une bande : petit haut-parleur, radio, téléphone |
+| [De-esser](docs/effets.md#de-esser) | adoucit les sifflantes (« s », « ch ») quand elles dépassent un seuil, sans toucher au reste |
 | [Écho](docs/effets.md#écho) | répétitions de plus en plus faibles et sombres, ping-pong stéréo |
 | [Réverbération](docs/effets.md#réverbération) | la voix dans une pièce, de la petite salle à la cathédrale |
 
@@ -124,20 +134,43 @@ Une vue par module : la **hauteur** (voix d'origine, voix produite, notes permis
 (enveloppe avant et après, gain appliqué), le **coupe-bas** et le **filtre de bande** (courbe du filtre sur la
 silhouette de la voix), le **résonateur** (pics de résonance sur les harmoniques de la voix), le **modulateur
 en anneau** (la voix, la porteuse et leur produit, au ralenti), la **saturation** (courbe qui arrondit les
-crêtes), le **bitcrusher** (les marches, au ralenti), l'**écho** (ses répétitions et leur extinction) et la
-**réverbération** (sa courbe d'extinction) ; plus le **timbre** de toute la chaîne (spectre avant
-et après, brillance chiffrée). Toutes partagent le même cadre : nom et état (en direct, en pause, pas de
+crêtes), le **bitcrusher** (les marches, au ralenti), le **de-esser** (la bande des sifflantes et ce qu'il en
+retire), l'**écho** (ses répétitions et leur extinction) et la **réverbération** (sa courbe d'extinction) ; plus le
+**timbre** de toute la chaîne (spectre avant et après, brillance chiffrée), et la vue **Latence et CPU** : la latence
+exacte du traitement, séparée de celle d'OBS, et le coût mesuré de chaque filtre. Toutes partagent le même cadre : nom et état (en direct, en pause, pas de
 signal, inactif), la même légende, quelques mesures clés, une phrase qui dit ce que fait le module ; le réglage
 qu'on vient de bouger est expliqué avec son effet mesuré. Pensées pour un panneau étroit d'OBS (dès 320 px).
 
 ![Un geste : la fréquence du coupe-bas remontée, son effet chiffré](docs/images/panneau/geste-coupe-bas.png)
 
-## Où en est le projet
+## Roadmap
 
-- **Filtre OBS natif** (Windows) : disponible, à [installer](#installer-dans-obs) depuis la page Releases ;
-  détails dans [obs/README.md](obs/README.md). Mode simple par défaut (un preset, puis intensité, décalage de
-  hauteur et volume) ; mode avancé pour régler chaque module.
-- **Plugins autonomes** (VST3, puis d'autres formats) : en développement, pour utiliser le moteur dans n'importe quel logiciel audio.
+Le détail (raisons, dépendances, complexité, critères d'acceptation, risques, décisions en attente) :
+**[docs/roadmap.md](docs/roadmap.md)**.
+
+**Terminé**
+
+- **0.1.0** (publiée) : filtre OBS natif pour Windows, 25 voix, dix effets, mode simple et mode avancé, presets
+  personnels, panneau d'affichage. À [installer](#installer-dans-obs) depuis la page Releases ; détails dans
+  [obs/README.md](obs/README.md).
+- **0.2.0** (publiée) :
+  - **Clean Speech**, famille « Voix et parole » : coupe-bas, compression légère, de-esser ;
+  - **de-esser** : un module dynamique dédié, avec sa vue ;
+  - **compression classique** dans le compresseur : seuil, taux, attaque, retour, compensation ;
+  - vue **Latence et CPU** : latence exacte du traitement, réglages d'OBS séparés, coût mesuré de chaque filtre ;
+  - **export et import des presets** : fichiers `.kbvoice`, format versionné et vérifié à l'import, presets d'usine
+    jamais touchés.
+
+**En cours**
+
+- Retours sur la 0.2.0 : Clean Speech sur de vrais micros (niveau, seuil de la compression), fenêtres d'export et
+  d'import, nouvelles vues du panneau.
+
+**Prévu**
+
+- Plugin **VST3** autonome, sur le même cœur, avec les mêmes fichiers de presets.
+- D'autres voix « Voix et parole », chacune seulement si elle a une signature reconnaissable à l'écoute.
+- Compilation automatique des versions ; filtre OBS pour macOS et Linux.
 
 ## Vos retours
 
@@ -159,7 +192,7 @@ nom du preset et la voix qu'il doit évoquer.
 | [`viz/`](viz/) | vues des modules : ce que fait chaque traitement, dessiné en direct, sans bibliothèque graphique | MIT |
 | [`cli/`](cli/) | `kbve-render` : traite un fichier WAV avec le moteur | MIT |
 | [`tests/`](tests/) | tests du cœur et des vues | MIT |
-| [`docs/`](docs/) | les effets en détail, images du panneau | MIT |
+| [`docs/`](docs/) | les effets en détail, la roadmap, images du panneau | MIT |
 | [`obs/`](obs/) | filtre audio OBS natif et son panneau d'affichage | GPL v2 ou ultérieure |
 
 Tout le dépôt est sous licence MIT ([LICENSE](LICENSE)), sauf `obs/`, sous GPL v2 ou ultérieure
@@ -174,6 +207,8 @@ Tout le dépôt est sous licence MIT ([LICENSE](LICENSE)), sauf `obs/`, sous GPL
 - Les réglages changent sans clic (lissage échantillon par échantillon).
 - Les mesures destinées aux vues passent par une file sans verrou : le traitement n'attend jamais
   l'affichage, et le son est le même avec ou sans panneau (vérifié au bit près).
+- Le coût d'un bloc (vue Latence et CPU) se mesure par deux lectures d'une horloge monotone, au début et à la fin du
+  traitement, seulement si l'hôte le demande.
 
 ## Construire
 

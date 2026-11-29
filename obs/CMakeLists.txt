@@ -40,6 +40,8 @@ target_sources(
           src/kbve-accordion.h
           src/kbve-filter.cpp
           src/kbve-filter.h
+          src/kbve-preset-files.cpp
+          src/kbve-preset-files.h
           src/kbve-dock.cpp
           src/kbve-dock.h
           src/qt-canvas.cpp

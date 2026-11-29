@@ -8,6 +8,7 @@
 // - La vue du timbre : même voix produite à réglages égaux, effet d'un réglage mesuré et expliqué,
 //   dernière phrase gardée, recalcul au retour de la vue.
 // - Le dessin passe à toutes les tailles, sans valeur non finie.
+// - Version 0.2 : vue du de-esser (la baisse des sifflantes), pastilles des nouveaux réglages, vue Latence et CPU.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -21,6 +22,7 @@
 #include "kbve/Presets.h"
 #include "kbve/Telemetry.h"
 #include "kbve/viz/ModuleViews.h"
+#include "kbve/viz/PerformanceView.h"
 #include "kbve/viz/PitchView.h"
 #include "kbve/viz/PresetView.h"
 #include "kbve/viz/ShadowChain.h"
@@ -889,6 +891,131 @@ void testPresetView() {
     CHECK(c.drew(labels.frame.inactive) && c.drew("Filter off"));
 }
 
+// --- Version 0.2 : vue du de-esser, pastilles des nouveaux réglages, vue Latence et CPU ---
+
+void testDeEsserView() {
+    // Voix de test et sifflantes (7 kHz, 80 ms toutes les 400 ms) : la vue voit la bande baisser là où elles passent ;
+    // réduction maximale à zéro, plus rien n'est réduit, et le preset (enregistré) garde sa réduction.
+    kbve::EngineParams e = kbve::presets::cleanSpeech();
+    e.deEsser.thresholdDb = -40.0;
+    e.deEsser.rangeDb = 8.0;
+    kbve::viz::DeEsserView view;
+    ChainBench bench;
+    bench.chain.prepare(kRate);
+    bench.chain.setActive(true);
+    view.prepare(kRate);
+    bench.settings(view, e, e);
+    std::vector<float> x = voice(static_cast<int>(2.5 * kRate));
+    for (std::size_t i = 0; i < x.size(); ++i) {
+        const double t = static_cast<double>(i) / kRate;
+        if (std::fmod(t, 0.4) < 0.08) x[i] += static_cast<float>(0.2 * std::sin(2.0 * kPi * 7000.0 * t));
+    }
+    bench.feed(x);
+    for (int k = 0; k < 4; ++k) bench.step(view, 0.3);
+    CHECK(view.hasData());
+    CHECK(view.reducedShare(1) > 0.05 && view.reducedShare(1) < 0.6);
+    CHECK(view.maxReduction() < -2.0);
+    CHECK(view.reducedShare(0) == view.reducedShare(1));
+    kbve::EngineParams none = e;
+    none.deEsser.rangeDb = 0.0;
+    bench.settings(view, none, e);
+    bench.step(view, 0.3);
+    bench.step(view, 0.3);
+    CHECK(view.explained() == "deesser.range");
+    CHECK(view.reducedShare(1) == 0.0 && view.reducedShare(0) > 0.05 && view.maxReduction() == 0.0);
+    const kbve::viz::ViewLabels labels;
+    const std::vector<kbve::viz::Metric> m = view.metrics(labels);
+    CHECK(m.size() == 4 && m[0].label == labels.sibilance && !m[0].previous.empty() && m[2].param == "deesser.threshold");
+    CHECK(view.description(labels) == labels.deesserText);
+    drawsEverywhere(view);
+}
+
+void testNewChips() {
+    // Clean Speech : compression classique (taux), coupe-bas, de-esser (fréquence et réduction maximale).
+    const kbve::viz::PresetLabels labels;
+    const kbve::EngineParams clean = kbve::presets::cleanSpeech();
+    kbve::viz::PresetView view;
+    view.prepare(kRate, 2);
+    view.setSettings(clean, clean);
+    const auto chips = view.chips(labels);
+    std::string order;
+    for (const auto& chip : chips) order += chip.module + " ";
+    CHECK(order == "compressor filter deesser ");
+    CHECK(chips.size() == 3 && chips[0].value == "2.5:1" && chips[2].value == "6\xC2\xA0kHz \xC2\xB7 \xE2\x88\x92" "6\xC2\xA0" "dB");
+    // Courbe KlubBot et compression classique ensemble : les deux.
+    kbve::EngineParams both = kbve::presets::klubbotOriginal();
+    both.compressor.ratio = 3.0;
+    view.setSettings(both, both);
+    bool found = false;
+    for (const auto& chip : view.chips(labels))
+        if (chip.module == "compressor") found = chip.value == "100%" " \xC2\xB7 " "3:1";
+    CHECK(found);
+}
+
+void testPerformanceView() {
+    using kbve::viz::ViewState;
+    const kbve::viz::PerformanceLabels labels;
+    kbve::viz::PerformanceView view;
+    view.prepare(48000.0);
+    view.setTitle("Latency and CPU", true);
+    view.setLatency(1144);
+    // Latence du traitement : exacte, en ms ; le décalage conseillé la compense, arrondi à la ms.
+    CHECK(std::fabs(view.processingMs() - 1144.0 / 48.0) < 1e-9);
+    CHECK(view.advisedOffsetMs() == -24.0);
+    CHECK(view.state() == ViewState::NoSignal && view.averageLoad() < 0.0 && view.peakLoad() < 0.0);
+    {
+        RecordingCanvas c(320.0f, 360.0f);
+        view.draw(c, 320.0f, 360.0f, kbve::viz::Theme::dark(), labels);
+        CHECK(c.finite && c.overflows == 0 && c.drew(labels.waiting) && c.drew("23.8\xC2\xA0ms"));
+    }
+    // CPU : 200 blocs de 10 ms à 0,1 ms de calcul (1 %), dont un à 1 ms (10 %) : moyenne sur la dernière seconde,
+    // pointe sur 3 s ; trois secondes plus tard, la pointe est oubliée.
+    for (int k = 0; k < 200; ++k) view.pushLoad({k == 150 ? 1e-3f : 1e-4f, 480});
+    CHECK(view.state() == ViewState::Live);
+    CHECK(std::fabs(view.averageLoad() - (99.0 * 1e-4 + 1e-3) / 1.0) < 2e-5);
+    CHECK(std::fabs(view.peakLoad() - 0.1) < 1e-6);
+    CHECK(view.blockFrames() == 480 && std::fabs(view.blockMs() - 10.0) < 1e-9 && std::fabs(view.blockComputeMs() - 0.1) < 1e-6);
+    for (int k = 0; k < 300; ++k) view.pushLoad({1e-4f, 480});
+    CHECK(std::fabs(view.peakLoad() - 0.01) < 1e-6 && std::fabs(view.averageLoad() - 0.01) < 1e-6);
+    view.pushLoad({-1.0f, 480});  // mesure invalide : ignorée
+    view.pushLoad({1e-4f, 0});
+    CHECK(std::fabs(view.averageLoad() - 0.01) < 1e-6);
+    // Hôte : décalage et tampon sont des réglages, jamais additionnés ; tampon variable : sa valeur du moment est inconnue.
+    kbve::viz::HostLatency host;
+    host.hasSyncOffset = true;
+    host.syncOffsetMs = 0.0;
+    host.hasBuffering = true;
+    host.bufferingMs = 960.0;
+    host.bufferingFixed = false;
+    view.setHost(host);
+    for (float w : {50.0f, 320.0f, 420.0f, 560.0f})
+        for (float h : {40.0f, 220.0f, 480.0f}) {
+            RecordingCanvas c(w, h);
+            view.draw(c, w, h, kbve::viz::Theme::light(), labels);
+            CHECK(c.finite);
+            if (w >= 320.0f && h >= 220.0f) {
+                CHECK(c.overflows == 0);
+                CHECK(c.drew("23.8\xC2\xA0ms") && c.drew(labels.measured) && c.drew("1\xC2\xA0%"));
+                if (c.overflows != 0)
+                    for (const std::string& s : c.strings) std::fprintf(stderr, "      [%.0fx%.0f] %s\n", w, h, s.c_str());
+            }
+            if (w >= 420.0f && h >= 480.0f) CHECK(c.drew(labels.notPublished) && c.drew("\xE2\x88\x92" "24\xC2\xA0ms"));
+        }
+    const std::string s = view.summary(labels);
+    CHECK(s.find("23.8\xC2\xA0ms") != std::string::npos && s.find("960\xC2\xA0ms") != std::string::npos &&
+          s.find(labels.setting) != std::string::npos && s.find(labels.measured) != std::string::npos);
+    host.syncOffsetMs = -24.0;
+    view.setHost(host);
+    {
+        RecordingCanvas c(560.0f, 480.0f);
+        view.draw(c, 560.0f, 480.0f, kbve::viz::Theme::dark(), labels);
+        CHECK(c.drew(labels.compensated));
+    }
+    // Plus de bloc depuis une seconde : en pause (source arrêtée).
+    view.animate(1.5);
+    CHECK(view.state() == ViewState::Paused);
+}
+
 }  // namespace
 
 int main() {
@@ -903,6 +1030,9 @@ int main() {
     testPauseKeepsLastPhrase();
     testDraw();
     testPresetView();
+    testDeEsserView();
+    testNewChips();
+    testPerformanceView();
     if (g_failures == 0) std::printf("Tous les tests des vues passent (%d vérifications).\n", g_checks);
     else std::fprintf(stderr, "%d échec(s) sur %d vérifications.\n", g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;

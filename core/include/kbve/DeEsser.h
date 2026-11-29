@@ -1,0 +1,63 @@
+#pragma once
+#include <vector>
+
+#include "kbve/Module.h"
+#include "kbve/util/Biquad.h"
+
+namespace kbve {
+
+/// Réglages du de-esser.
+struct DeEsserParams {
+    double frequencyHz = 6000.0;  ///< début de la bande des sifflantes, en Hz (2000..12000)
+    double thresholdDb = -30.0;   ///< seuil de la bande des sifflantes, en dB crête (-60..0)
+    double rangeDb = 6.0;         ///< réduction la plus forte des sifflantes, en dB (0..24) ; 0 = sans effet
+};
+
+/// De-esser : atténue les sifflantes (« s », « ch »), et seulement quand elles dépassent le seuil.
+///
+/// - Détection : les canaux mélangés passent dans un passe-haut d'ordre 2 à la fréquence réglée ; la crête de
+///   cette bande est mesurée par tranches de 8 échantillons, sur une horloge interne indépendante du découpage
+///   de l'hôte.
+/// - Réduction : au-dessus du seuil, la bande ne monte plus que d'1 dB pour 4 dB (coude doux de 6 dB), sans
+///   dépasser la réduction maximale ; attaque de 1 ms, retour de 60 ms, en dB.
+/// - Traitement : une étagère d'aigus à la même fréquence, dont le gain suit la réduction (recalculée à chaque
+///   tranche) ; même gain sur tous les canaux. Le grave et le médium ne bougent pas.
+/// - Sans latence. Tant que rien n'est réduit, la sortie est exactement l'entrée (au bit près) ; les filtres
+///   tournent quand même, pour reprendre sans clic.
+class DeEsser final : public Module {
+public:
+    static constexpr int kBlock = 8;
+    static constexpr double kRatio = 4.0;
+    static constexpr double kKneeDb = 6.0;
+    static constexpr double kAttackMs = 1.0;
+    static constexpr double kReleaseMs = 60.0;
+
+    void setParams(const DeEsserParams& params) noexcept;
+    const DeEsserParams& params() const noexcept { return params_; }
+
+    void prepare(const ProcessSpec& spec) override;
+    void reset() noexcept override;
+    void process(float* const* channels, int numChannels, int numFrames) noexcept override;
+
+    /// Réduction statique (dB, ≥ 0) pour une crête de la bande des sifflantes (dB).
+    static double reductionFor(double bandPeakDb, const DeEsserParams& params) noexcept;
+    /// Réduction appliquée en ce moment (dB, ≥ 0).
+    double reductionDb() const noexcept { return reduction_; }
+
+private:
+    void controlStep() noexcept;
+    void designShelves() noexcept;
+
+    DeEsserParams params_;
+    double sampleRate_ = 44100.0;
+    int channels_ = 1;
+    Biquad detector_;
+    std::vector<Biquad> shelves_;  ///< un par canal
+    double attack_ = 0.0, release_ = 0.0;
+    double blockPeak_ = 0.0;
+    double reduction_ = 0.0;   ///< réduction lissée, en dB
+    double designed_ = 0.0;    ///< réduction des étagères en place
+    int position_ = 0;
+};
+
+}  // namespace kbve

@@ -1,10 +1,12 @@
 #pragma once
+#include <chrono>
 #include <vector>
 
 #include "kbve/BandFilter.h"
 #include "kbve/Bitcrusher.h"
 #include "kbve/Chain.h"
 #include "kbve/Compressor.h"
+#include "kbve/DeEsser.h"
 #include "kbve/Delay.h"
 #include "kbve/Filter.h"
 #include "kbve/Pitch.h"
@@ -23,8 +25,8 @@ struct MasterParams {
     double outputDb = 0.0;  ///< volume de sortie, en dB
 };
 
-/// Réglages complets du moteur : ce qu'un preset définit. Chaque module peut être coupé ; les trois
-/// derniers sont coupés par défaut.
+/// Réglages complets du moteur : ce qu'un preset définit. Chaque module peut être coupé ; à partir de la
+/// saturation, ils sont coupés par défaut.
 struct EngineParams {
     bool pitchEnabled = true;
     PitchParams pitch;
@@ -42,6 +44,8 @@ struct EngineParams {
     BitcrusherParams bitcrusher;
     bool bandFilterEnabled = false;
     BandFilterParams bandFilter;
+    bool deEsserEnabled = false;
+    DeEsserParams deEsser;
     bool delayEnabled = false;
     DelayParams delay;
     bool reverbEnabled = false;
@@ -51,7 +55,7 @@ struct EngineParams {
 
 /// Le moteur complet, tel qu'un hôte l'utilise : tous les modules, dans un ordre fixe
 /// (hauteur, compresseur, coupe-bas, modulateur en anneau, résonateur, saturation, bitcrusher, filtre de bande,
-/// écho, réverbération).
+/// de-esser, écho, réverbération).
 ///
 /// Changer de preset ne change que des réglages : rien n'est alloué, tout est rejoint en douceur, on
 /// peut donc le faire en plein traitement (fil audio, entre deux process()). Un module coupé l'est par
@@ -72,6 +76,7 @@ public:
     void prepare(const ProcessSpec& spec);
     void reset() noexcept;
     void process(float* const* channels, int numChannels, int numFrames) noexcept {
+        const double started = loadTelemetry_ != nullptr ? loadClock_() : 0.0;
         if (inputTelemetry_ != nullptr) tapInput(channels, numChannels, numFrames);
         LevelFrame level;
         if (levelTelemetry_ != nullptr) measure(channels, numChannels, numFrames, level.inputPeak, level.inputSquares);
@@ -81,11 +86,12 @@ public:
             level.samples = numChannels * numFrames;
             levelTelemetry_->push(level);
         }
+        if (loadTelemetry_ != nullptr) loadTelemetry_->push({static_cast<float>(loadClock_() - started), numFrames});
     }
     int latencySamples() const noexcept { return chain_.latencySamples(); }
 
     /// Modules dans l'ordre de la chaîne, par le préfixe de leurs réglages (« pitch », « compressor »…).
-    static constexpr int kStages = 10;
+    static constexpr int kStages = 11;
     static const char* stageModule(int stage) noexcept;
 
     /// Comme process(), en recopiant le premier canal après chaque module : stages[k] reçoit la sortie du module
@@ -103,6 +109,19 @@ public:
     /// Niveaux d'entrée et de sortie de chaque bloc, pour un vu-mètre (voir LevelFrame). Sans effet sur le son.
     void setLevelTelemetry(LevelTelemetry* telemetry) noexcept { levelTelemetry_ = telemetry; }
 
+    /// Horloge de la mesure du coût : secondes, monotone ; lue deux fois par bloc, sans verrou ni allocation.
+    using LoadClock = double (*)() noexcept;
+    /// Horloge monotone du système (std::chrono::steady_clock).
+    static double steadySeconds() noexcept {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+    /// Coût de chaque bloc traité (voir LoadFrame), mesuré seulement si une file est donnée. Sans effet sur le son.
+    /// `clock` : l'horloge de la mesure (une horloge factice pour les tests).
+    void setLoadTelemetry(LoadTelemetry* telemetry, LoadClock clock = &Engine::steadySeconds) noexcept {
+        loadClock_ = clock != nullptr ? clock : &Engine::steadySeconds;
+        loadTelemetry_ = telemetry;
+    }
+
 private:
     void tapInput(const float* const* channels, int numChannels, int numFrames) noexcept;
     /// Crête et somme des carrés d'un bloc, tous canaux (lecture seule).
@@ -114,6 +133,8 @@ private:
 
     AudioTelemetry* inputTelemetry_ = nullptr;
     LevelTelemetry* levelTelemetry_ = nullptr;
+    LoadTelemetry* loadTelemetry_ = nullptr;
+    LoadClock loadClock_ = &Engine::steadySeconds;
     EngineParams params_;
     Pitch pitch_;
     Compressor compressor_;
@@ -123,6 +144,7 @@ private:
     Saturator saturator_;
     Bitcrusher bitcrusher_;
     BandFilter bandFilter_;
+    DeEsser deEsser_;
     Delay delay_;
     Reverb reverb_;
     Chain chain_;

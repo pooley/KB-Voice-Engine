@@ -31,7 +31,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "kbve-filter.h"
 
 #include "kbve-dock.h"
+#include "kbve-preset-files.h"
 
+#include <callback/proc.h>
 #include <obs-module.h>
 #include <util/platform.h>
 
@@ -44,9 +46,11 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <mutex>
 #include <new>
 #include <string>
+#include <vector>
 
 #include "kbve/Engine.h"
 #include "kbve/Parameters.h"
+#include "kbve/PresetFile.h"
 #include "kbve/Presets.h"
 #include "plugin-support.h"
 
@@ -82,14 +86,25 @@ bool isUserPreset(const std::string &id)
 	return id.rfind(kUserPrefix, 0) == 0;
 }
 
+/// Texte traduit dont les « %s » sont remplacés, dans l'ordre, par `args`.
+std::string textWith(const char *key, const std::vector<std::string> &args)
+{
+	std::string s = obs_module_text(key);
+	std::size_t at = 0;
+	for (const std::string &arg : args) {
+		at = s.find("%s", at);
+		if (at == std::string::npos)
+			break;
+		s.replace(at, 2, arg);
+		at += arg.size();
+	}
+	return s;
+}
+
 /// Texte traduit dont « %s » est remplacé par `arg`.
 std::string textWith(const char *key, const std::string &arg)
 {
-	std::string s = obs_module_text(key);
-	const std::size_t at = s.find("%s");
-	if (at != std::string::npos)
-		s.replace(at, 2, arg);
-	return s;
+	return textWith(key, std::vector<std::string>{arg});
 }
 
 /// Les notes permises de la correction s'affichent en douze cases : réglages « correction.note.0 » à « .11 ».
@@ -190,6 +205,8 @@ bool parameterActive(const char *id, const kbve::EngineParams &e)
 		return e.bandFilter.peakDb != 0.0;
 	if (is("band.shelfHz"))
 		return e.bandFilter.shelfDb != 0.0;
+	if (is("compressor.threshold") || is("compressor.attack") || is("compressor.release"))
+		return e.compressor.ratio > 1.0;  // taux de 1 : pas de compression classique
 	if (is("correction.intonation"))
 		return !monotone;
 	if (is(kNotesId) || is("correction.snapMin") || is("correction.snapMax") || is("correction.syllableGap"))
@@ -197,18 +214,15 @@ bool parameterActive(const char *id, const kbve::EngineParams &e)
 	return true;
 }
 
-/// Empreinte de ce qui rend des réglages actifs ou inactifs : la fenêtre est redessinée quand elle change.
-unsigned activity(const kbve::EngineParams &e)
+/// Empreinte de ce qui rend des réglages actifs ou inactifs (tous les réglages de la table) : la fenêtre est
+/// redessinée quand elle change.
+std::vector<bool> activity(const kbve::EngineParams &e)
 {
-	unsigned bits = 0, bit = 1;
-	for (const kbve::Parameter &p : kbve::parameters()) {
-		if (parameterActive(p.id, e))
-			bits |= bit;
-		bit <<= 1;
-		if (bit == 0)
-			break;
-	}
-	return bits;
+	std::vector<bool> active;
+	active.reserve(kbve::parameters().size());
+	for (const kbve::Parameter &p : kbve::parameters())
+		active.push_back(parameterActive(p.id, e));
+	return active;
 }
 
 bool sameParams(const kbve::EngineParams &a, const kbve::EngineParams &b)
@@ -377,6 +391,149 @@ void loadPreset(obs_data_t *settings)
 	obs_data_set_string(settings, kSettingLoadedPreset, id.c_str());
 }
 
+// --- Fichiers de presets : export, import (format et vérification dans le cœur, kbve/PresetFile.h) ---
+
+/// Nom affiché d'un preset, d'usine ou personnel.
+std::string presetDisplayName(const std::string &id)
+{
+	if (isUserPreset(id))
+		return id.substr(std::strlen(kUserPrefix));
+	if (const kbve::presets::FactoryPreset *p = kbve::presets::findPreset(id.c_str()))
+		return p->name;
+	return id;
+}
+
+/// Tous les presets personnels, dans l'ordre de la liste.
+std::vector<kbve::NamedPreset> userPresets()
+{
+	std::vector<kbve::NamedPreset> out;
+	obs_data_t *file = loadUserPresets();
+	obs_data_array_t *list = obs_data_get_array(file, "presets");
+	const std::size_t count = list ? obs_data_array_count(list) : 0;
+	for (std::size_t i = 0; i < count; ++i) {
+		obs_data_t *item = obs_data_array_item(list, i);
+		const std::string name = obs_data_get_string(item, "name");
+		obs_data_release(item);
+		kbve::EngineParams e;
+		if (!name.empty() && presetParams(kUserPrefix + name, e))
+			out.push_back({name, e});
+	}
+	obs_data_array_release(list);
+	obs_data_release(file);
+	return out;
+}
+
+/// Écrit ces presets dans un fichier (format du cœur) ; false si rien n'a pu être écrit.
+bool writePresetFile(const std::string &path, const std::vector<kbve::NamedPreset> &presets)
+{
+	if (path.empty() || presets.empty())
+		return false;
+	const std::string text = kbve::presetfile::write(presets);
+	const bool ok = os_quick_write_utf8_file(path.c_str(), text.c_str(), text.size(), false);
+	if (ok)
+		obs_log(LOG_INFO, "presets exportés (%zu) : %s", presets.size(), path.c_str());
+	else
+		obs_log(LOG_WARNING, "presets non exportés : %s", path.c_str());
+	return ok;
+}
+
+/// Clé du texte qui explique pourquoi un fichier est refusé.
+const char *importErrorKey(kbve::presetfile::Error error)
+{
+	using E = kbve::presetfile::Error;
+	switch (error) {
+	case E::TooLarge:
+		return "Preset.Import.Error.TooLarge";
+	case E::NotJson:
+		return "Preset.Import.Error.NotJson";
+	case E::NewerVersion:
+		return "Preset.Import.Error.Newer";
+	case E::BadVersion:
+		return "Preset.Import.Error.BadVersion";
+	case E::NoPreset:
+		return "Preset.Import.Error.NoPreset";
+	case E::TooManyPresets:
+		return "Preset.Import.Error.TooMany";
+	case E::NotPresetFile:
+	default:
+		return "Preset.Import.Error.NotPresetFile";
+	}
+}
+
+struct ImportOutcome {
+	std::vector<std::string> names; ///< presets ajoutés, sous leur nom final
+	std::string message;            ///< compte rendu traduit
+};
+
+/// Ajoute aux presets personnels ceux d'un fichier. Les presets d'usine ne sont jamais touchés, et un preset
+/// personnel n'est jamais remplacé : un nom déjà pris reçoit « (2) », « (3) »…
+ImportOutcome importPresetFile(const std::string &path)
+{
+	ImportOutcome out;
+	const int64_t size = path.empty() ? -1 : os_get_file_size(path.c_str());
+	char *raw = size >= 0 && static_cast<uint64_t>(size) <= kbve::presetfile::kMaxBytes ? os_quick_read_utf8_file(path.c_str())
+											      : nullptr;
+	if (size > 0 && static_cast<uint64_t>(size) > kbve::presetfile::kMaxBytes) {
+		out.message = obs_module_text("Preset.Import.Error.TooLarge");
+		return out;
+	}
+	if (!raw) {
+		out.message = textWith("Preset.Import.Error.Unreadable", path);
+		obs_log(LOG_WARNING, "presets non importés (illisible) : %s", path.c_str());
+		return out;
+	}
+	const std::string text = raw;
+	bfree(raw);
+	const kbve::presetfile::ReadResult r = kbve::presetfile::read(text, kbve::presets::klubbotOriginal());
+	if (!r.ok()) {
+		out.message = obs_module_text(importErrorKey(r.error));
+		obs_log(LOG_WARNING, "presets non importés (%s) : %s", importErrorKey(r.error), path.c_str());
+		return out;
+	}
+	bool renamed = false;
+	for (const kbve::NamedPreset &p : r.presets) {
+		std::string unique = p.name;
+		for (int n = 2; userPresetExists(unique); ++n)
+			unique = p.name + " (" + std::to_string(n) + ")";
+		renamed = renamed || unique != p.name;
+		if (storeUserPreset(unique, p.params))
+			out.names.push_back(unique);
+	}
+	if (out.names.empty()) {
+		out.message = textWith("Preset.Import.Error.NotSaved", presetsPath());
+		return out;
+	}
+	// Compte rendu : les presets ajoutés (les dix premiers nommés), puis ce qui a été corrigé ou ignoré.
+	std::string list;
+	for (std::size_t k = 0; k < out.names.size() && k < 10; ++k)
+		list += (k ? ", " : "") + out.names[k];
+	if (out.names.size() > 10)
+		list += ", \xE2\x80\xA6";
+	out.message = textWith("Preset.Import.Done", {std::to_string(out.names.size()), list});
+	std::size_t counts[7] = {0, 0, 0, 0, 0, 0, 0};
+	for (const kbve::presetfile::Issue &i : r.issues)
+		++counts[static_cast<int>(i.kind)];
+	using W = kbve::presetfile::Warning;
+	const struct {
+		W kind;
+		const char *key;
+	} notes[] = {{W::UnknownParameter, "Preset.Import.Unknown"},
+		     {W::OutOfRange, "Preset.Import.Clamped"},
+		     {W::NotANumber, "Preset.Import.NotNumber"},
+		     {W::MissingParameters, "Preset.Import.Missing"},
+		     {W::NameShortened, "Preset.Import.Cleaned"}};
+	for (const auto &n : notes)
+		if (counts[static_cast<int>(n.kind)] > 0)
+			out.message += "\n" + textWith(n.key, std::to_string(counts[static_cast<int>(n.kind)]));
+	const std::size_t skipped = counts[static_cast<int>(W::UnnamedPreset)] + counts[static_cast<int>(W::InvalidPreset)];
+	if (skipped > 0)
+		out.message += "\n" + textWith("Preset.Import.Skipped", std::to_string(skipped));
+	if (renamed)
+		out.message += "\n" + std::string(obs_module_text("Preset.Import.Renamed"));
+	obs_log(LOG_INFO, "presets importés (%zu) : %s", out.names.size(), path.c_str());
+	return out;
+}
+
 // --- Filtre ---
 
 struct VoiceEngineFilter {
@@ -398,7 +555,7 @@ struct VoiceEngineFilter {
 	std::string referenceId;              ///< preset de référence des réglages
 	kbve::EngineParams reference;      ///< ses valeurs enregistrées
 	std::atomic<bool> modified{false};    ///< réglages retouchés depuis
-	unsigned activity = ~0u;              ///< réglages actifs au dernier changement (voir parameterActive)
+	std::vector<bool> activity;           ///< réglages actifs au dernier changement (voir parameterActive)
 	std::atomic<bool> deleteArmed{false}; ///< premier clic sur « Supprimer » fait : le suivant confirme
 	std::atomic<std::uint64_t> redrawAt{0}; ///< instant (ns) du redessin demandé ; 0 = aucun
 };
@@ -457,13 +614,44 @@ void refreshState(VoiceEngineFilter *f, obs_data_t *settings, const kbve::Engine
 		f->monitor->quickVolume = obs_data_get_double(settings, kQuickVolume);
 		++f->monitor->version;
 	}
-	const unsigned active = activity(current);
+	std::vector<bool> active = activity(current);
 	const bool activityChanged = active != f->activity;
-	f->activity = active;
+	f->activity = std::move(active);
 	if (presetChanged)
 		requestRedraw(f, 0);
 	else if (modifiedChanged || activityChanged || f->redrawAt.load() != 0)
 		requestRedraw(f, kRedrawDelayNs);
+}
+
+/// Presets à exporter : tous les presets personnels, ou le preset en cours sous son nom, avec ses réglages actuels
+/// (retouches comprises : ce qu'on entend).
+std::vector<kbve::NamedPreset> presetsToExport(VoiceEngineFilter *f, bool all)
+{
+	if (all)
+		return userPresets();
+	obs_data_t *settings = obs_source_get_settings(f->context);
+	std::vector<kbve::NamedPreset> out = {
+		{presetDisplayName(obs_data_get_string(settings, kSettingLoadedPreset)), readParams(settings)}};
+	obs_data_release(settings);
+	return out;
+}
+
+void procExport(void *data, calldata_t *cd)
+{
+	auto *f = static_cast<VoiceEngineFilter *>(data);
+	const char *path = calldata_string(cd, "path");
+	calldata_set_bool(cd, "ok", path && writePresetFile(path, presetsToExport(f, calldata_bool(cd, "all"))));
+}
+
+void procImport(void *data, calldata_t *cd)
+{
+	auto *f = static_cast<VoiceEngineFilter *>(data);
+	const char *path = calldata_string(cd, "path");
+	const ImportOutcome outcome = importPresetFile(path ? path : "");
+	calldata_set_int(cd, "imported", static_cast<long long>(outcome.names.size()));
+	calldata_set_string(cd, "message", outcome.message.c_str());
+	if (!outcome.names.empty())
+		requestRedraw(f, 0); // la liste des presets les montre
 }
 
 const char *filterName(void *)
@@ -497,7 +685,16 @@ void *filterCreate(obs_data_t *settings, obs_source_t *source)
 	f->engine.setPitchTelemetry(&f->monitor->pitch);
 	f->engine.setInputTelemetry(&f->monitor->input);
 	f->engine.setLevelTelemetry(&f->monitor->levels);
+	f->engine.setLoadTelemetry(&f->monitor->load);
+	f->monitor->latencySamples = f->engine.latencySamples();
 	obs_add_tick_callback(filterTick, f);
+
+	// Export et import des presets, aussi pour les scripts (et les tests) : appels « kbve_export_presets » et
+	// « kbve_import_presets » du filtre.
+	proc_handler_t *ph = obs_source_get_proc_handler(source);
+	proc_handler_add(ph, "void kbve_export_presets(in string path, in bool all, out bool ok)", procExport, f);
+	proc_handler_add(ph, "void kbve_import_presets(in string path, out int imported, out string message)", procImport,
+			 f);
 
 	obs_log(LOG_INFO, "filtre créé : %.0f Hz, %d canaux, latence %d échantillons", sampleRate, f->channels,
 		f->engine.latencySamples());
@@ -658,9 +855,58 @@ bool deleteClicked(obs_properties_t *, obs_property_t *, void *data)
 	return false;
 }
 
-/// Gestion des presets personnels (enregistrer, supprimer, créer) : en mode avancé seulement, le seul où l'on
-/// retouche les modules.
-const char *const kPresetManagement[] = {"save_preset", "delete_preset", "preset_name", "create_preset"};
+/// « Exporter ce preset… » : le preset en cours, avec ses réglages actuels, dans un fichier.
+bool exportCurrentClicked(obs_properties_t *, obs_property_t *, void *data)
+{
+	auto *f = static_cast<VoiceEngineFilter *>(data);
+	const std::vector<kbve::NamedPreset> presets = presetsToExport(f, false);
+	const std::string path = chooseExportFile(presets.front().name);
+	if (!path.empty()) {
+		const bool ok = writePresetFile(path, presets);
+		showPresetReport(obs_module_text("Preset.Export.Title"),
+				 ok ? textWith("Preset.Export.Done", {presets.front().name, path})
+				    : textWith("Preset.Export.Failed", path),
+				 !ok);
+	}
+	return false;
+}
+
+/// « Exporter mes presets… » : tous les presets personnels dans un seul fichier (pour une autre machine).
+bool exportAllClicked(obs_properties_t *, obs_property_t *, void *data)
+{
+	auto *f = static_cast<VoiceEngineFilter *>(data);
+	const std::vector<kbve::NamedPreset> presets = presetsToExport(f, true);
+	if (presets.empty())
+		return false;
+	const std::string path = chooseExportFile(obs_module_text("Preset.ExportAll.FileName"));
+	if (!path.empty()) {
+		const bool ok = writePresetFile(path, presets);
+		showPresetReport(obs_module_text("Preset.Export.Title"),
+				 ok ? textWith("Preset.ExportAll.Done", {std::to_string(presets.size()), path})
+				    : textWith("Preset.Export.Failed", path),
+				 !ok);
+	}
+	return false;
+}
+
+/// « Importer des presets… » : ceux d'un fichier rejoignent « Mes presets » (jamais à la place d'un autre).
+bool importClicked(obs_properties_t *, obs_property_t *, void *data)
+{
+	auto *f = static_cast<VoiceEngineFilter *>(data);
+	const std::string path = chooseImportFile();
+	if (path.empty())
+		return false;
+	const ImportOutcome outcome = importPresetFile(path);
+	showPresetReport(obs_module_text("Preset.Import.Title"), outcome.message, outcome.names.empty());
+	if (!outcome.names.empty())
+		requestRedraw(f, 0); // la liste des presets les montre
+	return false;
+}
+
+/// Gestion des presets personnels (enregistrer, supprimer, créer, exporter, importer) : en mode avancé seulement, le
+/// seul où l'on retouche les modules.
+const char *const kPresetManagement[] = {"save_preset",  "delete_preset", "preset_name",   "create_preset",
+					 "export_preset", "export_all",   "import_presets"};
 
 void addPresetFrame(obs_properties_t *props, VoiceEngineFilter *f, bool advanced)
 {
@@ -741,6 +987,16 @@ void addPresetFrame(obs_properties_t *props, VoiceEngineFilter *f, bool advanced
 	obs_property_t *create =
 		obs_properties_add_button(frame, "create_preset", obs_module_text("Preset.Create"), createClicked);
 	obs_property_set_long_description(create, obs_module_text("Preset.Create.Help"));
+	obs_property_t *exportOne =
+		obs_properties_add_button(frame, "export_preset", obs_module_text("Preset.Export"), exportCurrentClicked);
+	obs_property_set_long_description(exportOne, obs_module_text("Preset.Export.Help"));
+	obs_property_t *exportAll =
+		obs_properties_add_button(frame, "export_all", obs_module_text("Preset.ExportAll"), exportAllClicked);
+	obs_property_set_long_description(exportAll, obs_module_text("Preset.ExportAll.Help"));
+	obs_property_set_enabled(exportAll, count > 0);
+	obs_property_t *import =
+		obs_properties_add_button(frame, "import_presets", obs_module_text("Preset.Import"), importClicked);
+	obs_property_set_long_description(import, obs_module_text("Preset.Import.Help"));
 	for (const char *id : kPresetManagement)
 		if (obs_property_t *p = obs_properties_get(frame, id))
 			obs_property_set_visible(p, advanced);

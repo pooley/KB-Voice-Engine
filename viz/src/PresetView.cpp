@@ -17,7 +17,7 @@ constexpr double kSilenceDb = -50.0;     // entrée sous ce niveau : pas de voix
 constexpr double kPauseSeconds = 1.0;
 // Modules dans l'ordre du traitement ; la correction (réglages « correction. ») suit la hauteur.
 constexpr const char* kModules[] = {"pitch",      "correction", "compressor", "filter",  "ringmod", "resonator",
-                                    "saturator",  "bitcrusher", "band",       "delay",   "reverb"};
+                                    "saturator",  "bitcrusher", "band",       "deesser", "delay",   "reverb"};
 
 double toDb(double amplitude) {
     return 20.0 * std::log10(amplitude + 1e-12);
@@ -52,33 +52,6 @@ std::string frequency(double hz, char decimal) {
                         : format::withUnit(format::number(hz, 0, false, decimal), "Hz");
 }
 
-/// Lignes d'au plus `width` pixels, coupées aux espaces ; au-delà de `maxLines`, la dernière est raccourcie.
-std::vector<std::string> wrap(Canvas& c, const std::string& text, float width, TextStyle style, std::size_t maxLines) {
-    std::vector<std::string> lines;
-    std::string line;
-    std::size_t start = 0;
-    while (start <= text.size()) {
-        std::size_t end = text.find(' ', start);
-        if (end == std::string::npos) end = text.size();
-        const std::string word = text.substr(start, end - start);
-        const std::string candidate = line.empty() ? word : line + " " + word;
-        if (!line.empty() && c.textWidth(candidate.c_str(), style) > width) {
-            lines.push_back(line);
-            line = word;
-        } else {
-            line = candidate;
-        }
-        start = end + 1;
-    }
-    if (!line.empty()) lines.push_back(line);
-    if (lines.size() > maxLines) {
-        std::string rest = lines[maxLines - 1];
-        for (std::size_t k = maxLines; k < lines.size(); ++k) rest += " " + lines[k];
-        lines.resize(maxLines);
-        lines.back() = draw::truncate(c, rest, width, style);
-    }
-    return lines;
-}
 }  // namespace
 
 void PresetView::prepare(double sampleRate, int channels) {
@@ -227,7 +200,11 @@ std::vector<PresetView::Chip> PresetView::chips(const PresetLabels& l) const {
                 value = std::string(l.intonation) + " \xC3\x97" + num(c.intonation, 2);
             }
         } else if (m == "compressor") {
-            value = format::fill(l.percent, num(100.0 * e.compressor.amount, 0));
+            // Nivellement KlubBot (dosage) et compression classique (taux) : chacune seulement si elle agit.
+            const std::string ratio = num(e.compressor.ratio, 1) + ":1";
+            if (e.compressor.ratio > 1.0 && e.compressor.amount <= 0.0) value = ratio;
+            else value = format::fill(l.percent, num(100.0 * e.compressor.amount, 0)) +
+                         (e.compressor.ratio > 1.0 ? " \xC2\xB7 " + ratio : std::string());
         } else if (m == "filter") {
             value = frequency(e.filter.frequencyHz, l.decimal);
         } else if (m == "ringmod") {
@@ -241,6 +218,8 @@ std::vector<PresetView::Chip> PresetView::chips(const PresetLabels& l) const {
             value = frequency(e.bitcrusher.rateHz, l.decimal) + " \xC2\xB7 " + format::withUnit(num(e.bitcrusher.bits, 1), "bits");
         } else if (m == "band") {
             value = frequency(e.bandFilter.lowHz, l.decimal) + "\xE2\x80\x93" + frequency(e.bandFilter.highHz, l.decimal);
+        } else if (m == "deesser") {
+            value = frequency(e.deEsser.frequencyHz, l.decimal) + " \xC2\xB7 " + format::withUnit(num(-e.deEsser.rangeDb, 0, true), "dB");
         } else if (m == "delay") {
             value = format::withUnit(num(e.delay.timeMs, 0), "ms");
         } else if (m == "reverb") {
@@ -356,7 +335,7 @@ void PresetView::draw(Canvas& c, float width, float height, const Theme& t, cons
     std::size_t descLines = 0;
     bool quickLine = false, scaleLine = false;
     const std::vector<std::string> descText = description.empty() ? std::vector<std::string>()
-                                                                  : wrap(c, description, textWidth, TextStyle::Body, 2);
+                                                                  : draw::wrap(c, description, textWidth, TextStyle::Body, 2);
     if (!descText.empty() && room >= lhBody + 6.0f) {
         descLines = 1;
         room -= lhBody + 6.0f;

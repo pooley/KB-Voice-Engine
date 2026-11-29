@@ -170,6 +170,38 @@ private:
     double curveRange_ = 0.0;                 ///< range_ des courbes calculées
 };
 
+/// De-esser : le niveau de la bande des sifflantes (crête toutes les 10 ms, au-dessus de la fréquence réglée) avant le
+/// module et après, le seuil en tireté, et dessous, si la place le permet, la baisse mesurée de cette bande là où la
+/// voix parle. Mesures : la part de la voix réduite (de plus d'1 dB), la plus forte baisse, le seuil, la fréquence.
+class DeEsserView final : public ChainView {
+public:
+    std::vector<Metric> metrics(const ViewLabels& labels) const override;
+    std::string description(const ViewLabels& labels) const override;
+    /// Part des passages où la voix parle dont la bande des sifflantes baisse de plus d'1 dB : 0 preset, 1 réglage en cours.
+    double reducedShare(int which) const noexcept { return share_[which]; }
+    /// Plus forte baisse de la bande, réglage en cours (dB, négatif ; 0 si rien n'est réduit).
+    double maxReduction() const noexcept { return maxReduction_; }
+
+private:
+    const char* module() const noexcept override { return "deesser"; }
+    std::string effect(const ViewLabels& labels) const override;
+    void gestureStarted() override { shareBefore_ = share_[1]; }
+    void refresh(const ShadowChain& chain) override;
+    void drawPlot(Canvas& c, float left, float top, float right, float bottom, const Theme& theme,
+                  const ViewLabels& labels) override;
+
+    std::vector<double> target_[3], from_[3];  ///< bande des sifflantes (dB) : entrée, preset, réglage en cours
+    std::vector<bool> talking_;                 ///< la voix parle à ce point
+    long long first_ = -1, processed_ = -1;
+    std::uint64_t generation_[2] = {~std::uint64_t{0}, ~std::uint64_t{0}};
+    double measuredHz_ = 0.0;
+    double sampleRate_ = 48000.0;
+    long long step_ = 480;
+    double share_[2] = {0.0, 0.0};
+    double shareBefore_ = 0.0;
+    double maxReduction_ = 0.0;
+};
+
 /// Écho : ce que devient un son bref (la voix, en gris, à l'instant zéro) : chaque répétition en barre, à son temps
 /// et à son niveau (gain à 1 kHz), mesurés sur le module lui-même ; on voit le rythme des répétitions et leur
 /// extinction. La trace du preset est un repère à son niveau.

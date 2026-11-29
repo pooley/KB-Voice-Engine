@@ -37,6 +37,34 @@ inline std::string truncate(Canvas& c, const std::string& text, float width, Tex
     return ellipsis;
 }
 
+/// Lignes d'au plus `width` pixels, coupées aux espaces ; au-delà de `maxLines`, la dernière est raccourcie.
+inline std::vector<std::string> wrap(Canvas& c, const std::string& text, float width, TextStyle style, std::size_t maxLines) {
+    std::vector<std::string> lines;
+    std::string line;
+    std::size_t start = 0;
+    while (start <= text.size()) {
+        std::size_t end = text.find(' ', start);
+        if (end == std::string::npos) end = text.size();
+        const std::string word = text.substr(start, end - start);
+        const std::string candidate = line.empty() ? word : line + " " + word;
+        if (!line.empty() && c.textWidth(candidate.c_str(), style) > width) {
+            lines.push_back(line);
+            line = word;
+        } else {
+            line = candidate;
+        }
+        start = end + 1;
+    }
+    if (!line.empty()) lines.push_back(line);
+    if (lines.size() > maxLines) {
+        std::string rest = lines[maxLines - 1];
+        for (std::size_t k = maxLines; k < lines.size(); ++k) rest += " " + lines[k];
+        lines.resize(maxLines);
+        lines.back() = truncate(c, rest, width, style);
+    }
+    return lines;
+}
+
 /// Contenu du cadre commun d'une vue (voir Frame.h).
 struct FrameContent {
     std::string title;

@@ -43,8 +43,11 @@ struct FilterMonitor {
 	kbve::AudioTelemetry input;
 	/// Niveaux d'entrée et de sortie de chaque bloc (vu-mètres de la vue Preset).
 	kbve::LevelTelemetry levels;
+	/// Coût de chaque bloc traité (vue Latence et CPU).
+	kbve::LoadTelemetry load;
 	double sampleRate = 48000.0;
 	int channels = 2;
+	int latencySamples = 0; ///< latence du traitement, fixée à la création du filtre
 
 	/// Réglages en cours et valeurs enregistrées du preset, mis à jour par le fil de l'interface.
 	std::mutex mutex;

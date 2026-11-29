@@ -99,4 +99,16 @@ struct LevelFrame {
 /// Niveaux des derniers blocs (environ 10 s de blocs de 10 ms).
 using LevelTelemetry = TelemetryQueue<LevelFrame, 1024>;
 
+/// Coût d'un bloc traité par le moteur : temps de calcul (temps écoulé sur une horloge monotone, du début à la fin
+/// du traitement du bloc) et nombre d'images du bloc. Rapporté à la durée du bloc (images / fréquence), il donne
+/// la part du temps réel d'un cœur de processeur prise par cette instance. Temps écoulé et non temps processeur :
+/// une interruption du fil audio par le système compte aussi, d'où des pointes possibles ; la moyenne est fiable.
+struct LoadFrame {
+    float seconds = 0.0f;  ///< temps passé dans le moteur pour ce bloc
+    int frames = 0;        ///< images (échantillons par canal) du bloc
+};
+
+/// Coût des derniers blocs (environ 10 s de blocs de 10 ms).
+using LoadTelemetry = TelemetryQueue<LoadFrame, 1024>;
+
 }  // namespace kbve

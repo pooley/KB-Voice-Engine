@@ -501,6 +501,30 @@ inline EngineParams cleanVoice() {
     return e;
 }
 
+/// Clean Speech : la voix telle quelle, nettoyée pour la diffusion (église, école, conférence, stream). Coupe-bas à
+/// 90 Hz (souffle, bruits de pied de micro, grondement), compression classique légère (2,5:1 au-dessus de -18 dB
+/// crête, attaque 10 ms, retour 150 ms) qui tient les pointes sans écraser la voix, de-esser (sifflantes au-dessus
+/// de 6 kHz, seuil -32 dB, 6 dB au plus). Rien d'autre : ni hauteur, ni timbre, ni effet. Contrairement aux voix
+/// créatives, elle garde le niveau moyen de la voix d'origine (compensation réglée sur le corpus de référence) :
+/// on l'ajoute à un micro sans que le volume ne change.
+inline EngineParams cleanSpeech() {
+    EngineParams e = cleanVoice();
+    e.compressorEnabled = true;
+    e.compressor.amount = 0.0;  // pas de nivellement KlubBot (il remonterait le bruit de fond)
+    e.compressor.thresholdDb = -18.0;
+    e.compressor.ratio = 2.5;
+    e.compressor.classicAttackMs = 10.0;
+    e.compressor.classicReleaseMs = 150.0;
+    e.compressor.makeupDb = 5.7;
+    e.filterEnabled = true;
+    e.filter.frequencyHz = 90.0;
+    e.deEsserEnabled = true;
+    e.deEsser.frequencyHz = 6000.0;
+    e.deEsser.thresholdDb = -32.0;
+    e.deEsser.rangeDb = 6.0;
+    return e;
+}
+
 /// Bande passante d'un petit haut-parleur ou d'une ligne : `low`–`high` Hz, résonance `peakDb` à `peakHz`.
 inline void band(EngineParams& e, double low, double high, bool steep, double peakHz, double peakDb, double peakQ,
                  double outputDb) {
@@ -839,13 +863,13 @@ struct FactoryPreset {
 };
 
 /// Familles, dans l'ordre de la liste.
-inline const std::array<const char*, 5>& presetCategories() {
-    static const std::array<const char*, 5> list = {{"robots", "radio", "creatures", "lieux", "fun"}};
+inline const std::array<const char*, 6>& presetCategories() {
+    static const std::array<const char*, 6> list = {{"parole", "robots", "radio", "creatures", "lieux", "fun"}};
     return list;
 }
 
-inline const std::array<FactoryPreset, 25>& factoryPresets() {
-    static const std::array<FactoryPreset, 25> list = {{
+inline const std::array<FactoryPreset, 26>& factoryPresets() {
+    static const std::array<FactoryPreset, 26> list = {{
         {"klubbot_original", "KlubBot Original", &klubbotOriginal, "robots"},
         {"klubbot_clear", "KlubBot Clear", &klubbotClear, "robots"},
         {"assistante_douce", "Assistante douce", &assistanteDouce, "robots"},
@@ -871,6 +895,7 @@ inline const std::array<FactoryPreset, 25>& factoryPresets() {
         {"helium", "Hélium", &helium, "fun"},
         {"fete_foraine", "Fête foraine", &feteForaine, "fun"},
         {"dj_old_school", "DJ old school", &djOldSchool, "fun"},
+        {"clean_speech", "Clean Speech", &cleanSpeech, "parole"},
     }};
     return list;
 }

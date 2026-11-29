@@ -40,8 +40,8 @@ T fromDouble(double v) {
     }
 
 /// Tous les réglages exposés, module par module, dans l'ordre de la chaîne.
-inline const std::array<Parameter, 64>& parameters() {
-    static const std::array<Parameter, 64> table = {
+inline const std::array<Parameter, 73>& parameters() {
+    static const std::array<Parameter, 73> table = {
         KBVE_PARAMETER("pitch.enabled", Toggle, 0, 1, "", pitchEnabled),
         KBVE_PARAMETER("pitch.shift", Continuous, -24, 24, "st", pitch.shiftSemitones),
         KBVE_PARAMETER("pitch.formantFollow", Continuous, 0, 1, "", pitch.formantFollow),
@@ -59,6 +59,11 @@ inline const std::array<Parameter, 64>& parameters() {
         KBVE_PARAMETER("correction.syllableGap", Continuous, 0, 100, "ms", pitch.correction.syllableGapMs),
         KBVE_PARAMETER("compressor.enabled", Toggle, 0, 1, "", compressorEnabled),
         KBVE_PARAMETER("compressor.amount", Continuous, 0, 1, "", compressor.amount),
+        KBVE_PARAMETER("compressor.threshold", Continuous, -60, 0, "dB", compressor.thresholdDb),
+        KBVE_PARAMETER("compressor.ratio", Continuous, 1, 20, "", compressor.ratio),
+        KBVE_PARAMETER("compressor.attack", Continuous, 1, 100, "ms", compressor.classicAttackMs),
+        KBVE_PARAMETER("compressor.release", Continuous, 10, 1000, "ms", compressor.classicReleaseMs),
+        KBVE_PARAMETER("compressor.makeup", Continuous, 0, 24, "dB", compressor.makeupDb),
         KBVE_PARAMETER("filter.enabled", Toggle, 0, 1, "", filterEnabled),
         KBVE_PARAMETER("filter.frequency", Continuous, 20, 1000, "Hz", filter.frequencyHz),
         KBVE_PARAMETER("ringmod.enabled", Toggle, 0, 1, "", ringModulatorEnabled),
@@ -94,6 +99,10 @@ inline const std::array<Parameter, 64>& parameters() {
         KBVE_PARAMETER("band.shelfDb", Continuous, -12, 18, "dB", bandFilter.shelfDb),
         KBVE_PARAMETER("band.mix", Continuous, 0, 1, "", bandFilter.mix),
         KBVE_PARAMETER("band.outputDb", Continuous, -24, 12, "dB", bandFilter.outputDb),
+        KBVE_PARAMETER("deesser.enabled", Toggle, 0, 1, "", deEsserEnabled),
+        KBVE_PARAMETER("deesser.frequency", Continuous, 2000, 12000, "Hz", deEsser.frequencyHz),
+        KBVE_PARAMETER("deesser.threshold", Continuous, -60, 0, "dB", deEsser.thresholdDb),
+        KBVE_PARAMETER("deesser.range", Continuous, 0, 24, "dB", deEsser.rangeDb),
         KBVE_PARAMETER("delay.enabled", Toggle, 0, 1, "", delayEnabled),
         KBVE_PARAMETER("delay.time", Continuous, 20, 2000, "ms", delay.timeMs),
         KBVE_PARAMETER("delay.feedback", Continuous, 0, 0.95, "", delay.feedback),

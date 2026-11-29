@@ -1,9 +1,9 @@
 # Les effets
 
-KB Voice Engine enchaîne dix effets, toujours dans le même ordre :
+KB Voice Engine enchaîne onze effets, toujours dans le même ordre :
 
 **Hauteur** (et sa correction) → **Compresseur** → **Coupe-bas** → **Modulateur en anneau** → **Résonateur** →
-**Saturation** → **Bitcrusher** → **Filtre de bande** → **Écho** → **Réverbération**
+**Saturation** → **Bitcrusher** → **Filtre de bande** → **De-esser** → **Écho** → **Réverbération**
 
 Un preset allume les effets dont il a besoin et règle chacun d'eux. Dans OBS, le **mode avancé** de la fenêtre du
 filtre montre chaque effet dans sa carte : la case du titre l'active ou le coupe, **Régler ▸** affiche ses
@@ -24,6 +24,7 @@ réplique.
 - [Saturation](#saturation)
 - [Bitcrusher](#bitcrusher)
 - [Filtre de bande](#filtre-de-bande)
+- [De-esser](#de-esser)
 - [Écho](#écho)
 - [Réverbération](#réverbération)
 - [Timbre (toute la chaîne)](#timbre-toute-la-chaîne)
@@ -102,18 +103,26 @@ KlubBot Original, KlubBot Clear, Assistante douce, Roger Roger, Centurion de chr
 ## Compresseur
 
 Il rapproche les passages forts et les passages faibles : la voix devient plus égale, plus « radio », et ne se
-perd pas derrière la musique ou le jeu.
+perd pas derrière la musique ou le jeu. Il fait deux choses, qui s'additionnent :
 
-**Réglages** — *Dosage* : de 0 (aucun effet) à 1 (compression complète).
+- le **nivellement** de KlubBot, une courbe qui remonte nettement les passages faibles et tasse les forts. C'est lui
+  qui donne aux robots leur voix pleine et constante ; il remonte aussi le bruit de fond ;
+- la **compression classique** : au-dessus du seuil, la voix ne monte plus que d'1 dB pour *taux* dB (coude doux).
+  Elle ne remonte jamais les passages faibles : c'est celle d'une voix naturelle (Clean Speech).
+
+**Réglages** — *Nivellement (courbe KlubBot)*, de 0 (aucun) à 1 (complet). Compression classique : *Seuil*, *Taux*
+(1 = aucune ; seuil, attaque et retour sont alors grisés), *Attaque*, *Retour*. *Gain de compensation* : remonte
+toute la voix après le compresseur.
 
 ![Vue du compresseur](images/panneau/compresseur.png)
 
 **Dans le panneau** — En haut, l'enveloppe de la voix (son niveau toutes les 10 ms) avant et après le compresseur.
 En dessous, le **gain appliqué** : sous 0 dB le compresseur baisse la voix, au-dessus il la remonte. Mesures :
-l'écart entre passages forts et faibles (avant → après), la plus forte réduction, le gain moyen, le dosage.
+l'écart entre passages forts et faibles (avant → après), la plus forte réduction, le gain moyen, le nivellement.
+Le gain appliqué compte les deux compressions et la compensation.
 
-**Utilisé par** — tous les robots ; Vieille radio, Téléphone, Talkie-walkie, Mégaphone, Géant, Démon, Stade, Fête
-foraine, DJ old school.
+**Utilisé par** — Clean Speech (compression classique seule) ; tous les robots ; Vieille radio, Téléphone,
+Talkie-walkie, Mégaphone, Géant, Démon, Stade, Fête foraine, DJ old school.
 
 ## Coupe-bas
 
@@ -127,7 +136,7 @@ Il retire le grave sous une fréquence (12 dB par octave) : la voix s'allège, p
 entre : on voit quelle part de la voix est coupée. La fréquence de coupure est repérée sur l'axe. Mesures : la
 coupure, puis l'effet par zone (« Graves −16 dB »).
 
-**Utilisé par** — tous les robots.
+**Utilisé par** — Clean Speech ; tous les robots.
 
 ## Modulateur en anneau
 
@@ -209,6 +218,28 @@ finesse), *Brillance* (à partir de, gain), *Dosage*, *Gain de sortie*.
 repérées sur l'axe (ici, la bande d'un téléphone). Mesures : la bande, puis l'effet par zone.
 
 **Utilisé par** — presque tous les presets : il donne la couleur finale et ramène chaque voix au même niveau.
+
+## De-esser
+
+Il adoucit les sifflantes (« s », « ch », « z ») quand elles ressortent trop, sans toucher au reste de la voix.
+C'est un module dynamique, qui n'agit que pendant les sifflantes, et pas un simple égaliseur.
+
+Les canaux mélangés passent dans un passe-haut à la fréquence réglée. Quand la crête de cette bande dépasse le seuil,
+une étagère d'aigus baisse la bande : 1 dB de plus pour 4 dB de dépassement, sans aller au-delà de la réduction
+maximale, en 1 ms ; elle la relâche en 60 ms. Le grave et le médium ne bougent pas, et sans sifflante au-dessus du
+seuil, la voix passe exactement telle quelle. Sans latence. Il vient après le filtre de bande, qui peut relever les
+aigus, et avant l'écho et la réverbération, pour ne pas étaler les sifflantes.
+
+**Réglages** — *Fréquence* (début de la bande des sifflantes, 5 à 8 kHz pour la plupart des voix), *Seuil*,
+*Réduction max*.
+
+![Vue du de-esser](images/panneau/de-esser.png)
+
+**Dans le panneau** — Le niveau de la bande des sifflantes (crête toutes les 10 ms) avant et après le de-esser, et le
+seuil en tireté ; en dessous, la baisse mesurée de cette bande là où la voix parle. Mesures : la part de la voix
+réduite (de plus d'1 dB), la plus forte baisse, le seuil, la fréquence.
+
+**Utilisé par** — Clean Speech.
 
 ## Écho
 

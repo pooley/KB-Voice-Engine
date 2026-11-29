@@ -19,6 +19,7 @@ Engine::Engine() {
     chain_.add(saturator_);
     chain_.add(bitcrusher_);
     chain_.add(bandFilter_);
+    chain_.add(deEsser_);
     chain_.add(delay_);
     chain_.add(reverb_);
     mix_.snap(1.0);  // réglages d'ensemble par défaut, avant tout setParams()
@@ -61,7 +62,11 @@ void Engine::setParams(const EngineParams& params) noexcept {
     pitch_.setParams(pitch);
 
     CompressorParams compressor = params.compressor;
-    if (!params.compressorEnabled) compressor.amount = 0.0;
+    if (!params.compressorEnabled) {  // ni courbe, ni compression classique, ni compensation
+        compressor.amount = 0.0;
+        compressor.ratio = 1.0;
+        compressor.makeupDb = 0.0;
+    }
     compressor_.setParams(compressor);
 
     FilterParams filter = params.filter;
@@ -94,6 +99,10 @@ void Engine::setParams(const EngineParams& params) noexcept {
     BandFilterParams bandFilter = params.bandFilter;
     if (!params.bandFilterEnabled) bandFilter.mix = 0.0;
     bandFilter_.setParams(bandFilter);
+
+    DeEsserParams deEsser = params.deEsser;
+    if (!params.deEsserEnabled) deEsser.rangeDb = 0.0;  // aucune réduction : la voix passe telle quelle
+    deEsser_.setParams(deEsser);
 
     DelayParams delay = params.delay;
     if (!params.delayEnabled) delay.mix = 0.0;  // répétitions muettes : la voix passe telle quelle
@@ -145,7 +154,7 @@ void Engine::run(float* const* channels, int numChannels, int numFrames, float* 
 
 const char* Engine::stageModule(int stage) noexcept {
     static const char* const names[kStages] = {"pitch",     "compressor", "filter",     "ringmod", "resonator",
-                                               "saturator", "bitcrusher", "band",       "delay",   "reverb"};
+                                               "saturator", "bitcrusher", "band",       "deesser", "delay",   "reverb"};
     return stage >= 0 && stage < kStages ? names[stage] : "";
 }
 

@@ -82,7 +82,7 @@ std::vector<Metric> EnvelopeView::metrics(const ViewLabels& l) const {
     return {{l.gap, format::withUnit(db(gap_[2], false), l.db), db(gap_[0], false), ""},
             {l.maxReduction, format::withUnit(db(maxReduction_, true), l.db), "", ""},
             {l.gain, format::withUnit(db(meanGain_, true), l.db), "", ""},
-            {l.amount, percent(current().compressor.amount),
+            {l.leveling, percent(current().compressor.amount),
              previousOf("compressor.amount", percent(initial().compressor.amount)), "compressor.amount"}};
 }
 

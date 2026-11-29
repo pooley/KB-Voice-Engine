@@ -1,0 +1,257 @@
+# Roadmap
+
+Le plan des prochaines versions de KB Voice Engine. Il part du code tel qu'il est (audit du 29 novembre 2026) et des
+retours d'utilisateurs, notamment du monde de la diffusion : églises, écoles, petites structures de stream. Le
+[README](../README.md#roadmap) en donne le résumé. Cette page donne, pour chaque fonctionnalité, sa raison, ses
+dépendances, sa complexité, ses critères d'acceptation et ses risques.
+
+Ce qui ne change pas d'une version à l'autre :
+
+- Le son, le format des fichiers et les mesures sont dans le cœur C++ (`core/`), portable et sans dépendance : ils
+  sont écrits une seule fois, pour le filtre OBS aujourd'hui et pour le plugin VST3 demain. Chaque hôte n'a qu'une
+  couche mince.
+- Dans le fil audio : aucune allocation, aucun verrou, aucune attente.
+- Aucune valeur estimée n'est présentée comme une mesure.
+- Une fonctionnalité n'est « terminée » qu'implémentée et testée : tests du cœur et des vues, banc d'essai du filtre
+  OBS pour l'intégration.
+
+## Où en est chaque version
+
+| Version | Contenu | État |
+|---|---|---|
+| 0.1.0 | filtre OBS (Windows), 25 voix, dix effets, mode simple et avancé, presets personnels, panneau | publiée |
+| 0.2.0 | diffusion : Clean Speech, de-esser, compression classique, latence et CPU, export et import des presets | publiée ; retours en cours |
+| 0.3 | plugin VST3 | prévue |
+
+## Ce que l'audit a trouvé
+
+Avant la version 0.2 :
+
+- **Latence** : le moteur connaissait déjà sa latence exacte (1049 échantillons à 44,1 kHz, soit 23,8 ms : deux
+  périodes de 85 Hz pour l'analyse de hauteur, plus 8 échantillons pour le compresseur ; la même durée à toute
+  fréquence). Il la compensait en interne pour mélanger voix d'origine et voix traitée sans effet de phase. Elle
+  n'apparaissait que dans le journal d'OBS et dans la documentation (« environ 24 ms »), jamais dans le panneau.
+- **CPU** : aucune mesure. Seul l'outil en ligne de commande chronométrait un rendu complet.
+- **Presets** : les presets personnels étaient enregistrés dans `presets.json` (créer, enregistrer, supprimer), sans
+  export, sans import, sans numéro de version. Le son d'un preset tient entièrement dans les réglages de la table
+  (`core/include/kbve/Parameters.h`) : c'est elle qu'un fichier doit transporter.
+- **Compresseur** : une seule courbe, le nivellement de KlubBot, qui remonte les passages faibles de près de 15 dB.
+  Seul son dosage était réglable. Impossible, donc, de faire une compression légère qui ne remonte pas le bruit de
+  fond.
+- **Coupe-bas** : un passe-haut de 12 dB par octave, utilisable tel quel pour la parole.
+- **De-esser** : absent.
+- Un bug trouvé en passant : l'empreinte qui décide de redessiner la fenêtre quand un réglage devient actif ou grisé
+  ne couvrait que les 32 premiers réglages. Corrigé en 0.2.
+
+## Version 0.2.0 — la diffusion (publiée)
+
+L'ordre suit les dépendances. Viennent d'abord ce qui sert à tous les presets sans toucher au son (latence, CPU) et
+le format des presets, puis les traitements (compression classique, de-esser), enfin Clean Speech, qui en dépend.
+
+### Latence lisible dans le panneau — terminé
+
+- **Pourquoi** : en diffusion, la synchronisation entre la voix et l'image compte. L'utilisateur doit savoir ce
+  que le filtre ajoute, et le distinguer de ce qui vient d'OBS.
+- **Ce qui est fait** : une vue **Latence et CPU** dans le panneau.
+  - La latence du traitement est donnée en millisecondes et en échantillons, étiquetée « exacte, fixée par le
+    moteur ».
+  - La partie OBS est séparée. La taille des blocs audio reçus est étiquetée « mesuré ». Le décalage de
+    synchronisation de la source et le tampon audio d'OBS sont étiquetés « réglage » : valeur fixe, ou plafond
+    s'il varie. OBS ne publie pas la valeur du moment de son tampon, et la vue le dit.
+  - Rien n'est additionné. Un conseil donne le décalage de synchronisation qui compense le filtre (−24 ms) ; quand
+    il est réglé, la vue le reconnaît.
+- **Dépendances** : la latence du moteur (existante) ; l'API d'OBS (`obs_get_audio_info2`,
+  `obs_source_get_sync_offset`).
+- **Complexité** : faible.
+- **Critères d'acceptation** (tests des vues) :
+  - la latence affichée est celle du moteur, étiquetée exacte ;
+  - chaque valeur d'OBS est étiquetée mesurée ou réglage, aucune n'est estimée ni additionnée ;
+  - le conseil de compensation reconnaît un décalage déjà réglé ;
+  - aucun texte ne déborde à 320, 420 et 560 px.
+- **Risques** : les latences hors de portée du plugin (pilote, périphérique, écoute de contrôle) ne sont pas
+  affichées. C'est voulu : la vue montre ce qu'elle sait.
+
+### Coût CPU de chaque filtre — terminé
+
+- **Pourquoi** : sur une machine modeste, savoir ce que coûte chaque instance du filtre.
+- **Ce qui est fait** :
+  - Le moteur mesure le temps de traitement de chaque bloc : deux lectures d'une horloge monotone, seulement si
+    l'hôte le demande.
+  - Les mesures passent au panneau par une file sans verrou.
+  - La vue montre la part du temps réel d'un cœur (moyenne sur 1 s, pointe sur 3 s) et le temps de calcul d'un
+    bloc.
+- **Dépendances** : la file de mesures du cœur (existante).
+- **Complexité** : moyenne.
+- **Critères d'acceptation** (tests du cœur et des vues) :
+  - le son est identique au bit près, avec ou sans mesure ;
+  - aucune allocation ni verrou dans le fil audio ;
+  - l'horloge est remplaçable, ce qui rend la mesure testable exactement ;
+  - moyenne et pointe sont justes sur des blocs connus, et une mesure invalide est ignorée.
+- **Risques** : la mesure compte le temps écoulé, pas le temps processeur. Une interruption par le système compte
+  aussi, d'où des pointes possibles ; la vue le dit. Seul le moteur est mesuré : la couche OBS autour est
+  négligeable.
+
+### Export et import des presets — terminé
+
+- **Pourquoi** : garder ses réglages, les partager, les transférer d'une machine à l'autre.
+- **Ce qui est fait** :
+  - **Format** : le format de fichier est dans le cœur (`core/include/kbve/PresetFile.h`), commun à tous les
+    hôtes. C'est du JSON lisible, extension `.kbvoice`, avec un identifiant de format et un numéro de version.
+  - **Boutons** : en mode avancé, la fenêtre du filtre propose **Exporter ce preset…** (avec ses retouches),
+    **Exporter mes presets…** (tous les presets personnels dans un fichier) et **Importer des presets…**.
+  - **Scripts** : les mêmes actions sont des appels du filtre (`kbve_export_presets`, `kbve_import_presets`).
+- **Règles de sûreté** :
+  - un import n'ajoute que des presets personnels ;
+  - un nom déjà pris reçoit « (2) », « (3) »… : aucun preset n'est remplacé ;
+  - un preset qui porte le nom d'un preset d'usine devient un preset personnel, et l'usine ne bouge pas.
+- **Vérification à l'import** :
+  - format et version reconnus : un fichier d'une version plus récente est refusé, avec la raison ;
+  - réglages inconnus ignorés ;
+  - valeurs hors plage ramenées dans leur plage ;
+  - réglages absents pris dans les valeurs de base ;
+  - noms nettoyés, taille et imbrication bornées ;
+  - le compte rendu dit tout cela.
+
+  L'import lit aussi le fichier `presets.json` du filtre, pour transférer tous ses presets d'un coup.
+- **Dépendances** : la table des réglages ; l'API de fichiers d'OBS ; Qt pour les fenêtres de choix de fichier.
+- **Complexité** : moyenne.
+- **Critères d'acceptation** :
+  - tests du cœur :
+    - aller-retour exact de tous les presets d'usine ;
+    - chaque refus et chaque remarque ;
+    - caractères échappés et UTF-8 ;
+  - banc OBS :
+    - export du preset en cours et de tous les presets ;
+    - import, renommage au réimport, protection des presets d'usine ;
+    - fichiers refusés.
+- **Risques** : les fenêtres de choix de fichier et de compte rendu (Qt) ne sont pas testées automatiquement (le
+  banc passe par les appels du filtre) : elles demandent une validation à la main. Les réglages rapides (intensité,
+  décalage de hauteur, volume) ne font pas partie des presets, et donc pas des fichiers.
+
+### Compression classique — terminé
+
+- **Pourquoi** : la « compression légère » de la parole doit tenir les pointes sans remonter le bruit de fond, ce
+  que le nivellement de KlubBot ne sait pas faire.
+- **Ce qui est fait** :
+  - Le compresseur gagne une compression classique, qui s'ajoute au nivellement (en dB) : seuil, taux, attaque,
+    retour, coude doux de 6 dB, et un gain de compensation.
+  - Avec un taux de 1 (valeur par défaut), rien n'est calculé : tous les presets existants sonnent au bit près
+    comme avant.
+  - Dans la fenêtre, seuil, attaque et retour sont grisés tant que le taux vaut 1.
+- **Dépendances** : le compresseur existant (détection par tranches de 8 échantillons).
+- **Complexité** : moyenne.
+- **Critères d'acceptation** (tests du cœur et banc OBS) :
+  - courbe statique exacte ;
+  - un son tenu à −6 dB ressort vers −15 dB (seuil −18 dB, taux 4) ;
+  - sous le seuil, la voix passe intacte, au gain de compensation près ;
+  - indépendante du découpage en blocs ;
+  - neutralisée quand le module est coupé ;
+  - réglages grisés comme prévu.
+- **Risques** : le compresseur est placé avant le coupe-bas dans la chaîne, comme dans la voix de KlubBot. Un fort
+  grondement peut donc déclencher la compression. Avec une compression légère, l'effet reste faible. Changer
+  l'ordre des modules serait une refonte du moteur (voir « Plus tard »).
+
+### De-esser — terminé
+
+- **Pourquoi** : les sifflantes (« s », « ch ») agressent à l'écoute, surtout une fois la voix compressée ou
+  éclaircie.
+- **Ce qui est fait** : un vrai module DSP dynamique, et non un simple égaliseur.
+  - Détection par un passe-haut sur les canaux mélangés.
+  - Réduction d'une étagère d'aigus qui suit la crête de la bande des sifflantes : 1 dB de plus pour 4 dB de
+    dépassement, sans aller au-delà de la réduction maximale ; attaque de 1 ms, retour de 60 ms.
+  - Sans latence ; tant qu'aucune sifflante ne dépasse le seuil, la voix passe au bit près.
+  - Placé après le filtre de bande (qui peut relever les aigus) et avant l'écho et la réverbération (pour ne pas
+    étaler les sifflantes). Il a sa vue dans le panneau.
+- **Dépendances** : les filtres biquadratiques du cœur ; la chaîne d'ombre des vues.
+- **Complexité** : élevée (nouveau module, nouvelle vue, nouvel étage de la chaîne).
+- **Critères d'acceptation** (tests du cœur et des vues) :
+  - le grave et le médium restent intacts ;
+  - une sifflante forte est réduite exactement de l'étagère attendue ;
+  - après la sifflante, la voix revient au bit près ;
+  - indépendant du découpage en blocs ; silence en entrée, silence en sortie ; aucune valeur non finie sur une
+    entrée extrême ;
+  - la vue montre la baisse là où passent les sifflantes, et plus rien avec une réduction maximale nulle.
+- **Risques** : le seuil est absolu, il dépend donc du niveau d'entrée (le compresseur placé avant aide). Pendant
+  une réduction, l'étagère baisse aussi les aigus qui ne sont pas des sifflantes, brièvement.
+
+### Clean Speech — terminé
+
+- **Pourquoi** : un traitement de la voix simple et immédiatement exploitable pour la diffusion. C'est la demande
+  des églises et des écoles.
+- **Ce qui est fait** : un preset d'usine, **Clean Speech**, premier de la famille **Voix et parole** (« Voice &
+  Speech »), en tête de liste. Il enchaîne :
+  - un coupe-bas à 90 Hz ;
+  - une compression classique légère : 2,5:1 au-dessus de −18 dB crête, attaque de 10 ms, retour de 150 ms, sans
+    nivellement KlubBot ;
+  - un de-esser : 6 kHz, seuil −32 dB, 6 dB au plus.
+
+  Rien d'autre.
+- **Mesures sur le corpus de référence** :
+  - niveau moyen identique à celui de la voix d'origine (−20,7 dBFS) ;
+  - crête de −0,5 à −2,4 dBFS ;
+  - le de-esser agit pendant environ 10 % du temps de parole, et les sifflantes les plus fortes perdent environ
+    3 dB.
+- **Dépendances** : la compression classique et le de-esser.
+- **Complexité** : faible, une fois ces deux modules faits.
+- **Critères d'acceptation** (tests du cœur et banc OBS) :
+  - seuls ces trois modules sont actifs ;
+  - le preset est retrouvé à l'identique depuis la table des réglages ;
+  - sous le seuil, le gain est exactement celui de la compensation ;
+  - le grave sous le coupe-bas est atténué ;
+  - la description et la famille sont traduites, et la famille est en tête de liste.
+- **Risques** : le preset a été réglé sur une voix de synthèse. Sur un vrai micro (bruit de pièce, niveau plus
+  faible), le seuil de −18 dB peut ne pas être atteint. À valider sur de vrais micros.
+
+### À suivre après la 0.2.0
+
+- **Retours d'utilisation dans OBS**, sur ce que les tests automatiques ne couvrent pas :
+  - les fenêtres d'export et d'import (Qt) ;
+  - les vues De-esser et Latence et CPU du panneau, en direct ;
+  - Clean Speech sur de vrais micros (niveau, seuil de la compression).
+- **Captures** de la fenêtre du filtre pour la documentation.
+
+## Version 0.3 — plugin VST3 (prévue)
+
+- **Pourquoi** : utiliser le moteur dans n'importe quel logiciel audio. Un hôte VST3 compense la latence que le
+  plugin lui déclare, ce qu'OBS ne fait pas.
+- **Déjà prêt** :
+  - le cœur portable (son, presets, latence, mesure du coût) ;
+  - le format de presets commun : les mêmes fichiers `.kbvoice` passeront d'OBS au VST3 ;
+  - les vues, dessinées sur une surface abstraite.
+- **Dépendances** : le SDK VST3 (licence à vérifier au moment du choix) ; une surface de dessin pour l'interface
+  du plugin ; l'état du plugin, enregistré au format des presets.
+- **Complexité** : élevée.
+- **Critères d'acceptation** :
+  - même son que le filtre OBS au bit près, à réglages égaux ;
+  - latence déclarée à l'hôte ;
+  - mêmes fichiers de presets ;
+  - les vues du panneau dans l'interface du plugin.
+- **Risques et décision à prendre** : le choix de la bibliothèque d'interface. Qt est lourd dans un plugin ; les
+  autres options sont une bibliothèque d'interface de plugins ou un dessin natif.
+
+## Plus tard (prévu, sans version)
+
+- **D'autres voix « Voix et parole »** (Warm Voice, Broadcast, Soft Spoken, Clear & Present) : une à une, et
+  seulement si chacune a une signature reconnaissable à l'écoute. Pas de presets qui ne seraient que des variantes
+  de compression et d'égalisation. Décision au cas par cas, après les retours sur Clean Speech.
+- **Porte de bruit ou expandeur**, pour baisser le bruit de pièce entre les phrases. C'est une demande probable en
+  diffusion, et ce serait un nouveau module. Décision produit.
+- **Sonie (LUFS) dans le panneau**, utile en diffusion. Elle demande une pondération et des fenêtres de 400 ms et
+  3 s ; la mesure irait dans le cœur, l'affichage dans les vues.
+- **Ordre des modules réglable**, par exemple le coupe-bas avant le compresseur pour la parole. C'est une refonte du
+  moteur, pas justifiée tant que la compression légère suffit.
+- **Compilation automatique des versions** (GitHub Actions) ; **filtre OBS pour macOS et Linux**.
+
+## Décisions en attente
+
+Documentées ici plutôt qu'implémentées arbitrairement :
+
+1. **Niveau de Clean Speech** : il garde celui de la voix d'origine (choix actuel : on l'ajoute à un micro sans
+   que le volume ne change), alors que les voix créatives sont toutes alignées sur KlubBot, environ 6,7 dB plus
+   bas sur le corpus.
+2. **Place de la famille Voix et parole** : en tête de la liste (choix actuel). Le preset des filtres neufs reste
+   KlubBot Original.
+3. **Seuil du de-esser** : absolu (choix actuel), ou relatif au niveau de la voix, plus robuste aux différences
+   d'entrée mais plus complexe.
+4. **Compensation de latence** : le panneau donne le décalage à régler (choix actuel). Le régler automatiquement
+   changerait un réglage de la source, ce qui revient à l'utilisateur.
