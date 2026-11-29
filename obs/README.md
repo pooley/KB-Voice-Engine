@@ -30,26 +30,40 @@ charger.
 
 Dans les filtres d'une source audio : **+** → **KB Voice Engine**.
 
+La fenêtre s'ouvre en **mode simple** : on choisit un preset, puis on dose avec les **réglages rapides**. La case
+**Mode avancé** ajoute chaque module et la création de presets perso ; les réglages rapides restent actifs.
+
+- **Réglages rapides**, par-dessus le preset (ils n'en font pas partie : ils restent quand on change de preset, et
+  ne le marquent pas « modifié ») :
+  - **Intensité** : part de l'effet, de 0 % (voix d'origine) à 100 % (voix du preset) ; la voix d'origine est
+    retardée comme la voix traitée, pour un mélange sans effet de phase ;
+  - **Décalage de hauteur** : en demi-tons, ajouté à la transposition du preset ;
+  - **Volume** : volume de sortie du filtre.
 - Cadre **Preset**, comme dans un plugin audio :
-  - la liste propose les presets d'usine (KlubBot Original, Assistante douce, Roger Roger, Centurion de chrome,
-    Exterminator, GLaGLa, AL, MUR-e), puis vos presets « (perso) » ; choisir un preset remplit tous les
-    réglages, et toute retouche le marque « — modifié » ;
+  - la liste range les presets d'usine par famille — **Robots** (KlubBot Original, Assistante douce, Roger Roger,
+    Centurion de chrome, Exterminator, GLaGLa, AL, MUR-e), **Radio et téléphone** (Vieille radio, Téléphone,
+    Talkie-walkie, Mégaphone), **Créatures** (Alien, Géant, Lutin, Démon), **Fun** (Console 8 bits, Hélium) —,
+    puis **Mes presets** (vos presets « (perso) ») ; choisir un preset remplit tous les réglages, et toute
+    retouche le marque « — modifié » ;
   - **Annuler les modifications** (actif dès qu'une retouche existe) revient aux valeurs enregistrées ;
-  - **Enregistrer les modifications dans « … »** (presets perso seulement : ceux d'usine ne changent pas) ;
-  - **Supprimer « … »** (presets perso seulement, deux clics ; le son ne change pas) ;
-  - **Nom du nouveau preset** + **Créer le preset avec ces réglages** : nouveau preset perso (un nom déjà pris
-    reçoit un numéro ; aucun preset n'est remplacé) ;
+  - en mode avancé seulement :
+    - **Enregistrer les modifications dans « … »** (presets perso seulement : ceux d'usine ne changent pas) ;
+    - **Supprimer « … »** (presets perso seulement, deux clics ; le son ne change pas) ;
+    - **Nom du nouveau preset** + **Créer le preset avec ces réglages** : nouveau preset perso (un nom déjà
+      pris reçoit un numéro ; aucun preset n'est remplacé) ;
   - filet de sécurité : des retouches abandonnées (changement de preset, annulation) sont gardées dans le preset
     « Réglages précédents (perso) ».
   Les presets perso sont dans `presets.json`, dossier `plugin_config/kb-voice-engine` de la configuration
   d'OBS, et servent à toutes les sources.
-- Les modules en accordéon, dans l'ordre de la chaîne : **Hauteur**, **Correction de hauteur**, **Compresseur**,
+- En mode avancé, les modules en accordéon, dans l'ordre de la chaîne : **Hauteur**, **Correction de hauteur**, **Compresseur**,
   **Coupe-bas**, **Modulateur en anneau**, **Résonateur**, **Saturation**, **Bitcrusher**, **Filtre de bande**.
   - La case du titre montre et change l'état du module (actif ou coupé), même replié.
-  - **Régler ▸** déplie ses curseurs (le module ouvert jusque-là se replie) ; **Replier ▴** les range. Les
-    curseurs règlent le son en direct et sans clic.
+  - **Régler ▸**, sur la ligne du titre à droite, déplie ses curseurs (le module ouvert jusque-là se replie) ;
+    **Replier ▴**, au même endroit, les range. Replié, un module tient sur une ligne. Les curseurs règlent le
+    son en direct et sans clic.
   - Le panneau d'affichage suit : il montre la vue du module ouvert.
-  - Un module coupé a son contenu grisé (comportement d'OBS) : on l'active pour le régler.
+  - Un module coupé se déplie aussi, mais son contenu est grisé (comportement d'OBS) : on l'active pour le
+    régler.
 
 Latence : environ 24 ms (OBS ne la compense pas, comme pour tout filtre audio).
 

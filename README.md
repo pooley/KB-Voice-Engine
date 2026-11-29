@@ -24,10 +24,19 @@ d'autres voix de robots, à essayer et à détourner.
 | Exterminator | robot menaçant et théâtral, rauque et grésillant | en cours |
 | GLaGLa | intelligence artificielle froide, à la diction chantée | en cours |
 | AL | ordinateur de bord qui parle par l'interphone | en cours |
-| MUR-e | petit robot attachant, clair et électronique | en cours |
+| MUR-e | petite créature électronique qui gazouille | en cours |
+
+Et pour d'autres usages que les robots :
+
+| Famille | Presets | État |
+|---|---|---|
+| Radio et téléphone | Vieille radio, Téléphone, Talkie-walkie, Mégaphone | nouveaux |
+| Créatures | Alien, Géant, Lutin, Démon | nouveaux |
+| Fun | Console 8 bits, Hélium | nouveaux |
 
 À part KlubBot Original et Roger Roger, les voix sont en cours de réglage (*work in progress*) : elles
-fonctionnent, mais elles vont encore évoluer. Je mets le dépôt à jour rapidement avec les nouveautés.
+fonctionnent, mais elles vont encore évoluer. Toutes sortent au même niveau : changer de preset ne fait pas
+sauter le volume. Je mets le dépôt à jour rapidement avec les nouveautés.
 
 Chaque preset est un point de départ : dans OBS, tous les réglages du moteur sont accessibles, et vos
 propres réglages s'enregistrent comme presets personnels.
@@ -51,7 +60,8 @@ qu'on vient de bouger est expliqué avec son effet mesuré. Pensées pour un pan
 
 ## Où en est le projet
 
-- **Filtre OBS natif** (Windows) : disponible, voir [obs/README.md](obs/README.md).
+- **Filtre OBS natif** (Windows) : disponible, voir [obs/README.md](obs/README.md). Mode simple par défaut (un
+  preset, puis intensité, décalage de hauteur et volume) ; mode avancé pour régler chaque module.
 - **Plugins autonomes** (VST3, puis d'autres formats) : en développement, pour utiliser le moteur dans n'importe quel logiciel audio.
 
 ## Vos retours

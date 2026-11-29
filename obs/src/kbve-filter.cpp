@@ -35,6 +35,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <obs-module.h>
 #include <util/platform.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -55,10 +56,16 @@ constexpr const char *kSettingPreset = "preset";
 constexpr const char *kSettingLoadedPreset = "loaded_preset";  // preset dont les valeurs ont été chargées
 constexpr const char *kSettingNewName = "preset_name";         // nom du preset à créer
 constexpr const char *kSettingOpenModule = "open_module";      // module déplié dans la fenêtre ("" = aucun)
+constexpr const char *kSettingAdvanced = "advanced";           // mode avancé : modules et presets personnels
+// Réglages rapides, par-dessus le preset (ils n'en font pas partie et restent quand on change de preset).
+constexpr const char *kQuickIntensity = "quick.intensity"; // part de l'effet, en %
+constexpr const char *kQuickPitch = "quick.pitch";         // décalage de hauteur, en demi-tons
+constexpr const char *kQuickVolume = "quick.volume";       // volume de sortie, en dB
 constexpr const char *kOpenPrefix = "open.";                   // bouton « Régler / Replier » : « open.<module> »
 constexpr const char *kNotesId = "correction.notes";
 constexpr const char *kMonotoneId = "correction.monotone";
 constexpr const char *kUserPrefix = "user:";  // presets personnels : « user:<nom> »
+constexpr const char *kCategoryPrefix = "category:"; // titres de familles dans la liste (jamais choisis)
 constexpr const char *kPresetsFile = "presets.json";
 // Redessin de la fenêtre après une retouche, une fois les gestes finis : il remplace tous les curseurs, et
 // interromprait un curseur encore tenu ou une valeur en cours de saisie.
@@ -148,6 +155,26 @@ kbve::EngineParams readParams(obs_data_t *settings)
 		}
 		kbve::setParameter(e, p, v);
 	}
+	return e;
+}
+
+/// Réglages envoyés au moteur : ceux du preset (éventuellement retouchés), plus les réglages rapides.
+kbve::EngineParams withQuickSettings(kbve::EngineParams e, obs_data_t *settings)
+{
+	const double shift = obs_data_get_double(settings, kQuickPitch);
+	if (std::fabs(shift) > 1e-9) {
+		if (!e.pitchEnabled) { // preset sans module de hauteur : il ne fait que transposer, formants gardés
+			e.pitchEnabled = true;
+			e.pitch.correctionEnabled = false;
+			e.pitch.mix = 1.0;
+			e.pitch.shiftSemitones = 0.0;
+			e.pitch.formantFollow = 0.0;
+			e.pitch.formantShiftSemitones = 0.0;
+		}
+		e.pitch.shiftSemitones = std::clamp(e.pitch.shiftSemitones + shift, -24.0, 24.0);
+	}
+	e.master.mix = std::clamp(obs_data_get_double(settings, kQuickIntensity) / 100.0, 0.0, 1.0);
+	e.master.outputDb = obs_data_get_double(settings, kQuickVolume);
 	return e;
 }
 
@@ -406,8 +433,8 @@ void refreshState(VoiceEngineFilter *f, obs_data_t *settings, const kbve::Engine
 	const bool modifiedChanged = f->modified.exchange(modified) != modified;
 	{
 		std::lock_guard<std::mutex> lock(f->monitor->mutex);
-		f->monitor->current = current;
-		f->monitor->reference = f->reference;
+		f->monitor->current = withQuickSettings(current, settings);
+		f->monitor->reference = withQuickSettings(f->reference, settings);
 		++f->monitor->version;
 	}
 	const unsigned active = activity(current);
@@ -444,7 +471,7 @@ void *filterCreate(obs_data_t *settings, obs_source_t *source)
 	f->monitor->openModule = obs_data_get_string(settings, kSettingOpenModule);
 	const kbve::EngineParams params = readParams(settings);
 	refreshState(f, settings, params);
-	f->engine.setParams(params);
+	f->engine.setParams(withQuickSettings(params, settings));
 	f->engine.prepare({sampleRate, AUDIO_OUTPUT_FRAMES, f->channels});
 	f->engine.setPitchTelemetry(&f->monitor->pitch);
 	f->engine.setInputTelemetry(&f->monitor->input);
@@ -477,7 +504,7 @@ void filterUpdate(void *data, obs_data_t *settings)
 	refreshState(f, settings, params);
 	{
 		std::lock_guard<std::mutex> lock(f->pendingMutex);
-		f->pending = params;
+		f->pending = withQuickSettings(params, settings);
 	}
 	f->hasPending.store(true, std::memory_order_release);
 }
@@ -511,6 +538,10 @@ void filterDefaults(obs_data_t *settings)
 	obs_data_set_default_string(settings, kSettingLoadedPreset, "");
 	obs_data_set_default_string(settings, kSettingNewName, "");
 	obs_data_set_default_string(settings, kSettingOpenModule, "");
+	obs_data_set_default_bool(settings, kSettingAdvanced, false);
+	obs_data_set_default_double(settings, kQuickIntensity, 100.0);
+	obs_data_set_default_double(settings, kQuickPitch, 0.0);
+	obs_data_set_default_double(settings, kQuickVolume, 0.0);
 	writeParams(settings, kbve::presets::factoryPresets()[0].make(), true);
 }
 
@@ -605,7 +636,11 @@ bool deleteClicked(obs_properties_t *, obs_property_t *, void *data)
 	return false;
 }
 
-void addPresetFrame(obs_properties_t *props, VoiceEngineFilter *f)
+/// Gestion des presets personnels (enregistrer, supprimer, créer) : en mode avancé seulement, le seul où l'on
+/// retouche les modules.
+const char *const kPresetManagement[] = {"save_preset", "delete_preset", "preset_name", "create_preset"};
+
+void addPresetFrame(obs_properties_t *props, VoiceEngineFilter *f, bool advanced)
 {
 	obs_data_t *settings = f ? obs_source_get_settings(f->context) : nullptr;
 	const std::string current = settings ? obs_data_get_string(settings, kSettingLoadedPreset) : "";
@@ -617,15 +652,26 @@ void addPresetFrame(obs_properties_t *props, VoiceEngineFilter *f)
 
 	obs_properties_t *frame = obs_properties_create();
 
-	// Liste : presets d'usine, puis personnels ; le preset en cours porte la mention « modifié ».
+	// Liste : presets d'usine par famille (titre grisé, non choisissable), puis personnels ; le preset en cours porte
+	// la mention « modifié ».
 	obs_property_t *list = obs_properties_add_list(frame, kSettingPreset, obs_module_text("Preset"),
 						       OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
+	const auto heading = [list](const std::string &key, const std::string &value) {
+		const std::string title = "\xE2\x80\x94 " + std::string(obs_module_text(key.c_str())) + " \xE2\x80\x94";
+		obs_property_list_item_disable(list, obs_property_list_add_string(list, title.c_str(), value.c_str()), true);
+	};
 	const std::string mark = obs_module_text("Preset.Modified");
-	for (const auto &p : kbve::presets::factoryPresets())
-		obs_property_list_add_string(list, (p.name + (modified && current == p.id ? mark : "")).c_str(), p.id);
+	for (const char *category : kbve::presets::presetCategories()) {
+		heading(std::string("Preset.Category.") + category, std::string(kCategoryPrefix) + category);
+		for (const auto &p : kbve::presets::factoryPresets())
+			if (std::strcmp(p.category, category) == 0)
+				obs_property_list_add_string(list, (p.name + (modified && current == p.id ? mark : "")).c_str(), p.id);
+	}
 	obs_data_t *file = loadUserPresets();
 	obs_data_array_t *users = obs_data_get_array(file, "presets");
 	const std::size_t count = users ? obs_data_array_count(users) : 0;
+	if (count > 0)
+		heading("Preset.Category.user", std::string(kCategoryPrefix) + "user");
 	for (std::size_t i = 0; i < count; ++i) {
 		obs_data_t *item = obs_data_array_item(users, i);
 		const std::string name = obs_data_get_string(item, "name");
@@ -673,8 +719,42 @@ void addPresetFrame(obs_properties_t *props, VoiceEngineFilter *f)
 	obs_property_t *create =
 		obs_properties_add_button(frame, "create_preset", obs_module_text("Preset.Create"), createClicked);
 	obs_property_set_long_description(create, obs_module_text("Preset.Create.Help"));
+	for (const char *id : kPresetManagement)
+		if (obs_property_t *p = obs_properties_get(frame, id))
+			obs_property_set_visible(p, advanced);
 
 	obs_properties_add_group(props, "preset_frame", obs_module_text("Preset.Frame"), OBS_GROUP_NORMAL, frame);
+}
+
+/// Réglages rapides : intensité, décalage de hauteur, volume.
+void addQuickFrame(obs_properties_t *props)
+{
+	obs_properties_t *frame = obs_properties_create();
+	obs_property_t *p = obs_properties_add_float_slider(frame, kQuickIntensity, obs_module_text("Quick.Intensity"),
+							    0.0, 100.0, 1.0);
+	obs_property_float_set_suffix(p, obs_module_text("Unit.Percent"));
+	obs_property_set_long_description(p, obs_module_text("Quick.Intensity.Help"));
+	p = obs_properties_add_float_slider(frame, kQuickPitch, obs_module_text("Quick.Pitch"), -12.0, 12.0, 0.5);
+	obs_property_float_set_suffix(p, obs_module_text("Unit.Semitones"));
+	obs_property_set_long_description(p, obs_module_text("Quick.Pitch.Help"));
+	p = obs_properties_add_float_slider(frame, kQuickVolume, obs_module_text("Quick.Volume"), -24.0, 12.0, 0.5);
+	obs_property_float_set_suffix(p, " dB");
+	obs_property_set_long_description(p, obs_module_text("Quick.Volume.Help"));
+	obs_properties_add_group(props, "quick_frame", obs_module_text("Quick.Frame"), OBS_GROUP_NORMAL, frame);
+}
+
+/// Mode avancé coché ou décoché : les modules et la gestion des presets personnels apparaissent ou disparaissent.
+bool advancedModified(obs_properties_t *props, obs_property_t *, obs_data_t *settings)
+{
+	const bool advanced = obs_data_get_bool(settings, kSettingAdvanced);
+	for (const kbve::Parameter &p : kbve::parameters())
+		if (endsWith(p.id, ".enabled"))
+			if (obs_property_t *group = obs_properties_get(props, p.id))
+				obs_property_set_visible(group, advanced);
+	for (const char *id : kPresetManagement)
+		if (obs_property_t *p = obs_properties_get(props, id))
+			obs_property_set_visible(p, advanced);
+	return true;
 }
 
 /// « Afficher le panneau » : le panneau KB Voice Engine, réglé sur ce filtre.
@@ -769,15 +849,22 @@ obs_properties_t *filterProperties(void *data)
 			obs_properties_add_button(props, "show_panel", obs_module_text("Dock.Show"), showPanelClicked);
 		obs_property_set_long_description(show, obs_module_text("Dock.Show.Help"));
 	}
-	addPresetFrame(props, f);
 	kbve::EngineParams current = kbve::presets::klubbotOriginal();
 	std::string open;
+	bool advanced = false;
 	if (f) {
 		obs_data_t *settings = obs_source_get_settings(f->context);
 		current = readParams(settings);
 		open = obs_data_get_string(settings, kSettingOpenModule);
+		advanced = obs_data_get_bool(settings, kSettingAdvanced);
 		obs_data_release(settings);
 	}
+	// Mode simple (par défaut) : le preset et les réglages rapides. Mode avancé : en plus, chaque module.
+	addPresetFrame(props, f, advanced);
+	addQuickFrame(props);
+	obs_property_t *mode = obs_properties_add_bool(props, kSettingAdvanced, obs_module_text("Advanced"));
+	obs_property_set_long_description(mode, obs_module_text("Advanced.Help"));
+	obs_property_set_modified_callback(mode, advancedModified);
 
 	// Accordéon : un groupe à cocher par module (son réglage « .enabled »), dans l'ordre de la chaîne. La case du
 	// titre montre et change l'état du module, ouvert ou replié. Un seul module est ouvert à la fois : ses
@@ -789,7 +876,9 @@ obs_properties_t *filterProperties(void *data)
 			const std::string module = moduleOf(p.id);
 			expanded = module == open;
 			group = obs_properties_create();
-			obs_properties_add_group(props, p.id, obs_module_text(p.id), OBS_GROUP_CHECKABLE, group);
+			obs_property_set_visible(
+				obs_properties_add_group(props, p.id, obs_module_text(p.id), OBS_GROUP_CHECKABLE, group),
+				advanced);
 			obs_property_t *toggle = obs_properties_add_button(group, (kOpenPrefix + module).c_str(),
 									   obs_module_text(expanded ? "Module.Close" : "Module.Open"),
 									   moduleClicked);

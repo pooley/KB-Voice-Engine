@@ -201,26 +201,52 @@ inline EngineParams centurionChrome() {
     return e;
 }
 
-/// Exterminator : robot menaçant et théâtral, rauque et grésillant. Voix plus grave à l'intonation exagérée
-/// (aucune note imposée), modulation en anneau à 36 Hz sans voix d'origine, saturation forte et asymétrique,
-/// médium agressif.
+/// Exterminator : robot menaçant et théâtral, rauque et grésillant. Réglé à l'oreille dans OBS. Voix plus grave
+/// à l'intonation exagérée (aucune note imposée), modulation en anneau très lente (20 Hz) sans voix d'origine,
+/// saturation forte et asymétrique, médium agressif et aigus poussés.
 inline EngineParams exterminator() {
     EngineParams e = klubbotOriginal();
+    e.pitchEnabled = true;
     e.pitch.shiftSemitones = -5.0;
     e.pitch.formantFollow = 0.2;
-    e.pitch.correction.amount = 0.0;      // aucune note imposée : seule l'intonation est amplifiée
-    e.pitch.correction.intonation = 2.0;  // déclamation
-    e.filter.frequencyHz = 120.0;
-    e.ringModulator.frequencyHz = 36.0;
+    e.pitch.formantShiftSemitones = 0.0;
+    e.pitch.mix = 1.0;
+    e.pitch.outputDb = 1.15;
+    e.pitch.correctionEnabled = true;
+    e.pitch.correction.amount = 0.0;
+    e.pitch.correction.allowedNotes = 2116u;
+    e.pitch.correction.snapMinSemitones = 0.25;
+    e.pitch.correction.snapMaxSemitones = 2.65;
+    e.pitch.correction.smoothingMs = 50.0;
+    e.pitch.correction.monotoneMidi = -1;
+    e.pitch.correction.intonation = 2.0;
+    e.pitch.correction.syllableGapMs = 0.0;
+    e.compressorEnabled = true;
+    e.compressor.amount = 1.0;
+    e.filterEnabled = true;
+    e.filter.frequencyHz = 20.0;
+    e.ringModulatorEnabled = true;
+    e.ringModulator.frequencyHz = 20.0;
+    e.ringModulator.trackRatio = 0.0;
     e.ringModulator.bias = 0.0;
     e.ringModulator.rectify = 0.0;
     e.ringModulator.spread = 0.0;
     e.ringModulator.mix = 1.0;
     e.resonatorEnabled = false;
+    e.resonator.frequencyHz = 119.587;
+    e.resonator.oddHarmonics = true;
+    e.resonator.feedback = 0.76839;
+    e.resonator.dry = 0.30735;
+    e.resonator.wet = 0.76383;
     e.saturatorEnabled = true;
-    e.saturator.driveDb = 22.0;
-    e.saturator.asymmetry = 0.3;
+    e.saturator.driveDb = 23.0;
+    e.saturator.asymmetry = 0.15;
+    e.saturator.mix = 1.0;
     e.saturator.outputDb = -8.0;
+    e.bitcrusherEnabled = false;
+    e.bitcrusher.rateHz = 8000.0;
+    e.bitcrusher.bits = 8.0;
+    e.bitcrusher.mix = 1.0;
     e.bandFilterEnabled = true;
     e.bandFilter.lowHz = 280.0;
     e.bandFilter.highHz = 7000.0;
@@ -228,46 +254,71 @@ inline EngineParams exterminator() {
     e.bandFilter.peakHz = 900.0;
     e.bandFilter.peakDb = 8.0;
     e.bandFilter.peakQ = 0.7;
-    e.bandFilter.shelfHz = 3000.0;
-    e.bandFilter.shelfDb = 4.0;
-    e.bandFilter.outputDb = -8.0;  // saturée, la voix paraît plus forte : ramenée au niveau des autres
+    e.bandFilter.shelfHz = 2000.0;
+    e.bandFilter.shelfDb = 5.0;
+    e.bandFilter.mix = 1.0;
+    e.bandFilter.outputDb = -8.0;
     return e;
 }
 
-/// GLaGLa : intelligence artificielle froide, à la diction chantée. Chaque syllabe (ou chaque mot quand les
-/// syllabes s'enchaînent sans consonne) est posée sur une note parfaitement plate : intonation largement
-/// amplifiée pour une vraie mélodie, note choisie à la reprise de la voix puis tenue malgré ses glissements,
-/// sauts nets d'une note à l'autre ; un peu plus grave, voile métallique, claire.
+/// GLaGLa : intelligence artificielle froide, à la diction chantée. Réglé à l'oreille dans OBS. Chaque syllabe est
+/// posée sur une note plate, la plus proche parmi toutes : note choisie à la reprise de la voix puis tenue malgré
+/// ses glissements, sauts nets d'une note à l'autre, intonation un peu amplifiée ; voix plus grave aux formants
+/// légèrement remontés (côté artificiel), voile métallique (résonances à 100 Hz, harmoniques impaires), claire.
 inline EngineParams glagla() {
     EngineParams e = klubbotOriginal();
-    e.pitch.shiftSemitones = -2.0;
-    e.pitch.formantFollow = 0.3;
-    e.pitch.correction.allowedNotes = 0xFFFu;
+    e.pitchEnabled = true;
+    e.pitch.shiftSemitones = -3.0;
+    e.pitch.formantFollow = 0.15;
+    e.pitch.formantShiftSemitones = 1.5;
+    e.pitch.mix = 1.0;
+    e.pitch.outputDb = 0.0;
+    e.pitch.correctionEnabled = true;
     e.pitch.correction.amount = 1.0;
+    e.pitch.correction.allowedNotes = 0xFFFu;  // toutes les notes : chaque syllabe sur le demi-ton le plus proche
     e.pitch.correction.snapMinSemitones = 0.0;
     e.pitch.correction.snapMaxSemitones = 3.5;  // accroche : la syllabe garde sa note
-    e.pitch.correction.smoothingMs = 4.0;       // notes plates, sauts nets
-    e.pitch.correction.intonation = 2.5;
-    e.pitch.correction.syllableGapMs = 20.0;
-    e.pitch.outputDb = 0.0;
-    e.filter.frequencyHz = 100.0;
-    e.ringModulator.frequencyHz = 77.0;
+    e.pitch.correction.smoothingMs = 4.0;  // notes plates, sauts nets
+    e.pitch.correction.monotoneMidi = -1;
+    e.pitch.correction.intonation = 1.4;
+    e.pitch.correction.syllableGapMs = 40.0;
+    e.compressorEnabled = true;
+    e.compressor.amount = 0.7;
+    e.filterEnabled = true;
+    e.filter.frequencyHz = 150.0;
+    e.ringModulatorEnabled = false;
+    e.ringModulator.frequencyHz = 54.0;
+    e.ringModulator.trackRatio = 0.0;
     e.ringModulator.bias = 0.0;
+    e.ringModulator.rectify = 0.0;
+    e.ringModulator.spread = 0.67;
     e.ringModulator.mix = 0.25;
-    e.resonator.frequencyHz = 160.0;
-    e.resonator.oddHarmonics = false;
-    e.resonator.feedback = 0.4;
-    e.resonator.dry = 0.7;
-    e.resonator.wet = 0.4;
+    e.resonatorEnabled = true;
+    e.resonator.frequencyHz = 100.0;
+    e.resonator.oddHarmonics = true;
+    e.resonator.feedback = 0.59;
+    e.resonator.dry = 0.5;
+    e.resonator.wet = 0.66;
+    e.saturatorEnabled = false;
+    e.saturator.driveDb = 12.0;
+    e.saturator.asymmetry = 0.0;
+    e.saturator.mix = 1.0;
+    e.saturator.outputDb = 0.0;
+    e.bitcrusherEnabled = false;
+    e.bitcrusher.rateHz = 8000.0;
+    e.bitcrusher.bits = 8.0;
+    e.bitcrusher.mix = 1.0;
     e.bandFilterEnabled = true;
     e.bandFilter.lowHz = 150.0;
     e.bandFilter.highHz = 8000.0;
     e.bandFilter.steep = false;
-    e.bandFilter.peakHz = 1200.0;
-    e.bandFilter.peakDb = 7.0;
+    e.bandFilter.peakHz = 3000.0;
+    e.bandFilter.peakDb = 2.5;
     e.bandFilter.peakQ = 0.5;
     e.bandFilter.shelfHz = 2500.0;
-    e.bandFilter.shelfDb = 6.0;
+    e.bandFilter.shelfDb = 3.6;
+    e.bandFilter.mix = 1.0;
+    e.bandFilter.outputDb = 0.0;
     return e;
 }
 
@@ -303,63 +354,338 @@ inline EngineParams al() {
     return e;
 }
 
-/// MUR-e : petit robot attachant, clair et électronique. Voix un peu montée aux formants de petit gabarit,
-/// intonation amplifiée sur des notes, rejointes par des glissements que la porteuse suiveuse (deux fois la
-/// hauteur) et une résonance métallique rendent synthétiques ; grain numérique léger.
+/// MUR-e : petite créature électronique qui gazouille. Voix bien plus aiguë aux formants remontés moins que la
+/// hauteur (pas d'effet « hélium »), aucune note imposée : la mélodie d'origine, très amplifiée, glisse librement.
+/// Porteuse à la hauteur de la voix (harmoniques électroniques, sans grésillement), petit corps métallique
+/// (résonance aiguë et courte), grain de vieux circuit, petit haut-parleur sans grave.
 inline EngineParams murE() {
     EngineParams e = klubbotOriginal();
-    e.pitch.shiftSemitones = 3.0;
-    e.pitch.formantFollow = 1.0;
-    e.pitch.formantShiftSemitones = 4.0;
+    e.pitchEnabled = true;
+    e.pitch.shiftSemitones = 7.0;
+    e.pitch.formantFollow = 0.5;
+    e.pitch.formantShiftSemitones = 2.0;
+    e.pitch.mix = 1.0;
+    e.pitch.outputDb = 0.0;
+    e.pitch.correctionEnabled = true;
+    e.pitch.correction.amount = 0.0;
     e.pitch.correction.allowedNotes = 0xFFFu;
-    e.pitch.correction.amount = 1.0;
     e.pitch.correction.snapMinSemitones = 0.0;
     e.pitch.correction.snapMaxSemitones = 2.0;
-    e.pitch.correction.smoothingMs = 80.0;  // lissage long : la voix glisse d'une note à l'autre
-    e.pitch.correction.intonation = 2.5;
-    e.pitch.correction.syllableGapMs = 20.0;
-    e.filter.frequencyHz = 200.0;
-    e.ringModulator.trackRatio = 2.0;
-    e.ringModulator.mix = 0.5;
-    e.resonator.frequencyHz = 440.0;
+    e.pitch.correction.smoothingMs = 80.0;
+    e.pitch.correction.monotoneMidi = -1;
+    e.pitch.correction.intonation = 3.0;
+    e.pitch.correction.syllableGapMs = 0.0;
+    e.compressorEnabled = true;
+    e.compressor.amount = 0.8;
+    e.filterEnabled = true;
+    e.filter.frequencyHz = 250.0;
+    e.ringModulatorEnabled = true;
+    e.ringModulator.frequencyHz = 70.0;
+    e.ringModulator.trackRatio = 1.0;
+    e.ringModulator.bias = 0.3;
+    e.ringModulator.rectify = 0.0;
+    e.ringModulator.spread = 0.2;
+    e.ringModulator.mix = 0.35;
+    e.resonatorEnabled = true;
+    e.resonator.frequencyHz = 1200.0;
     e.resonator.oddHarmonics = false;
-    e.resonator.feedback = 0.6;
-    e.resonator.dry = 0.8;
-    e.resonator.wet = 0.4;
+    e.resonator.feedback = 0.4;
+    e.resonator.dry = 0.9;
+    e.resonator.wet = 0.25;
+    e.saturatorEnabled = false;
+    e.saturator.driveDb = 12.0;
+    e.saturator.asymmetry = 0.0;
+    e.saturator.mix = 1.0;
+    e.saturator.outputDb = 0.0;
     e.bitcrusherEnabled = true;
-    e.bitcrusher.rateHz = 16000.0;
-    e.bitcrusher.bits = 10.0;
-    e.bitcrusher.mix = 0.3;
+    e.bitcrusher.rateHz = 11025.0;
+    e.bitcrusher.bits = 8.0;
+    e.bitcrusher.mix = 0.25;
     e.bandFilterEnabled = true;
-    e.bandFilter.lowHz = 200.0;
-    e.bandFilter.highHz = 6000.0;
+    e.bandFilter.lowHz = 400.0;
+    e.bandFilter.highHz = 7000.0;
     e.bandFilter.steep = true;
-    e.bandFilter.peakHz = 2000.0;
-    e.bandFilter.peakDb = 4.0;
-    e.bandFilter.peakQ = 0.8;
-    e.bandFilter.shelfHz = 3000.0;
-    e.bandFilter.shelfDb = 3.0;
-    e.bandFilter.outputDb = 4.0;  // niveau des autres voix
+    e.bandFilter.peakHz = 2500.0;
+    e.bandFilter.peakDb = 5.0;
+    e.bandFilter.peakQ = 1.0;
+    e.bandFilter.shelfHz = 4000.0;
+    e.bandFilter.shelfDb = 2.0;
+    e.bandFilter.mix = 1.0;
+    e.bandFilter.outputDb = 4.5;
     return e;
 }
 
-/// Preset d'usine : identifiant stable (enregistré par les hôtes), nom affiché, réglages.
+// --- Presets grand public : radio et téléphone, créatures, fun ---
+// Ils partent d'une voix neutre (tous les modules coupés) et n'allument que ce dont ils ont besoin. Seuls des
+// réglages de la table (Parameters.h) sont touchés : un hôte qui ne garde que ceux-là les retrouve à l'identique.
+// Le gain de sortie du filtre de bande (dernier module) ramène chaque voix au niveau des voix de robot.
+
+/// Voix neutre : tous les modules coupés, rien ne change la voix.
+inline EngineParams cleanVoice() {
+    EngineParams e = klubbotOriginal();
+    e.pitchEnabled = false;
+    e.pitch.shiftSemitones = 0.0;
+    e.pitch.formantFollow = 0.0;
+    e.pitch.formantShiftSemitones = 0.0;
+    e.pitch.outputDb = 0.0;
+    e.pitch.correctionEnabled = false;
+    e.pitch.correction.amount = 0.0;
+    e.pitch.correction.intonation = 1.0;
+    e.compressorEnabled = false;
+    e.filterEnabled = false;
+    e.ringModulatorEnabled = false;
+    e.resonatorEnabled = false;
+    e.saturatorEnabled = false;
+    e.bitcrusherEnabled = false;
+    e.bandFilterEnabled = false;
+    return e;
+}
+
+/// Bande passante d'un petit haut-parleur ou d'une ligne : `low`–`high` Hz, résonance `peakDb` à `peakHz`.
+inline void band(EngineParams& e, double low, double high, bool steep, double peakHz, double peakDb, double peakQ,
+                 double outputDb) {
+    e.bandFilterEnabled = true;
+    e.bandFilter.lowHz = low;
+    e.bandFilter.highHz = high;
+    e.bandFilter.steep = steep;
+    e.bandFilter.peakHz = peakHz;
+    e.bandFilter.peakDb = peakDb;
+    e.bandFilter.peakQ = peakQ;
+    e.bandFilter.shelfHz = 4000.0;
+    e.bandFilter.shelfDb = 0.0;
+    e.bandFilter.mix = 1.0;
+    e.bandFilter.outputDb = outputDb;
+}
+
+/// Vieille radio : poste à lampes des années 40. Bande étroite au médium nasillard, chaleur d'une saturation douce,
+/// léger grain d'un vieil enregistrement, dynamique tassée.
+inline EngineParams vieilleRadio() {
+    EngineParams e = cleanVoice();
+    e.compressorEnabled = true;
+    e.compressor.amount = 0.6;
+    e.saturatorEnabled = true;
+    e.saturator.driveDb = 12.0;
+    e.saturator.asymmetry = 0.15;
+    e.saturator.mix = 0.6;
+    e.saturator.outputDb = -4.0;
+    e.bitcrusherEnabled = true;
+    e.bitcrusher.rateHz = 11025.0;
+    e.bitcrusher.bits = 10.0;
+    e.bitcrusher.mix = 0.2;
+    band(e, 300.0, 3500.0, true, 1200.0, 4.0, 0.7, -8.0);  // même niveau que les voix de robot
+    return e;
+}
+
+/// Téléphone : ligne numérique. Bande téléphonique (300 Hz–3,4 kHz), échantillonnage à 8 kHz, un peu de dureté.
+inline EngineParams telephone() {
+    EngineParams e = cleanVoice();
+    e.compressorEnabled = true;
+    e.compressor.amount = 0.6;
+    e.saturatorEnabled = true;
+    e.saturator.driveDb = 6.0;
+    e.saturator.mix = 0.3;
+    e.saturator.outputDb = -2.0;
+    e.bitcrusherEnabled = true;
+    e.bitcrusher.rateHz = 8000.0;
+    e.bitcrusher.bits = 12.0;
+    e.bitcrusher.mix = 0.5;
+    band(e, 300.0, 3400.0, true, 1800.0, 3.0, 1.0, -3.5);  // même niveau que les voix de robot
+    return e;
+}
+
+/// Talkie-walkie : radio portative poussée à fond. Bande très étroite, médium criard, saturation forte, grain.
+inline EngineParams talkieWalkie() {
+    EngineParams e = cleanVoice();
+    e.compressorEnabled = true;
+    e.compressor.amount = 0.8;
+    e.saturatorEnabled = true;
+    e.saturator.driveDb = 20.0;
+    e.saturator.asymmetry = 0.2;
+    e.saturator.mix = 0.8;
+    e.saturator.outputDb = -8.0;
+    e.bitcrusherEnabled = true;
+    e.bitcrusher.rateHz = 6000.0;
+    e.bitcrusher.bits = 8.0;
+    e.bitcrusher.mix = 0.3;
+    band(e, 500.0, 2800.0, true, 1500.0, 6.0, 1.2, -6.5);  // même niveau que les voix de robot
+    return e;
+}
+
+/// Mégaphone : pavillon qui sature. Bande de haut-parleur à pavillon, médium aigu très présent, saturation forte,
+/// légère résonance de cornet.
+inline EngineParams megaphone() {
+    EngineParams e = cleanVoice();
+    e.compressorEnabled = true;
+    e.compressor.amount = 0.8;
+    e.resonatorEnabled = true;
+    e.resonator.frequencyHz = 700.0;
+    e.resonator.oddHarmonics = false;
+    e.resonator.feedback = 0.3;
+    e.resonator.dry = 0.9;
+    e.resonator.wet = 0.3;
+    e.saturatorEnabled = true;
+    e.saturator.driveDb = 24.0;
+    e.saturator.asymmetry = 0.1;
+    e.saturator.mix = 1.0;
+    e.saturator.outputDb = -10.0;
+    band(e, 600.0, 4000.0, true, 2000.0, 8.0, 1.0, -8.0);  // même niveau que les voix de robot
+    return e;
+}
+
+/// Alien : voix venue d'ailleurs. Hauteur un peu montée mais formants très descendus (un corps qui ne colle pas
+/// à la voix), intonation qui ondule, battement d'une porteuse fixe mêlé à la voix, petite résonance.
+inline EngineParams alien() {
+    EngineParams e = cleanVoice();
+    e.pitchEnabled = true;
+    e.pitch.shiftSemitones = 2.0;
+    e.pitch.formantFollow = 0.0;
+    e.pitch.formantShiftSemitones = -5.0;
+    e.pitch.correctionEnabled = true;
+    e.pitch.correction.amount = 0.0;  // aucune note imposée : seule l'intonation est amplifiée
+    e.pitch.correction.intonation = 1.8;
+    e.ringModulatorEnabled = true;
+    e.ringModulator.frequencyHz = 180.0;
+    e.ringModulator.trackRatio = 0.0;
+    e.ringModulator.bias = 0.4;
+    e.ringModulator.rectify = 0.0;
+    e.ringModulator.spread = 0.3;
+    e.ringModulator.mix = 0.4;
+    e.resonatorEnabled = true;
+    e.resonator.frequencyHz = 300.0;
+    e.resonator.oddHarmonics = false;
+    e.resonator.feedback = 0.5;
+    e.resonator.dry = 0.8;
+    e.resonator.wet = 0.3;
+    band(e, 150.0, 8000.0, false, 2500.0, 3.0, 1.0, -2.0);  // même niveau que les voix de robot
+    return e;
+}
+
+/// Géant : grand corps. Voix bien plus grave aux formants qui descendent en partie (une grande cage
+/// thoracique, pas un ralenti), poitrine renforcée, aigus adoucis.
+inline EngineParams geant() {
+    EngineParams e = cleanVoice();
+    e.pitchEnabled = true;
+    e.pitch.shiftSemitones = -7.0;
+    e.pitch.formantFollow = 0.6;
+    e.compressorEnabled = true;
+    e.compressor.amount = 0.5;
+    band(e, 40.0, 9000.0, false, 120.0, 3.0, 0.7, -5.0);  // même niveau que les voix de robot
+    e.bandFilter.shelfHz = 4000.0;
+    e.bandFilter.shelfDb = -3.0;
+    return e;
+}
+
+/// Lutin : petit être espiègle. Voix montée aux formants de petit gabarit, intonation sautillante, brillante.
+inline EngineParams lutin() {
+    EngineParams e = cleanVoice();
+    e.pitchEnabled = true;
+    e.pitch.shiftSemitones = 6.0;
+    e.pitch.formantFollow = 0.6;
+    e.pitch.formantShiftSemitones = 1.0;
+    e.pitch.correctionEnabled = true;
+    e.pitch.correction.amount = 0.0;
+    e.pitch.correction.intonation = 1.6;
+    band(e, 200.0, 10000.0, false, 3000.0, 2.0, 1.0, -6.0);  // même niveau que les voix de robot
+    e.bandFilter.shelfHz = 6000.0;
+    e.bandFilter.shelfDb = 3.0;
+    return e;
+}
+
+/// Démon : voix d'outre-tombe. Une octave plus bas, formants très graves, grondement d'une porteuse lente,
+/// saturation rauque et asymétrique, grave poitrinaire.
+inline EngineParams demon() {
+    EngineParams e = cleanVoice();
+    e.pitchEnabled = true;
+    e.pitch.shiftSemitones = -12.0;
+    e.pitch.formantFollow = 0.4;
+    e.pitch.formantShiftSemitones = -3.0;
+    e.compressorEnabled = true;
+    e.compressor.amount = 0.6;
+    e.ringModulatorEnabled = true;
+    e.ringModulator.frequencyHz = 40.0;
+    e.ringModulator.trackRatio = 0.0;
+    e.ringModulator.bias = 0.5;
+    e.ringModulator.rectify = 0.0;
+    e.ringModulator.spread = 0.2;
+    e.ringModulator.mix = 0.35;
+    e.saturatorEnabled = true;
+    e.saturator.driveDb = 18.0;
+    e.saturator.asymmetry = 0.4;
+    e.saturator.mix = 0.7;
+    e.saturator.outputDb = -6.0;
+    band(e, 40.0, 6000.0, false, 200.0, 5.0, 0.8, -11.5);  // même niveau que les voix de robot
+    return e;
+}
+
+/// Console 8 bits : voix de jeu vidéo rétro. Notes en marches nettes (chaque syllabe sur un demi-ton), voix montée,
+/// son réduit à 4 bits et 6 kHz, petit haut-parleur.
+inline EngineParams console8Bits() {
+    EngineParams e = cleanVoice();
+    e.pitchEnabled = true;
+    e.pitch.shiftSemitones = 3.0;
+    e.pitch.formantFollow = 1.0;
+    e.pitch.correctionEnabled = true;
+    e.pitch.correction.amount = 1.0;
+    e.pitch.correction.allowedNotes = 0xFFFu;
+    e.pitch.correction.snapMinSemitones = 0.0;
+    e.pitch.correction.snapMaxSemitones = 1.0;
+    e.pitch.correction.smoothingMs = 0.0;
+    e.pitch.correction.monotoneMidi = -1;
+    e.pitch.correction.intonation = 1.5;
+    e.pitch.correction.syllableGapMs = 30.0;
+    e.bitcrusherEnabled = true;
+    e.bitcrusher.rateHz = 6000.0;
+    e.bitcrusher.bits = 4.0;
+    e.bitcrusher.mix = 1.0;
+    band(e, 200.0, 5000.0, true, 1500.0, 0.0, 1.0, -7.5);  // même niveau que les voix de robot
+    return e;
+}
+
+/// Hélium : la voix après un ballon d'hélium. Bien plus aiguë, formants qui suivent entièrement.
+inline EngineParams helium() {
+    EngineParams e = cleanVoice();
+    e.pitchEnabled = true;
+    e.pitch.shiftSemitones = 9.0;
+    e.pitch.formantFollow = 1.0;
+    band(e, 150.0, 12000.0, false, 1500.0, 0.0, 1.0, -6.5);  // même niveau que les voix de robot
+    return e;
+}
+
+/// Preset d'usine : identifiant stable (enregistré par les hôtes), nom affiché, réglages, famille (« robots »,
+/// « radio », « creatures », « fun » : l'hôte en traduit le nom).
 struct FactoryPreset {
     const char* id;
     const char* name;
     EngineParams (*make)();
+    const char* category;
 };
 
-inline const std::array<FactoryPreset, 8>& factoryPresets() {
-    static const std::array<FactoryPreset, 8> list = {{
-        {"klubbot_original", "KlubBot Original", &klubbotOriginal},
-        {"assistante_douce", "Assistante douce", &assistanteDouce},
-        {"roger_roger", "Roger Roger", &rogerRoger},
-        {"centurion_chrome", "Centurion de chrome", &centurionChrome},
-        {"exterminator", "Exterminator", &exterminator},
-        {"glagla", "GLaGLa", &glagla},
-        {"al", "AL", &al},
-        {"mur_e", "MUR-e", &murE},
+/// Familles, dans l'ordre de la liste.
+inline const std::array<const char*, 4>& presetCategories() {
+    static const std::array<const char*, 4> list = {{"robots", "radio", "creatures", "fun"}};
+    return list;
+}
+
+inline const std::array<FactoryPreset, 18>& factoryPresets() {
+    static const std::array<FactoryPreset, 18> list = {{
+        {"klubbot_original", "KlubBot Original", &klubbotOriginal, "robots"},
+        {"assistante_douce", "Assistante douce", &assistanteDouce, "robots"},
+        {"roger_roger", "Roger Roger", &rogerRoger, "robots"},
+        {"centurion_chrome", "Centurion de chrome", &centurionChrome, "robots"},
+        {"exterminator", "Exterminator", &exterminator, "robots"},
+        {"glagla", "GLaGLa", &glagla, "robots"},
+        {"al", "AL", &al, "robots"},
+        {"mur_e", "MUR-e", &murE, "robots"},
+        {"vieille_radio", "Vieille radio", &vieilleRadio, "radio"},
+        {"telephone", "Téléphone", &telephone, "radio"},
+        {"talkie_walkie", "Talkie-walkie", &talkieWalkie, "radio"},
+        {"megaphone", "Mégaphone", &megaphone, "radio"},
+        {"alien", "Alien", &alien, "creatures"},
+        {"geant", "Géant", &geant, "creatures"},
+        {"lutin", "Lutin", &lutin, "creatures"},
+        {"demon", "Démon", &demon, "creatures"},
+        {"console_8_bits", "Console 8 bits", &console8Bits, "fun"},
+        {"helium", "Hélium", &helium, "fun"},
     }};
     return list;
 }
