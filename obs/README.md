@@ -45,7 +45,8 @@ La fenêtre s'ouvre en **mode simple** : on choisit un preset, puis on dose avec
   - **Décalage de hauteur** : en demi-tons, ajouté à la transposition du preset ;
   - **Volume** : volume de sortie du filtre.
 - Cadre **Preset**, comme dans un plugin audio :
-  - la liste range les presets d'usine par famille — **Voix et parole** (Clean Speech), **Robots** (KlubBot
+  - la liste range les presets d'usine par famille — **Voix et parole** (Clean Speech, Warm Voice,
+    Broadcast, Soft Spoken, Clear & Present), **Robots** (KlubBot
     Original, KlubBot Clear, Assistante douce,
     Roger Roger, Centurion de chrome, Exterminator, GLaGLa, AL, MUR-e), **Radio et téléphone** (Vieille radio,
     Téléphone, Talkie-walkie, Mégaphone), **Créatures** (Alien, Géant, Lutin, Démon, Fantôme), **Lieux** (Écho de montagne,

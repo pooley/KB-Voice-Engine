@@ -31,16 +31,25 @@ d'autres voix de robots, à essayer et à détourner.
 
 ## Les voix
 
-26 presets d'usine, rangés par famille comme dans OBS. Les voix créatives sortent toutes au même niveau :
-changer de preset ne fait pas sauter le volume. Clean Speech, lui, garde le niveau de la voix d'origine.
+30 presets d'usine, rangés par famille comme dans OBS. Les voix créatives sortent toutes au même niveau :
+changer de preset ne fait pas sauter le volume. Les voix de la famille Voix et parole, elles, gardent le niveau de
+la voix d'origine.
 
 ### Voix et parole
 
 | Preset | Ce qu'on entend |
 |---|---|
 | **Clean Speech** | Votre voix telle quelle, nettoyée pour la diffusion : grondements coupés, pointes tenues, sifflantes adoucies. |
+| **Warm Voice** | Une voix plus chaleureuse et ronde, avec une légère saturation harmonique et une présence maîtrisée. |
+| **Broadcast** | Une voix plus dense, stable et présente, comme à l'antenne. |
+| **Soft Spoken** | Une voix douce et discrète, qui garde ses nuances ; aigus jamais agressifs. |
+| **Clear & Present** | Une voix claire et présente, qui ressort du jeu et des autres sons. |
 
-Pour les églises, les écoles, les conférences : un coupe-bas, une compression légère et un de-esser, rien d'autre.
+Je ne prétends pas détenir la recette universelle d'une bonne voix : ces cinq voix sont une **base collaborative
+d'amélioration sonore**. Chacune a sa signature (la netteté, la chaleur, la densité, la douceur, la présence), mais
+elles ont été réglées sur une voix de synthèse, et c'est avec vos micros, vos voix et vos oreilles qu'elles
+deviendront justes. Vous en avez amélioré une, ou réglé la vôtre ? Envoyez-la (voir [Vos retours](#vos-retours)) :
+je peux l'intégrer, ou faire évoluer les presets actuels.
 
 ### Robots
 
@@ -161,15 +170,19 @@ Le détail (raisons, dépendances, complexité, critères d'acceptation, risques
   - **export et import des presets** : fichiers `.kbvoice`, format versionné et vérifié à l'import, presets d'usine
     jamais touchés.
 
+- **0.2.1** (publiée) : quatre nouvelles voix « Voix et parole » : **Warm Voice**, **Broadcast**, **Soft Spoken** et
+  **Clear & Present**. Ce sont des bases de travail, à faire évoluer avec vos micros et vos presets.
+
 **En cours**
 
-- Retours sur la 0.2.0 : Clean Speech sur de vrais micros (niveau, seuil de la compression), fenêtres d'export et
-  d'import, nouvelles vues du panneau.
+- Retours sur les versions 0.2 : les voix « Voix et parole » sur de vrais micros (niveau, seuil de la compression),
+  fenêtres d'export et d'import, nouvelles vues du panneau.
 
 **Prévu**
 
 - Plugin **VST3** autonome, sur le même cœur, avec les mêmes fichiers de presets.
-- D'autres voix « Voix et parole », chacune seulement si elle a une signature reconnaissable à l'écoute.
+- Faire évoluer les voix « Voix et parole » avec la communauté : presets envoyés, retours sur de vrais micros ;
+  chaque voix garde une signature reconnaissable à l'écoute.
 - Compilation automatique des versions ; filtre OBS pour macOS et Linux.
 
 ## Vos retours
@@ -179,10 +192,9 @@ idées de voix de robot, presets à partager, bugs. Ouvrez une issue sur le dép
 bienvenues.
 
 Vous avez réglé une voix qui vous plaît, ou amélioré l'un des presets ? Proposez-la : je peux l'inclure
-dans le plugin, comme nouveau preset ou comme correction d'un preset existant. Vos presets personnels sont
-enregistrés dans le fichier `presets.json` du dossier de configuration d'OBS
-(`%APPDATA%\obs-studio\plugin_config\kb-voice-engine\` sous Windows) : joignez-le à une issue, avec le
-nom du preset et la voix qu'il doit évoquer.
+dans le plugin, comme nouveau preset ou comme évolution d'un preset existant. Dans la fenêtre du filtre, en mode
+avancé, **Exporter ce preset…** l'enregistre dans un fichier `.kbvoice` : joignez-le à une issue, avec le nom du
+preset, la voix qu'il doit évoquer et, pour une voix naturelle, le micro utilisé.
 
 ## Organisation
 

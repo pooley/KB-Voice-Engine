@@ -121,7 +121,8 @@ En dessous, le **gain appliqué** : sous 0 dB le compresseur baisse la voix, au-
 l'écart entre passages forts et faibles (avant → après), la plus forte réduction, le gain moyen, le nivellement.
 Le gain appliqué compte les deux compressions et la compensation.
 
-**Utilisé par** — Clean Speech (compression classique seule) ; tous les robots ; Vieille radio, Téléphone,
+**Utilisé par** — les cinq voix Voix et parole (compression classique ; Broadcast y ajoute 30 % de nivellement) ;
+tous les robots ; Vieille radio, Téléphone,
 Talkie-walkie, Mégaphone, Géant, Démon, Stade, Fête foraine, DJ old school.
 
 ## Coupe-bas
@@ -136,7 +137,7 @@ Il retire le grave sous une fréquence (12 dB par octave) : la voix s'allège, p
 entre : on voit quelle part de la voix est coupée. La fréquence de coupure est repérée sur l'axe. Mesures : la
 coupure, puis l'effet par zone (« Graves −16 dB »).
 
-**Utilisé par** — Clean Speech ; tous les robots.
+**Utilisé par** — les cinq voix Voix et parole ; tous les robots.
 
 ## Modulateur en anneau
 
@@ -187,7 +188,7 @@ de l'asymétrie, elle ajoute des harmoniques paires, un son plus sale.
 quelle part de la voix atteint la courbe. Avec de l'asymétrie, les deux seuils diffèrent : les crêtes d'un côté
 s'arrondissent plus tôt que de l'autre. Mesures : intensité, part de la voix dans la courbe, seuil(s), dosage.
 
-**Utilisée par** — Roger Roger, Centurion de chrome, Exterminator, AL, Vieille radio, Téléphone, Talkie-walkie,
+**Utilisée par** — Warm Voice, Roger Roger, Centurion de chrome, Exterminator, AL, Vieille radio, Téléphone, Talkie-walkie,
 Mégaphone, Démon, Fête foraine, DJ old school.
 
 ## Bitcrusher
@@ -239,7 +240,7 @@ aigus, et avant l'écho et la réverbération, pour ne pas étaler les sifflante
 seuil en tireté ; en dessous, la baisse mesurée de cette bande là où la voix parle. Mesures : la part de la voix
 réduite (de plus d'1 dB), la plus forte baisse, le seuil, la fréquence.
 
-**Utilisé par** — Clean Speech.
+**Utilisé par** — les cinq voix Voix et parole : Clean Speech, Warm Voice, Broadcast, Soft Spoken, Clear & Present.
 
 ## Écho
 

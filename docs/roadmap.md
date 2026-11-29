@@ -21,6 +21,7 @@ Ce qui ne change pas d'une version à l'autre :
 |---|---|---|
 | 0.1.0 | filtre OBS (Windows), 25 voix, dix effets, mode simple et avancé, presets personnels, panneau | publiée |
 | 0.2.0 | diffusion : Clean Speech, de-esser, compression classique, latence et CPU, export et import des presets | publiée ; retours en cours |
+| 0.2.1 | quatre voix « Voix et parole » : Warm Voice, Broadcast, Soft Spoken, Clear & Present | publiée ; bases de travail |
 | 0.3 | plugin VST3 | prévue |
 
 ## Ce que l'audit a trouvé
@@ -210,6 +211,41 @@ le format des presets, puis les traitements (compression classique, de-esser), e
   - Clean Speech sur de vrais micros (niveau, seuil de la compression).
 - **Captures** de la fenêtre du filtre pour la documentation.
 
+## Version 0.2.1 — quatre voix « Voix et parole » (publiée)
+
+- **Pourquoi** : compléter Clean Speech pour d'autres usages de la voix naturelle (narration, annonces, voix
+  douce, jeu). Le projet ne prétend pas détenir la recette universelle d'une bonne voix : ces presets sont une
+  **base collaborative d'amélioration sonore**, à faire évoluer avec les presets et les retours de la communauté.
+- **Ce qui est fait** : quatre presets d'usine, construits sur Clean Speech, chacun avec sa signature.
+  - **Warm Voice** : la chaleur. Saturation légère en harmoniques paires (3,6 % sur un son tenu), corps relevé vers
+    180 Hz, air un peu adouci, compression douce (2:1).
+  - **Broadcast** : la densité. 30 % de nivellement KlubBot et une compression ferme (4:1 au-dessus de −24 dB) ;
+    corps plein vers 150 Hz, présence large.
+  - **Soft Spoken** : la douceur. Dynamique presque intacte (1,5:1, attaque lente), creux dans la zone dure vers
+    3 kHz, air adouci, sifflantes tenues de près.
+  - **Clear & Present** : la clarté. Coupe-bas à 160 Hz, présence et air relevés de 5 dB, compression rapide (3:1).
+- **Mesures sur le corpus**, toutes au niveau moyen de la voix d'origine (−20,7 dBFS) :
+
+  | Voix | Écart forts / faibles | Présence (2–5 kHz) | Air (> 5 kHz) | Harmoniques |
+  |---|---|---|---|---|
+  | Clean Speech | 25,0 dB | −17,9 dB | −25,1 dB | 0,06 % |
+  | Warm Voice | 26,2 dB | −19,9 dB | −27,9 dB | 3,6 % |
+  | Broadcast | 19,6 dB | −18,7 dB | −23,3 dB | 0,2 % |
+  | Soft Spoken | 26,7 dB | −19,2 dB | −28,0 dB | 0,02 % |
+  | Clear & Present | 19,8 dB | −15,5 dB | −20,4 dB | 0,2 % |
+
+  L'écart forts / faibles est l'écart entre les niveaux dépassés 90 % et 10 % du temps ; plus il est petit, plus la
+  voix est dense. Présence et air sont la part d'énergie de chaque bande dans la voix.
+- **Critères d'acceptation** (tests du cœur et banc OBS) :
+  - les modules attendus sont actifs ;
+  - chaque voix est retrouvée à l'identique depuis la table des réglages ;
+  - chacune a sa différence de construction (saturation, nivellement, taux le plus bas, coupe-bas le plus haut) ;
+  - description et famille traduites.
+- **Risques** :
+  - réglées sur une voix de synthèse : à affiner sur de vrais micros ;
+  - Broadcast remonte aussi le bruit de la pièce (nivellement) ;
+  - Warm Voice sature de façon audible, peut-être trop pour certaines voix.
+
 ## Version 0.3 — plugin VST3 (prévue)
 
 - **Pourquoi** : utiliser le moteur dans n'importe quel logiciel audio. Un hôte VST3 compense la latence que le
@@ -231,9 +267,9 @@ le format des presets, puis les traitements (compression classique, de-esser), e
 
 ## Plus tard (prévu, sans version)
 
-- **D'autres voix « Voix et parole »** (Warm Voice, Broadcast, Soft Spoken, Clear & Present) : une à une, et
-  seulement si chacune a une signature reconnaissable à l'écoute. Pas de presets qui ne seraient que des variantes
-  de compression et d'égalisation. Décision au cas par cas, après les retours sur Clean Speech.
+- **Faire évoluer les voix « Voix et parole » avec la communauté** : presets envoyés (fichiers `.kbvoice`),
+  retours sur de vrais micros. Chaque voix garde une signature reconnaissable à l'écoute : pas de presets qui ne
+  seraient que des variantes de compression et d'égalisation.
 - **Porte de bruit ou expandeur**, pour baisser le bruit de pièce entre les phrases. C'est une demande probable en
   diffusion, et ce serait un nouveau module. Décision produit.
 - **Sonie (LUFS) dans le panneau**, utile en diffusion. Elle demande une pondération et des fenêtres de 400 ms et

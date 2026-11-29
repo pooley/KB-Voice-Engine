@@ -990,6 +990,34 @@ void testCleanSpeech() {
     CHECK(toDb(amplitudeAt(low[0], 40.0, half, half) / 0.03) < midGain - 12.0);
 }
 
+void testVoiceFamily() {
+    // Les cinq voix « Voix et parole » : même base (coupe-bas, compression classique, de-esser, rien qui transforme la
+    // voix), chacune avec sa différence de construction ; toutes retrouvées à l'identique depuis la table des réglages.
+    const char* ids[] = {"clean_speech", "warm_voice", "broadcast", "soft_spoken", "clear_present"};
+    const Signal input = testSignal(2, 8000);
+    for (const char* id : ids) {
+        const kbve::presets::FactoryPreset* p = kbve::presets::findPreset(id);
+        CHECK(p != nullptr && std::strcmp(p->category, "parole") == 0);
+        if (!p) continue;
+        const kbve::EngineParams e = p->make();
+        CHECK(e.filterEnabled && e.compressorEnabled && e.deEsserEnabled && e.compressor.ratio > 1.0);
+        CHECK(!e.pitchEnabled && !e.ringModulatorEnabled && !e.resonatorEnabled && !e.bitcrusherEnabled &&
+              !e.delayEnabled && !e.reverbEnabled);
+        kbve::EngineParams rebuilt = kbve::presets::klubbotOriginal();
+        for (const kbve::Parameter& q : kbve::parameters()) kbve::setParameter(rebuilt, q, q.get(e));
+        CHECK(identical(renderEngine(rebuilt, input, 512), renderEngine(e, input, 512)));
+    }
+    const kbve::EngineParams clean = kbve::presets::cleanSpeech(), warm = kbve::presets::warmVoice();
+    const kbve::EngineParams dense = kbve::presets::broadcast(), soft = kbve::presets::softSpoken();
+    const kbve::EngineParams clear = kbve::presets::clearPresent();
+    CHECK(warm.saturatorEnabled && !clean.saturatorEnabled && !dense.saturatorEnabled && !soft.saturatorEnabled &&
+          !clear.saturatorEnabled);                                                       // chaleur : harmoniques
+    CHECK(dense.compressor.amount > 0.0 && dense.compressor.ratio > clear.compressor.ratio);  // densité : nivellement
+    CHECK(soft.compressor.ratio < clean.compressor.ratio && soft.bandFilter.shelfDb < 0.0);  // douceur
+    CHECK(clear.filter.frequencyHz > dense.filter.frequencyHz && clear.bandFilter.shelfDb > 0.0 &&
+          clear.bandFilter.peakDb > 0.0);                                                 // clarté : moins de grave, plus d'aigus
+}
+
 double g_fakeTime = 0.0;
 double fakeClock() noexcept {
     g_fakeTime += 0.25e-3;  // chaque lecture avance de 0,25 ms : un bloc « coûte » 0,25 ms
@@ -1131,6 +1159,7 @@ int main() {
     testCompressorClassic();
     testDeEsser();
     testCleanSpeech();
+    testVoiceFamily();
     testLoadTelemetry();
     testPresetFile();
     if (g_failures == 0) std::printf("Tous les tests passent (%d vérifications).\n", g_checks);

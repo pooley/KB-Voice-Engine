@@ -525,6 +525,93 @@ inline EngineParams cleanSpeech() {
     return e;
 }
 
+// Les autres voix de la famille « Voix et parole » partent de Clean Speech (coupe-bas, compression classique,
+// de-esser) et ont chacune leur signature. Bases de travail : réglées sur la voix de synthèse du corpus, à affiner
+// sur de vrais micros. Toutes gardent le niveau moyen de la voix d'origine (gain de sortie du filtre de bande).
+
+/// Couleur d'une voix « Voix et parole » : filtre de bande ouvert (20 Hz – `highHz`, 12 dB par octave), dont seules
+/// la cloche et l'étagère d'aigus colorent la voix.
+inline void voiceTone(EngineParams& e, double peakHz, double peakDb, double peakQ, double shelfHz, double shelfDb,
+                      double highHz, double outputDb) {
+    e.bandFilterEnabled = true;
+    e.bandFilter.lowHz = 20.0;
+    e.bandFilter.highHz = highHz;
+    e.bandFilter.steep = false;
+    e.bandFilter.peakHz = peakHz;
+    e.bandFilter.peakDb = peakDb;
+    e.bandFilter.peakQ = peakQ;
+    e.bandFilter.shelfHz = shelfHz;
+    e.bandFilter.shelfDb = shelfDb;
+    e.bandFilter.mix = 1.0;
+    e.bandFilter.outputDb = outputDb;
+}
+
+/// Warm Voice : la chaleur. Harmoniques paires d'une saturation légère (3,6 % sur un son tenu), corps relevé vers
+/// 180 Hz, air un peu adouci, compression douce (2:1).
+inline EngineParams warmVoice() {
+    EngineParams e = cleanSpeech();
+    e.filter.frequencyHz = 70.0;
+    e.compressor.thresholdDb = -20.0;
+    e.compressor.ratio = 2.0;
+    e.compressor.classicAttackMs = 15.0;
+    e.compressor.classicReleaseMs = 200.0;
+    e.saturatorEnabled = true;
+    e.saturator.driveDb = 12.0;
+    e.saturator.asymmetry = 0.35;
+    e.saturator.mix = 0.4;
+    e.saturator.outputDb = 0.0;
+    voiceTone(e, 180.0, 3.0, 0.8, 6000.0, -2.0, 12000.0, -7.47);
+    e.deEsser.rangeDb = 4.0;
+    return e;
+}
+
+/// Broadcast : la densité. Un peu de nivellement KlubBot (30 % : les passages faibles remontent, le bruit de la pièce
+/// aussi) et une compression ferme (4:1 au-dessus de -24 dB) ; corps plein vers 150 Hz, présence large.
+inline EngineParams broadcast() {
+    EngineParams e = cleanSpeech();
+    e.filter.frequencyHz = 100.0;
+    e.compressor.amount = 0.3;
+    e.compressor.thresholdDb = -24.0;
+    e.compressor.ratio = 4.0;
+    e.compressor.classicAttackMs = 5.0;
+    e.compressor.classicReleaseMs = 120.0;
+    voiceTone(e, 150.0, 2.5, 0.7, 3000.0, 2.0, 20000.0, 3.71);
+    e.deEsser.thresholdDb = -30.0;
+    return e;
+}
+
+/// Soft Spoken : la douceur. Dynamique presque intacte (1,5:1, attaque lente), creux dans la zone dure vers 3 kHz,
+/// air adouci, sifflantes tenues de près.
+inline EngineParams softSpoken() {
+    EngineParams e = cleanSpeech();
+    e.filter.frequencyHz = 60.0;
+    e.compressor.thresholdDb = -26.0;
+    e.compressor.ratio = 1.5;
+    e.compressor.classicAttackMs = 30.0;
+    e.compressor.classicReleaseMs = 300.0;
+    voiceTone(e, 3000.0, -2.5, 0.7, 6000.0, -3.0, 20000.0, 0.90);
+    e.deEsser.frequencyHz = 5500.0;
+    e.deEsser.thresholdDb = -36.0;
+    e.deEsser.rangeDb = 8.0;
+    return e;
+}
+
+/// Clear & Present : la clarté qui passe devant le jeu. Moins de grave (coupe-bas à 160 Hz), présence et air
+/// nettement relevés, compression rapide (3:1) ; le de-esser tient les sifflantes que le relief fait ressortir.
+inline EngineParams clearPresent() {
+    EngineParams e = cleanSpeech();
+    e.filter.frequencyHz = 160.0;
+    e.compressor.thresholdDb = -22.0;
+    e.compressor.ratio = 3.0;
+    e.compressor.classicAttackMs = 3.0;
+    e.compressor.classicReleaseMs = 100.0;
+    voiceTone(e, 4000.0, 5.0, 1.0, 8000.0, 5.0, 20000.0, 3.39);
+    e.deEsser.frequencyHz = 6500.0;
+    e.deEsser.thresholdDb = -30.0;
+    e.deEsser.rangeDb = 8.0;
+    return e;
+}
+
 /// Bande passante d'un petit haut-parleur ou d'une ligne : `low`–`high` Hz, résonance `peakDb` à `peakHz`.
 inline void band(EngineParams& e, double low, double high, bool steep, double peakHz, double peakDb, double peakQ,
                  double outputDb) {
@@ -868,8 +955,8 @@ inline const std::array<const char*, 6>& presetCategories() {
     return list;
 }
 
-inline const std::array<FactoryPreset, 26>& factoryPresets() {
-    static const std::array<FactoryPreset, 26> list = {{
+inline const std::array<FactoryPreset, 30>& factoryPresets() {
+    static const std::array<FactoryPreset, 30> list = {{
         {"klubbot_original", "KlubBot Original", &klubbotOriginal, "robots"},
         {"klubbot_clear", "KlubBot Clear", &klubbotClear, "robots"},
         {"assistante_douce", "Assistante douce", &assistanteDouce, "robots"},
@@ -896,6 +983,10 @@ inline const std::array<FactoryPreset, 26>& factoryPresets() {
         {"fete_foraine", "Fête foraine", &feteForaine, "fun"},
         {"dj_old_school", "DJ old school", &djOldSchool, "fun"},
         {"clean_speech", "Clean Speech", &cleanSpeech, "parole"},
+        {"warm_voice", "Warm Voice", &warmVoice, "parole"},
+        {"broadcast", "Broadcast", &broadcast, "parole"},
+        {"soft_spoken", "Soft Spoken", &softSpoken, "parole"},
+        {"clear_present", "Clear & Present", &clearPresent, "parole"},
     }};
     return list;
 }
