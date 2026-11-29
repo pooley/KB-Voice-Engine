@@ -560,6 +560,59 @@ void testEngineAllModules() {
     }
 }
 
+void testMaster() {
+    // Réglages d'ensemble (hors preset) : dosage avec la voix d'origine, volume de sortie.
+    const kbve::EngineParams params = kbve::presets::rogerRoger();
+    const Signal input = testSignal(2, 20000);
+    const Signal wet = renderEngine(params, input, 441);
+    kbve::Engine probe;
+    probe.prepare({kRate, 441, 2});
+    const int latency = probe.latencySamples();
+
+    // Dosage nul : la voix d'origine, retardée exactement de la latence du moteur (au bit près).
+    kbve::EngineParams dryOnly = params;
+    dryOnly.master.mix = 0.0;
+    const Signal dry = renderEngine(dryOnly, input, 441);
+    bool delayed = true;
+    for (std::size_t c = 0; c < 2; ++c)
+        for (std::size_t i = 0; i < dry[c].size(); ++i)
+            delayed = delayed && dry[c][i] == (i >= static_cast<std::size_t>(latency) ? input[c][i - latency] : 0.0f);
+    CHECK(delayed);
+
+    // Moitié, et -6 dB : mélange des deux, au gain près ; indépendant du découpage.
+    kbve::EngineParams half = params;
+    half.master.mix = 0.5;
+    half.master.outputDb = 20.0 * std::log10(0.5);
+    const Signal mixed = renderEngine(half, input, 441);
+    double worst = 0.0;
+    for (std::size_t c = 0; c < 2; ++c)
+        for (std::size_t i = 0; i < mixed[c].size(); ++i)
+            worst = std::max(worst, std::fabs(static_cast<double>(mixed[c][i]) - 0.5 * (0.5 * wet[c][i] + 0.5 * dry[c][i])));
+    CHECK(worst < 1e-6);
+    CHECK(identical(renderEngine(half, input, 7), mixed));
+
+    // Dosage changé en plein traitement : il glisse, sans saut (pas de clic), puis rejoint la cible.
+    kbve::Engine engine;
+    engine.setParams(params);
+    engine.prepare({kRate, 441, 2});
+    Signal s = input;
+    std::vector<float*> p(2);
+    double jump = 0.0;
+    for (int start = 0; start < 20000; start += 441) {
+        if (start == 8820) {
+            kbve::EngineParams quiet = params;
+            quiet.master.mix = 0.0;
+            engine.setParams(quiet);
+        }
+        for (std::size_t c = 0; c < 2; ++c) p[c] = s[c].data() + start;
+        engine.process(p.data(), 2, std::min(441, 20000 - start));
+    }
+    for (std::size_t i = 8821; i < 9261; ++i)
+        jump = std::max(jump, std::fabs(static_cast<double>(s[0][i] - s[0][i - 1]) - (wet[0][i] - wet[0][i - 1])));
+    CHECK(jump < 0.2);
+    CHECK(s[0][19999] == dry[0][19999]);  // dosage nul rejoint : la voix d'origine, au bit près
+}
+
 }  // namespace
 
 int main() {
@@ -578,6 +631,7 @@ int main() {
     testNewModules();
     testParameters();
     testEngineAllModules();
+    testMaster();
     if (g_failures == 0) std::printf("Tous les tests passent (%d vérifications).\n", g_checks);
     else std::fprintf(stderr, "%d échec(s) sur %d vérifications.\n", g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;

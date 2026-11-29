@@ -1,8 +1,14 @@
 #include "kbve/Engine.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace kbve {
+
+namespace {
+constexpr int kMaxChannels = 32;                  // pointeurs de sous-bloc sur la pile : aucune allocation
+constexpr double kMasterSmoothingSeconds = 0.02;  // dosage et volume rejoints en douceur
+}  // namespace
 
 Engine::Engine() {
     chain_.add(pitch_);
@@ -13,6 +19,8 @@ Engine::Engine() {
     chain_.add(saturator_);
     chain_.add(bitcrusher_);
     chain_.add(bandFilter_);
+    mix_.snap(1.0);  // réglages d'ensemble par défaut, avant tout setParams()
+    gain_.snap(1.0);
 }
 
 void Engine::prepare(const ProcessSpec& spec) {
@@ -21,10 +29,30 @@ void Engine::prepare(const ProcessSpec& spec) {
     pitch_.setPitchBus(pitchBus_.data());
     ringModulator_.setPitchBus(pitchBus_.data());
     chain_.prepare(spec);
+    // Voix d'origine : de quoi la retarder de la latence de la chaîne, sur un sous-bloc entier.
+    latency_ = chain_.latencySamples();
+    maxBlock_ = std::max(1, spec.maxBlockSize);
+    dry_.assign(static_cast<std::size_t>(std::clamp(spec.numChannels, 1, kMaxChannels)),
+                std::vector<float>(static_cast<std::size_t>(latency_ + maxBlock_), 0.0f));
+    dryWrite_ = 0;
+    mix_.prepare(spec.sampleRate, kMasterSmoothingSeconds);
+    gain_.prepare(spec.sampleRate, kMasterSmoothingSeconds);
+    mix_.snap(mix_.target());
+    gain_.snap(gain_.target());
+}
+
+void Engine::reset() noexcept {
+    chain_.reset();
+    for (auto& d : dry_) std::fill(d.begin(), d.end(), 0.0f);
+    dryWrite_ = 0;
+    mix_.snap(mix_.target());
+    gain_.snap(gain_.target());
 }
 
 void Engine::setParams(const EngineParams& params) noexcept {
     params_ = params;
+    mix_.setTarget(std::clamp(params.master.mix, 0.0, 1.0));
+    gain_.setTarget(std::pow(10.0, std::clamp(params.master.outputDb, -60.0, 24.0) / 20.0));
 
     PitchParams pitch = params.pitch;
     if (!params.pitchEnabled) pitch.mix = 0.0;
@@ -64,6 +92,45 @@ void Engine::setParams(const EngineParams& params) noexcept {
     BandFilterParams bandFilter = params.bandFilter;
     if (!params.bandFilterEnabled) bandFilter.mix = 0.0;
     bandFilter_.setParams(bandFilter);
+}
+
+void Engine::run(float* const* channels, int numChannels, int numFrames, float* const* stages) noexcept {
+    const int nch = std::min(numChannels, static_cast<int>(dry_.size()));
+    if (nch <= 0 || dry_.empty()) {  // pas encore préparé : la chaîne seule
+        chain_.process(channels, numChannels, numFrames, stages);
+        return;
+    }
+    const std::size_t size = dry_[0].size();
+    float* block[kMaxChannels];
+    float* stageBlock[kStages];
+    for (int start = 0; start < numFrames; start += maxBlock_) {
+        const int n = std::min(maxBlock_, numFrames - start);
+        for (int c = 0; c < numChannels && c < kMaxChannels; ++c) block[c] = channels[c] + start;
+        if (stages != nullptr)
+            for (int k = 0; k < kStages; ++k) stageBlock[k] = stages[k] + start;
+        for (int c = 0; c < nch; ++c)
+            for (int i = 0; i < n; ++i) dry_[static_cast<std::size_t>(c)][(dryWrite_ + static_cast<std::size_t>(i)) % size] = block[c][i];
+        chain_.process(block, std::min(numChannels, kMaxChannels), n, stages != nullptr ? stageBlock : nullptr);
+        // Rien à mélanger : la sortie de la chaîne passe telle quelle (au bit près).
+        // À 1e-5 près (-100 dB, inaudible), le lissage est terminé : la valeur visée est prise telle quelle.
+        const bool settled = std::fabs(mix_.current() - mix_.target()) < 1e-5 && std::fabs(gain_.current() - gain_.target()) < 1e-5;
+        if (settled) {
+            mix_.snap(mix_.target());
+            gain_.snap(gain_.target());
+        }
+        if (!(settled && mix_.target() == 1.0 && gain_.target() == 1.0)) {
+            const std::size_t back = size - static_cast<std::size_t>(latency_);  // lecture latency_ échantillons plus tôt
+            for (int i = 0; i < n; ++i) {
+                const float m = static_cast<float>(mix_.next()), g = static_cast<float>(gain_.next());
+                const std::size_t at = (dryWrite_ + static_cast<std::size_t>(i) + back) % size;
+                for (int c = 0; c < nch; ++c) {
+                    const float wet = block[c][i], original = dry_[static_cast<std::size_t>(c)][at];
+                    block[c][i] = g * (m * wet + (1.0f - m) * original);
+                }
+            }
+        }
+        dryWrite_ = (dryWrite_ + static_cast<std::size_t>(n)) % size;
+    }
 }
 
 const char* Engine::stageModule(int stage) noexcept {

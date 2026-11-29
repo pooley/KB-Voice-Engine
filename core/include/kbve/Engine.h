@@ -10,8 +10,16 @@
 #include "kbve/Resonator.h"
 #include "kbve/RingModulator.h"
 #include "kbve/Saturator.h"
+#include "kbve/util/SmoothedValue.h"
 
 namespace kbve {
+
+/// Réglages d'ensemble, appliqués par l'hôte par-dessus le preset : ils ne font pas partie des presets (absents
+/// de la table des réglages) et ne changent pas d'un preset à l'autre.
+struct MasterParams {
+    double mix = 1.0;       ///< 0..1 : part de la voix traitée ; le reste est la voix d'origine, retardée d'autant
+    double outputDb = 0.0;  ///< volume de sortie, en dB
+};
 
 /// Réglages complets du moteur : ce qu'un preset définit. Chaque module peut être coupé ; les trois
 /// derniers sont coupés par défaut.
@@ -32,6 +40,7 @@ struct EngineParams {
     BitcrusherParams bitcrusher;
     bool bandFilterEnabled = false;
     BandFilterParams bandFilter;
+    MasterParams master;  ///< hors preset (voir MasterParams)
 };
 
 /// Le moteur complet, tel qu'un hôte l'utilise : tous les modules, dans un ordre fixe
@@ -54,10 +63,10 @@ public:
 
     /// Prépare tous les modules et le bus de hauteur qui relie le module de hauteur aux suivants.
     void prepare(const ProcessSpec& spec);
-    void reset() noexcept { chain_.reset(); }
+    void reset() noexcept;
     void process(float* const* channels, int numChannels, int numFrames) noexcept {
         if (inputTelemetry_ != nullptr) tapInput(channels, numChannels, numFrames);
-        chain_.process(channels, numChannels, numFrames);
+        run(channels, numChannels, numFrames, nullptr);
     }
     int latencySamples() const noexcept { return chain_.latencySamples(); }
 
@@ -68,7 +77,7 @@ public:
     /// Comme process(), en recopiant le premier canal après chaque module : stages[k] reçoit la sortie du module
     /// stageModule(k). Pour les vues, qui montrent ce qui entre dans un module et ce qui en sort.
     void processStages(float* const* channels, int numChannels, int numFrames, float* const* stages) noexcept {
-        chain_.process(channels, numChannels, numFrames, stages);
+        run(channels, numChannels, numFrames, stages);
     }
 
     /// Mesures de hauteur pour l'affichage (voir Pitch::setTelemetry). Sans effet sur le son.
@@ -79,6 +88,10 @@ public:
 
 private:
     void tapInput(const float* const* channels, int numChannels, int numFrames) noexcept;
+    /// La chaîne, puis le mélange avec la voix d'origine et le volume (MasterParams). La voix d'origine est
+    /// toujours gardée (retardée de la latence de la chaîne) : passer d'un dosage à l'autre ne fait pas de clic.
+    /// Dosage complet et volume à 0 dB : la sortie de la chaîne passe telle quelle.
+    void run(float* const* channels, int numChannels, int numFrames, float* const* stages) noexcept;
 
     AudioTelemetry* inputTelemetry_ = nullptr;
     EngineParams params_;
@@ -92,6 +105,12 @@ private:
     BandFilter bandFilter_;
     Chain chain_;
     std::vector<float> pitchBus_;
+    // Voix d'origine retardée de la latence de la chaîne : un tampon circulaire par canal.
+    std::vector<std::vector<float>> dry_;
+    std::size_t dryWrite_ = 0;
+    int latency_ = 0;
+    int maxBlock_ = 512;
+    SmoothedValue mix_, gain_;
 };
 
 }  // namespace kbve
