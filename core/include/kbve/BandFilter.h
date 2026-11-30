@@ -28,8 +28,8 @@ struct BandFilterParams {
 /// latence ; à dosage nul, la sortie est exactement l'entrée.
 class BandFilter final : public Module {
 public:
+    const char* id() const noexcept override { return "band"; }
     void setParams(const BandFilterParams& params) noexcept;
-    const BandFilterParams& params() const noexcept { return params_; }
 
     void prepare(const ProcessSpec& spec) override;
     void reset() noexcept override;

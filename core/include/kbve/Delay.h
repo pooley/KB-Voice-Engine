@@ -28,10 +28,10 @@ struct DelayParams {
 /// - Sans latence ; un silence reste un silence.
 class Delay final : public Module {
 public:
+    const char* id() const noexcept override { return "delay"; }
     static constexpr double kMaxTimeMs = 2000.0;
 
     void setParams(const DelayParams& params) noexcept;
-    const DelayParams& params() const noexcept { return params_; }
 
     void prepare(const ProcessSpec& spec) override;
     void reset() noexcept override;

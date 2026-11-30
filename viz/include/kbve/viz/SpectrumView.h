@@ -27,8 +27,6 @@ public:
     std::vector<Metric> metrics(const ViewLabels& labels) const override;
     std::string description(const ViewLabels& labels) const override;
 
-    std::size_t bands() const noexcept { return spectrum_.bands(); }
-    double bandCenter(std::size_t band) const noexcept { return spectrum_.center(band); }
     /// Brillance (Hz) et niveau de bande (dB, niveaux égalisés), valeurs d'arrivée.
     double brightness(Curve curve) const noexcept { return brightness_[static_cast<int>(curve)]; }
     double levelDb(Curve curve, std::size_t band) const noexcept { return target_[static_cast<int>(curve)][band]; }

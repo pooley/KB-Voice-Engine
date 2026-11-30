@@ -32,7 +32,6 @@ struct PresetLabels {
     const char* allNotes = "all notes";
     const char* intonation = "intonation";
     const char* formants = "formants";
-    const char* follows = "follows the voice";
     const char* percent = "%s%";
     const char* colon = ": ";
     char decimal = '.';
@@ -115,7 +114,6 @@ public:
     double inputAverageDb() const noexcept;
     double inputPeakDb() const noexcept { return inputPeakDb_; }
     double outputAverageDb() const noexcept;
-    double outputPeakDb() const noexcept { return outputPeakDb_; }
 
     static constexpr double kFloorDb = -60.0;      ///< bas de l'échelle des niveaux
     static constexpr double kNearClipDb = -1.0;    ///< au-dessus : alerte « proche de 0 dB »

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 #include "kbve/Parameters.h"
 
@@ -58,17 +59,11 @@ EngineParams sanitized(const EngineParams& in) noexcept {
 }  // namespace
 
 Engine::Engine() {
-    chain_.add(pitch_);
-    chain_.add(compressor_);
-    chain_.add(filter_);
-    chain_.add(ringModulator_);
-    chain_.add(resonator_);
-    chain_.add(saturator_);
-    chain_.add(bitcrusher_);
-    chain_.add(bandFilter_);
-    chain_.add(deEsser_);
-    chain_.add(delay_);
-    chain_.add(reverb_);
+    // Ordre de la chaîne : celui du registre (kModules) ; un test vérifie chaque position par l'identifiant du module.
+    Module* const order[] = {&pitch_,     &compressor_, &filter_,  &ringModulator_, &resonator_, &saturator_,
+                             &bitcrusher_, &bandFilter_, &deEsser_, &delay_,         &reverb_};
+    static_assert(std::size(order) == kModuleCount, "un module par entrée du registre");
+    for (Module* m : order) chain_.add(*m);
     mix_.snap(1.0);  // réglages d'ensemble par défaut, avant tout setParams()
     gain_.snap(1.0);
 }
@@ -218,9 +213,7 @@ void Engine::sanitize(float* const* channels, int numChannels, int numFrames) no
 }
 
 const char* Engine::stageModule(int stage) noexcept {
-    static const char* const names[kStages] = {"pitch",     "compressor", "filter",     "ringmod", "resonator",
-                                               "saturator", "bitcrusher", "band",       "deesser", "delay",   "reverb"};
-    return stage >= 0 && stage < kStages ? names[stage] : "";
+    return stage >= 0 && stage < kStages ? kModules[stage].id : "";
 }
 
 void Engine::measure(const float* const* channels, int numChannels, int numFrames, float& peak, float& squares) noexcept {

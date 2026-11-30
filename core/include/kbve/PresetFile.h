@@ -62,6 +62,7 @@ enum class Warning {
     NameShortened,      ///< nom trop long ou avec des caractères de contrôle : nettoyé (detail : le nom gardé)
     UnnamedPreset,      ///< preset sans nom : ignoré
     InvalidPreset,      ///< entrée qui n'est pas un preset : ignorée
+    Count,              ///< nombre de sortes de remarques (pas une remarque)
 };
 
 struct Issue {

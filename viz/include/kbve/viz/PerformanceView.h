@@ -79,7 +79,6 @@ public:
     std::string summary(const PerformanceLabels& labels) const;
 
     double processingMs() const noexcept { return 1000.0 * latency_ / sampleRate_; }
-    int latencySamples() const noexcept { return latency_; }
     /// Part du temps réel d'un cœur (0..1 et plus) : moyenne sur 1 s, pointe sur 3 s ; -1 sans mesure.
     double averageLoad() const noexcept;
     double peakLoad() const noexcept;

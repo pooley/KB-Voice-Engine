@@ -950,44 +950,45 @@ struct FactoryPreset {
 };
 
 /// Familles, dans l'ordre de la liste.
-inline const std::array<const char*, 6>& presetCategories() {
-    static const std::array<const char*, 6> list = {{"parole", "robots", "radio", "creatures", "lieux", "fun"}};
+inline const auto& presetCategories() {
+    static const std::array list{"parole", "robots", "radio", "creatures", "lieux", "fun"};
     return list;
 }
 
-inline const std::array<FactoryPreset, 30>& factoryPresets() {
-    static const std::array<FactoryPreset, 30> list = {{
-        {"klubbot_original", "KlubBot Original", &klubbotOriginal, "robots"},
-        {"klubbot_clear", "KlubBot Clear", &klubbotClear, "robots"},
-        {"assistante_douce", "Assistante douce", &assistanteDouce, "robots"},
-        {"roger_roger", "Roger Roger", &rogerRoger, "robots"},
-        {"centurion_chrome", "Centurion de chrome", &centurionChrome, "robots"},
-        {"exterminator", "Exterminator", &exterminator, "robots"},
-        {"glagla", "GLaGLa", &glagla, "robots"},
-        {"al", "AL", &al, "robots"},
-        {"mur_e", "MUR-e", &murE, "robots"},
-        {"vieille_radio", "Vieille radio", &vieilleRadio, "radio"},
-        {"telephone", "Téléphone", &telephone, "radio"},
-        {"talkie_walkie", "Talkie-walkie", &talkieWalkie, "radio"},
-        {"megaphone", "Mégaphone", &megaphone, "radio"},
-        {"alien", "Alien", &alien, "creatures"},
-        {"geant", "Géant", &geant, "creatures"},
-        {"lutin", "Lutin", &lutin, "creatures"},
-        {"demon", "Démon", &demon, "creatures"},
-        {"fantome", "Fantôme", &fantome, "creatures"},
-        {"echo_montagne", "Écho de montagne", &echoMontagne, "lieux"},
-        {"stade", "Stade", &stade, "lieux"},
-        {"cathedrale", "Cathédrale", &cathedrale, "lieux"},
-        {"console_8_bits", "Console 8 bits", &console8Bits, "fun"},
-        {"helium", "Hélium", &helium, "fun"},
-        {"fete_foraine", "Fête foraine", &feteForaine, "fun"},
-        {"dj_old_school", "DJ old school", &djOldSchool, "fun"},
-        {"clean_speech", "Clean Speech", &cleanSpeech, "parole"},
-        {"warm_voice", "Warm Voice", &warmVoice, "parole"},
-        {"broadcast", "Broadcast", &broadcast, "parole"},
-        {"soft_spoken", "Soft Spoken", &softSpoken, "parole"},
-        {"clear_present", "Clear & Present", &clearPresent, "parole"},
-    }};
+/// Presets d'usine, dans l'ordre de la liste (la taille vient de la liste elle-même).
+inline const auto& factoryPresets() {
+    static const std::array list{
+        FactoryPreset{"klubbot_original", "KlubBot Original", &klubbotOriginal, "robots"},
+        FactoryPreset{"klubbot_clear", "KlubBot Clear", &klubbotClear, "robots"},
+        FactoryPreset{"assistante_douce", "Assistante douce", &assistanteDouce, "robots"},
+        FactoryPreset{"roger_roger", "Roger Roger", &rogerRoger, "robots"},
+        FactoryPreset{"centurion_chrome", "Centurion de chrome", &centurionChrome, "robots"},
+        FactoryPreset{"exterminator", "Exterminator", &exterminator, "robots"},
+        FactoryPreset{"glagla", "GLaGLa", &glagla, "robots"},
+        FactoryPreset{"al", "AL", &al, "robots"},
+        FactoryPreset{"mur_e", "MUR-e", &murE, "robots"},
+        FactoryPreset{"vieille_radio", "Vieille radio", &vieilleRadio, "radio"},
+        FactoryPreset{"telephone", "Téléphone", &telephone, "radio"},
+        FactoryPreset{"talkie_walkie", "Talkie-walkie", &talkieWalkie, "radio"},
+        FactoryPreset{"megaphone", "Mégaphone", &megaphone, "radio"},
+        FactoryPreset{"alien", "Alien", &alien, "creatures"},
+        FactoryPreset{"geant", "Géant", &geant, "creatures"},
+        FactoryPreset{"lutin", "Lutin", &lutin, "creatures"},
+        FactoryPreset{"demon", "Démon", &demon, "creatures"},
+        FactoryPreset{"fantome", "Fantôme", &fantome, "creatures"},
+        FactoryPreset{"echo_montagne", "Écho de montagne", &echoMontagne, "lieux"},
+        FactoryPreset{"stade", "Stade", &stade, "lieux"},
+        FactoryPreset{"cathedrale", "Cathédrale", &cathedrale, "lieux"},
+        FactoryPreset{"console_8_bits", "Console 8 bits", &console8Bits, "fun"},
+        FactoryPreset{"helium", "Hélium", &helium, "fun"},
+        FactoryPreset{"fete_foraine", "Fête foraine", &feteForaine, "fun"},
+        FactoryPreset{"dj_old_school", "DJ old school", &djOldSchool, "fun"},
+        FactoryPreset{"clean_speech", "Clean Speech", &cleanSpeech, "parole"},
+        FactoryPreset{"warm_voice", "Warm Voice", &warmVoice, "parole"},
+        FactoryPreset{"broadcast", "Broadcast", &broadcast, "parole"},
+        FactoryPreset{"soft_spoken", "Soft Spoken", &softSpoken, "parole"},
+        FactoryPreset{"clear_present", "Clear & Present", &clearPresent, "parole"},
+    };
     return list;
 }
 

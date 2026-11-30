@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 
 #include "Draw.h"
 #include "Format.h"
@@ -39,10 +38,6 @@ void cutoffMarker(Canvas& c, float x, float top, float bottom, Color color) {
 
 const char* ResponseView::module() const noexcept {
     return kind_ == Kind::LowCut ? "filter" : (kind_ == Kind::Band ? "band" : "resonator");
-}
-
-int ResponseView::stage() const noexcept {
-    return kind_ == Kind::LowCut ? 3 : (kind_ == Kind::Band ? 8 : 5);
 }
 
 void ResponseView::prepare(double sampleRate) {

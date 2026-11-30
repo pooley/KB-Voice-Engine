@@ -39,9 +39,10 @@ T fromDouble(double v) {
             [](EngineParams& e, double v) { e.FIELD = detail::fromDouble<decltype(e.FIELD)>(v); }             \
     }
 
-/// Tous les réglages exposés, module par module, dans l'ordre de la chaîne.
-inline const std::array<Parameter, 73>& parameters() {
-    static const std::array<Parameter, 73> table = {
+/// Tous les réglages exposés, module par module, dans l'ordre de la chaîne (celui du registre, Modules.h). La taille
+/// de la table vient de la liste elle-même : rien à tenir à jour à la main.
+inline const auto& parameters() {
+    static const std::array table{
         KBVE_PARAMETER("pitch.enabled", Toggle, 0, 1, "", pitchEnabled),
         KBVE_PARAMETER("pitch.shift", Continuous, -24, 24, "st", pitch.shiftSemitones),
         KBVE_PARAMETER("pitch.formantFollow", Continuous, 0, 1, "", pitch.formantFollow),
@@ -120,6 +121,14 @@ inline const std::array<Parameter, 73>& parameters() {
 }
 
 #undef KBVE_PARAMETER
+
+/// Les deux jeux de réglages ont-ils les mêmes valeurs dans la table (à `tolerance` près) ? C'est ce que les hôtes
+/// appellent « modifié », et ce sur quoi les vues décident de recalculer.
+inline bool sameParameters(const EngineParams& a, const EngineParams& b, double tolerance = 0.0) {
+    for (const Parameter& p : parameters())
+        if (!(std::fabs(p.get(a) - p.get(b)) <= tolerance)) return false;
+    return true;
+}
 
 /// Réglage d'identifiant donné ; nullptr si inconnu.
 inline const Parameter* findParameter(const char* id) {

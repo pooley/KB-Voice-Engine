@@ -47,11 +47,11 @@ struct CompressorParams {
 /// canaux : l'image stéréo reste intacte.
 class Compressor final : public Module {
 public:
+    const char* id() const noexcept override { return "compressor"; }
     static constexpr int kBlock = 8;
 
     /// Nouveaux réglages (fil audio, entre deux process()). « amount » est rejoint en douceur.
     void setParams(const CompressorParams& params) noexcept;
-    const CompressorParams& params() const noexcept { return params_; }
 
     void prepare(const ProcessSpec& spec) override;
     void reset() noexcept override;

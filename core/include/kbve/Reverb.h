@@ -30,11 +30,11 @@ struct ReverbParams {
 /// - Sans latence ; un silence reste un silence.
 class Reverb final : public Module {
 public:
+    const char* id() const noexcept override { return "reverb"; }
     static constexpr int kLines = 8;
     static constexpr double kMaxPreDelayMs = 200.0;
 
     void setParams(const ReverbParams& params) noexcept;
-    const ReverbParams& params() const noexcept { return params_; }
 
     void prepare(const ProcessSpec& spec) override;
     void reset() noexcept override;

@@ -167,13 +167,16 @@ int main(int argc, char** argv) {
                      {"ringmod", &ringModulator}, {"resonator", &resonator},   {"saturator", &saturator},
                      {"bitcrusher", &bitcrusher}, {"band", &bandFilter},       {"bandfilter", &bandFilter},
                      {"deesser", &deEsser},       {"delay", &delay},           {"reverb", &reverb}};
+        // Un objet par module du registre (plus l'alias « bandfilter ») : un module ajouté au moteur doit l'être ici.
+        static_assert(kModuleCount == 11, "kbve-render : ajouter le nouveau module à la liste ci-dessus");
         for (const std::string& name : split(modulesOpt, ',')) {
             Module* module = nullptr;
             for (const auto& k : known)
                 if (name == k.name) module = k.module;
             if (module == nullptr) {
-                std::fprintf(stderr, "Module inconnu : %s (pitch, compressor, filter, ringmod, resonator, saturator, "
-                                     "bitcrusher, band, deesser, delay, reverb)\n", name.c_str());
+                std::string names;
+                for (const ModuleInfo& m : kModules) names += (names.empty() ? "" : ", ") + std::string(m.id);
+                std::fprintf(stderr, "Module inconnu : %s (%s)\n", name.c_str(), names.c_str());
                 return 2;
             }
             chain.add(*module);

@@ -13,12 +13,6 @@ constexpr double kRebuildSeconds = 0.25; // recalcul au plus quatre fois par sec
 constexpr std::size_t kBlock = 512;      // paquet traité par les copies du moteur
 constexpr std::size_t kVoiceBlock = 1024; // tranche jugée voix ou silence
 
-bool sameParams(const EngineParams& a, const EngineParams& b) {
-    for (const Parameter& p : parameters())
-        if (p.get(a) != p.get(b)) return false;
-    return true;
-}
-
 double rmsDb(const float* x, std::size_t n) {
     double sum = 0.0;
     for (std::size_t i = 0; i < n; ++i) sum += static_cast<double>(x[i]) * x[i];
@@ -76,12 +70,11 @@ void ShadowChain::push(const float* samples, std::size_t count) {
 }
 
 void ShadowChain::setSettings(const EngineParams& current, const EngineParams& initial) {
-    differ_ = !sameParams(current, initial);
-    if (!sameParams(initial, params_[Initial])) {
+    if (!sameParameters(initial, params_[Initial])) {
         params_[Initial] = initial;
         dirty_[Initial] = true;
     }
-    if (!sameParams(current, params_[Current])) {
+    if (!sameParameters(current, params_[Current])) {
         params_[Current] = current;
         dirty_[Current] = true;
     }
@@ -115,7 +108,7 @@ void ShadowChain::drainPitch(int which) {
     while (pitchQueues_[which]->pop(f)) {
         double hz = 0.0;
         if (f.voiced) {
-            hz = 440.0 * std::exp2((f.midi - 69.0) / 12.0);
+            hz = e.pitch.correction.referenceHz * std::exp2((f.midi - 69.0) / 12.0);
             if (e.pitchEnabled && e.pitch.mix > 0.5)
                 hz *= std::exp2((e.pitch.shiftSemitones + (e.pitch.correctionEnabled ? f.offset : 0.0)) / 12.0);
         }

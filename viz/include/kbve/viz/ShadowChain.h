@@ -39,15 +39,13 @@ public:
     void update(double seconds);
 
     double sampleRate() const noexcept { return sampleRate_; }
-    std::size_t capacity() const noexcept { return input_.size(); }
     long long received() const noexcept { return received_; }    ///< échantillons gardés
     long long processed() const noexcept { return processed_; }  ///< échantillons traités par les copies
     long long oldest() const noexcept;                           ///< plus ancien échantillon encore gardé
     long long lastVoiced() const noexcept { return lastVoiced_; }
     bool paused() const noexcept;
-    bool active() const noexcept { return active_; }
 
-    /// Signal à l'indice `index` : stage 0 = entrée du moteur ; stage k (1..8) = sortie du k-ième module.
+    /// Signal à l'indice `index` : stage 0 = entrée du moteur ; stage k (1..kStages) = sortie du k-ième module.
     float at(Which which, int stage, long long index) const noexcept;
     /// `count` échantillons à partir de `begin` (indices gardés).
     void copy(Which which, int stage, long long begin, std::size_t count, float* out) const noexcept;
@@ -55,7 +53,6 @@ public:
     float pitchHz(Which which, long long index) const noexcept;
 
     const EngineParams& params(Which which) const noexcept { return params_[which]; }
-    bool differ() const noexcept { return differ_; }
     /// Augmente à chaque recalcul complet de cette voix : les vues refont alors leurs mesures.
     std::uint64_t generation(Which which) const noexcept { return generation_[which]; }
 
@@ -87,7 +84,6 @@ private:
 
     EngineParams params_[2];
     bool dirty_[2] = {true, true};
-    bool differ_ = false;
     double sinceRebuild_ = 1e9;
     std::uint64_t generation_[2] = {0, 0};
 };

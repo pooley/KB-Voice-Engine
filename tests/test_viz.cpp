@@ -1043,6 +1043,18 @@ void testSoloResponse() {
     }
 }
 
+void testModuleViewRegistry() {
+    // Chaque module du registre a sa vue (sauf la hauteur, qui a la sienne à part) : un module ajouté sans vue se voit.
+    bool all = true;
+    for (const kbve::ModuleInfo& m : kbve::kModules) {
+        const bool pitch = std::strcmp(m.id, "pitch") == 0;
+        const bool has = kbve::viz::makeModuleView(m.id) != nullptr;
+        all = all && (pitch ? !has : has);
+        if (pitch == has) std::fprintf(stderr, "   (vue du module %s)\n", m.id);
+    }
+    CHECK(all && kbve::viz::makeModuleView("inconnu") == nullptr);
+}
+
 }  // namespace
 
 int main() {
@@ -1061,6 +1073,7 @@ int main() {
     testNewChips();
     testPerformanceView();
     testSoloResponse();
+    testModuleViewRegistry();
     if (g_failures == 0) std::printf("Tous les tests des vues passent (%d vérifications).\n", g_checks);
     else std::fprintf(stderr, "%d échec(s) sur %d vérifications.\n", g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;

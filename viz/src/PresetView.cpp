@@ -15,9 +15,15 @@ constexpr double kAverageSeconds = 0.3;  // moyenne des niveaux lissée sur 300 
 constexpr double kPeakFallDbPerSecond = 20.0;
 constexpr double kSilenceDb = -50.0;     // entrée sous ce niveau : pas de voix
 constexpr double kPauseSeconds = 1.0;
-// Modules dans l'ordre du traitement ; la correction (réglages « correction. ») suit la hauteur.
-constexpr const char* kModules[] = {"pitch",      "correction", "compressor", "filter",  "ringmod", "resonator",
-                                    "saturator",  "bitcrusher", "band",       "deesser", "delay",   "reverb"};
+/// Modules dans l'ordre du traitement (registre, Modules.h) ; la correction (réglages « correction. ») suit la hauteur.
+std::vector<std::string> chainModules() {
+    std::vector<std::string> out;
+    for (const ModuleInfo& m : kModules) {
+        out.emplace_back(m.id);
+        if (std::strcmp(m.id, "pitch") == 0) out.emplace_back("correction");
+    }
+    return out;
+}
 
 double toDb(double amplitude) {
     return 20.0 * std::log10(amplitude + 1e-12);
@@ -25,12 +31,6 @@ double toDb(double amplitude) {
 
 bool startsWith(const char* s, const std::string& prefix) {
     return std::strncmp(s, prefix.c_str(), prefix.size()) == 0 && s[prefix.size()] == '.';
-}
-
-/// Module d'un réglage (« pitch » pour « pitch.shift »).
-std::string moduleOf(const char* id) {
-    const char* dot = std::strchr(id, '.');
-    return dot ? std::string(id, static_cast<std::size_t>(dot - id)) : std::string(id);
 }
 
 bool enabled(const EngineParams& e, const std::string& module) {
@@ -179,7 +179,7 @@ std::vector<PresetView::Chip> PresetView::chips(const PresetLabels& l) const {
     };
     const auto num = [&](double v, int decimals, bool sign = false) { return format::number(v, decimals, sign, l.decimal); };
     std::vector<Chip> out;
-    for (const char* module : kModules) {
+    for (const std::string& module : chainModules()) {
         if (!enabled(e, module)) continue;
         const std::string m = module;
         std::string value;

@@ -26,14 +26,15 @@ struct DeEsserParams {
 ///   tournent quand même, pour reprendre sans clic.
 class DeEsser final : public Module {
 public:
+    const char* id() const noexcept override { return "deesser"; }
     static constexpr int kBlock = 8;
     static constexpr double kRatio = 4.0;
     static constexpr double kKneeDb = 6.0;
     static constexpr double kAttackMs = 1.0;
     static constexpr double kReleaseMs = 60.0;
+    static constexpr double kDetectorQ = 0.7071;  ///< passe-haut de détection et étagère (Butterworth)
 
     void setParams(const DeEsserParams& params) noexcept;
-    const DeEsserParams& params() const noexcept { return params_; }
 
     void prepare(const ProcessSpec& spec) override;
     void reset() noexcept override;

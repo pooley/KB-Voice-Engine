@@ -1,7 +1,6 @@
 #include "kbve/viz/ChainView.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstring>
 
 #include "Draw.h"
@@ -11,12 +10,6 @@
 namespace kbve::viz {
 
 namespace {
-bool sameParams(const EngineParams& a, const EngineParams& b) {
-    for (const Parameter& p : parameters())
-        if (p.get(a) != p.get(b)) return false;
-    return true;
-}
-
 /// Le seul réglage qui diffère entre `a` et `b` ; nullptr s'il y en a plusieurs (ou aucun).
 const Parameter* singleChange(const EngineParams& a, const EngineParams& b) {
     const Parameter* found = nullptr;
@@ -37,9 +30,9 @@ bool ChainView::explains(const char* id) const {
 }
 
 void ChainView::setSettings(const EngineParams& current, const EngineParams& initial) {
-    const bool initialChanged = !sameParams(initial, initial_);
-    const bool currentChanged = !sameParams(current, current_);
-    differ_ = !sameParams(current, initial);
+    const bool initialChanged = !sameParameters(initial, initial_);
+    const bool currentChanged = !sameParameters(current, current_);
+    differ_ = !sameParameters(current, initial);
     if (!initialChanged && !currentChanged) return;
     // Un seul réglage a bougé, preset inchangé : c'est un geste, il est expliqué s'il concerne cette vue. Un même
     // réglage tiré en continu garde l'état « avant » du début du geste.

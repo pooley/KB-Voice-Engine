@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 
 #include "Draw.h"
 #include "Format.h"
@@ -9,7 +8,6 @@
 namespace kbve::viz {
 
 namespace {
-constexpr int kInputStage = 5;          // entrée de la saturation : sortie du résonateur
 constexpr std::size_t kBins = 48;       // répartition des niveaux de la voix
 constexpr std::size_t kVoiceBlock = 1024;
 constexpr double kKneeDeviation = 0.9;  // la courbe s'écarte de 10 % de sa pente au repos : elle commence à arrondir
@@ -67,7 +65,7 @@ void CurveView::refresh(const ShadowChain& chain) {
     std::vector<float> block(kVoiceBlock), voiced;
     for (long long at = chain.oldest(); at + static_cast<long long>(kVoiceBlock) <= chain.processed();
          at += static_cast<long long>(kVoiceBlock)) {
-        chain.copy(ShadowChain::Current, kInputStage, at, kVoiceBlock, block.data());
+        chain.copy(ShadowChain::Current, inputStage(), at, kVoiceBlock, block.data());
         double energy = 0.0;
         for (float v : block) energy += static_cast<double>(v) * v;
         if (10.0 * std::log10(energy / static_cast<double>(kVoiceBlock) + 1e-20) > ShadowChain::kVoiceDb)

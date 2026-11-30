@@ -19,7 +19,7 @@ constexpr std::uint16_t kFormatPcm = 1;
 constexpr std::uint16_t kFormatFloat = 3;
 constexpr std::uint16_t kFormatExtensible = 0xFFFE;
 
-/// Échantillon `i` d'un flux entrelacé, converti en flottant dans [-1, 1).
+/// Échantillon pointé par `p` (format et taille donnés), converti en flottant dans [-1, 1).
 float sampleAt(const unsigned char* p, std::uint16_t format, std::uint16_t bits) {
     if (format == kFormatFloat) {
         if (bits == 32) { float f; std::memcpy(&f, p, 4); return f; }

@@ -19,8 +19,8 @@ struct BitcrusherParams {
 /// interne, indépendante du découpage de l'hôte ; un silence reste un silence.
 class Bitcrusher final : public Module {
 public:
+    const char* id() const noexcept override { return "bitcrusher"; }
     void setParams(const BitcrusherParams& params) noexcept;
-    const BitcrusherParams& params() const noexcept { return params_; }
 
     void prepare(const ProcessSpec& spec) override;
     void reset() noexcept override;

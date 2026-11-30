@@ -12,7 +12,6 @@ public:
     /// size : taille de la transformée (puissance de deux) ; bandes de lowHz à highHz.
     void prepare(double sampleRate, std::size_t size, double lowHz, double highHz);
 
-    std::size_t size() const noexcept { return size_; }
     std::size_t bands() const noexcept { return centers_.size(); }
     double center(std::size_t band) const noexcept { return centers_[band]; }
     double width(std::size_t band) const noexcept { return widths_[band]; }

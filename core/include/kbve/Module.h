@@ -33,6 +33,9 @@ public:
     /// numChannels et numFrames ne dépassent jamais les valeurs données à prepare().
     virtual void process(float* const* channels, int numChannels, int numFrames) noexcept = 0;
 
+    /// Identifiant du module, celui du registre (kModules, Modules.h) : « pitch », « deesser »…
+    virtual const char* id() const noexcept = 0;
+
     /// Latence introduite par le module, en échantillons, à la fréquence préparée.
     virtual int latencySamples() const noexcept { return 0; }
 };

@@ -37,9 +37,9 @@ struct RingModulatorParams {
 /// donnent toujours la même sortie.
 class RingModulator final : public Module {
 public:
+    const char* id() const noexcept override { return "ringmod"; }
     /// Nouveaux réglages, rejoints en douceur (fil audio, entre deux process()).
     void setParams(const RingModulatorParams& params) noexcept;
-    const RingModulatorParams& params() const noexcept { return params_; }
 
     /// Bus de hauteur : fondamentale de la voix (Hz, 0 = non voisée) pour chaque échantillon du bloc
     /// traité. Fourni par le moteur ; nullptr = porteuse fixe.

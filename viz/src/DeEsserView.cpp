@@ -11,8 +11,6 @@ namespace kbve::viz {
 namespace {
 constexpr double kFloorDb = -60.0;
 constexpr double kStepSeconds = 0.01;  // un point toutes les 10 ms
-constexpr int kInputStage = 8;         // entrée du de-esser : sortie du filtre de bande
-constexpr int kOutputStage = 9;
 constexpr double kLaneDb = 12.0;       // voie de la réduction : 0 à −12 dB, échelle fixe
 constexpr double kReducedDb = 1.0;     // baisse de la bande au-delà de laquelle un passage compte comme réduit
 constexpr float kLaneMinPlot = 130.0f;
@@ -46,7 +44,7 @@ void DeEsserView::refresh(const ShadowChain& chain) {
     const struct {
         ShadowChain::Which which;
         int stage;
-    } sources[3] = {{ShadowChain::Current, kInputStage}, {ShadowChain::Initial, kOutputStage}, {ShadowChain::Current, kOutputStage}};
+    } sources[3] = {{ShadowChain::Current, inputStage()}, {ShadowChain::Initial, outputStage()}, {ShadowChain::Current, outputStage()}};
     std::vector<bool> voiced(count, false);
     for (int k = 0; k < 3; ++k) {
         target_[k].resize(count);
@@ -61,7 +59,7 @@ void DeEsserView::refresh(const ShadowChain& chain) {
                 voiced[i] = 10.0 * std::log10(sum / static_cast<double>(step_) + 1e-20) > ShadowChain::kVoiceDb;
             }
         Biquad band;
-        band.design(Biquad::Type::HighPass, sampleRate_, hz, 0.7071);
+        band.design(Biquad::Type::HighPass, sampleRate_, hz, DeEsser::kDetectorQ);
         for (std::size_t i = 0; i < count; ++i) {
             float peak = 0.0f;
             for (std::size_t j = 0; j < static_cast<std::size_t>(step_); ++j)

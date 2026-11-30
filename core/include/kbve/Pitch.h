@@ -37,13 +37,13 @@ struct PitchParams {
 /// Tout est cadencé par une horloge interne : le résultat ne dépend pas du découpage de l'hôte.
 class Pitch final : public Module {
 public:
+    const char* id() const noexcept override { return "pitch"; }
     static constexpr double kMinHz = 85.0;   ///< fondamentale la plus basse suivie : fixe la latence
     static constexpr double kMaxHz = 900.0;  ///< fondamentale la plus haute suivie
     static constexpr int kHop = 128;         ///< écart entre deux estimations de hauteur, en échantillons
 
     /// Nouveaux réglages (fil audio, entre deux process()).
     void setParams(const PitchParams& params) noexcept;
-    const PitchParams& params() const noexcept { return params_; }
 
     void prepare(const ProcessSpec& spec) override;
     void reset() noexcept override;

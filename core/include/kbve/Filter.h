@@ -24,10 +24,10 @@ struct FilterParams {
 /// découpage de l'hôte. Linéaire à réglages fixes, sans latence.
 class Filter final : public Module {
 public:
+    const char* id() const noexcept override { return "filter"; }
     /// Nouveaux réglages, rejoints en douceur (fil audio, entre deux process()).
     /// Changer de type de filtre pendant le traitement peut produire un clic : c'est un choix de preset.
     void setParams(const FilterParams& params) noexcept;
-    const FilterParams& params() const noexcept { return params_; }
 
     void prepare(const ProcessSpec& spec) override;
     void reset() noexcept override;

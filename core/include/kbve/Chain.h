@@ -11,8 +11,6 @@ class Chain {
 public:
     /// Ajoute un module en fin de chaîne (hors fil audio, avant prepare()).
     void add(Module& module) { modules_.push_back(&module); }
-    void clear() noexcept { modules_.clear(); }
-    bool empty() const noexcept { return modules_.empty(); }
 
     void prepare(const ProcessSpec& spec);
     void reset() noexcept;
@@ -24,6 +22,8 @@ public:
     /// échantillons) reçoit la sortie du k-ième module. Pour l'affichage ; le son est le même.
     void process(float* const* channels, int numChannels, int numFrames, float* const* stages) noexcept;
     std::size_t size() const noexcept { return modules_.size(); }
+    /// Identifiant du module à la position `k` de la chaîne.
+    const char* moduleId(std::size_t k) const noexcept { return modules_[k]->id(); }
 
     /// Latence totale de la chaîne, en échantillons.
     int latencySamples() const noexcept;

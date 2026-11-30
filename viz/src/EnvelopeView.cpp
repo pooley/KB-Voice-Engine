@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 
 #include "Draw.h"
 #include "Format.h"
@@ -11,8 +10,6 @@ namespace kbve::viz {
 namespace {
 constexpr double kFloorDb = -60.0;
 constexpr double kStepSeconds = 0.01;  // un point d'enveloppe toutes les 10 ms
-constexpr int kInputStage = 1;         // entrée du compresseur : sortie du module de hauteur
-constexpr int kOutputStage = 2;
 constexpr double kGainSpanDb = 12.0;   // voie du gain appliqué : ±12 dB, échelle fixe (comparable d'un réglage à l'autre)
 constexpr float kLaneMinPlot = 130.0f; // en deçà, la voie du gain est retirée : l'enveloppe garde la place
 
@@ -50,7 +47,7 @@ void EnvelopeView::refresh(const ShadowChain& chain) {
     const struct {
         ShadowChain::Which which;
         int stage;
-    } sources[3] = {{ShadowChain::Current, kInputStage}, {ShadowChain::Initial, kOutputStage}, {ShadowChain::Current, kOutputStage}};
+    } sources[3] = {{ShadowChain::Current, inputStage()}, {ShadowChain::Initial, outputStage()}, {ShadowChain::Current, outputStage()}};
     std::vector<double> voiced[3];
     for (int k = 0; k < 3; ++k) {
         target_[k].resize(count);

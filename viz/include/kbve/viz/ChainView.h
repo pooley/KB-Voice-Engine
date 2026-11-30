@@ -148,7 +148,7 @@ protected:
     /// Module montré (préfixe de ses réglages : « filter »…) ; nullptr : toute la chaîne (timbre).
     virtual const char* module() const noexcept = 0;
     /// Le réglage `id` concerne-t-il cette vue (et mérite une explication) ? Par défaut : ceux de son module.
-    virtual bool explains(const char* id) const;
+    bool explains(const char* id) const;
     /// Effet mesuré du geste, après « réglage valeur : » ; vide : la valeur seule.
     virtual std::string effect(const ViewLabels& labels) const { (void)labels; return std::string(); }
     /// Début d'un geste sur un réglage : la vue mémorise son état « avant ».
@@ -161,7 +161,7 @@ protected:
     /// L'entrée est montrée en silhouette (allure de la voix) plutôt qu'en trait : la légende le reprend.
     virtual bool inputAsSilhouette() const noexcept { return false; }
     virtual float leftMargin(Canvas& canvas, const ViewLabels& labels) const;
-    virtual float rightMargin(Canvas& canvas, const ViewLabels& labels) const { (void)canvas; (void)labels; return 0.0f; }
+    float rightMargin(Canvas& canvas, const ViewLabels& labels) const { (void)canvas; (void)labels; return 0.0f; }
     /// Ligne réservée au-dessus du tracé (noms de zones, repères).
     virtual float topExtra(Canvas& canvas) const { (void)canvas; return 0.0f; }
     virtual void drawPlot(Canvas& c, float left, float top, float right, float bottom, const Theme& theme,
@@ -175,6 +175,9 @@ protected:
     bool differ() const noexcept { return differ_; }
     /// Nom affiché d'un réglage ou d'un module.
     static std::string name(const ViewLabels& labels, const std::string& id);
+    /// Étages de la chaîne d'ombre où lire l'entrée et la sortie du module de la vue (registre des modules, Modules.h).
+    int inputStage() const noexcept { return stageOf(module()) - 1; }
+    int outputStage() const noexcept { return stageOf(module()); }
     /// Le module `module` (préfixe) est-il actif dans les réglages en cours ?
     bool moduleOn(const char* module) const noexcept;
     /// Valeur d'un réglage dans le preset quand elle diffère du réglage en cours (« avant → après »), sinon vide.

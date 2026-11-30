@@ -229,12 +229,10 @@ std::vector<bool> activity(const kbve::EngineParams &e)
 	return active;
 }
 
+/// Réglages égaux à l'arrondi des curseurs près : ce qui décide de « modifié ».
 bool sameParams(const kbve::EngineParams &a, const kbve::EngineParams &b)
 {
-	for (const kbve::Parameter &p : kbve::parameters())
-		if (std::fabs(p.get(a) - p.get(b)) > 1e-9)
-			return false;
-	return true;
+	return kbve::sameParameters(a, b, 1e-9);
 }
 
 // --- Presets personnels : { "presets": [ { "name": …, "params": { id: valeur, … } }, … ] } ---
@@ -542,7 +540,7 @@ ImportOutcome importPresetFile(const std::string &path)
 	if (out.names.size() > 10)
 		list += ", \xE2\x80\xA6";
 	out.message = textWith("Preset.Import.Done", {std::to_string(out.names.size()), list});
-	std::size_t counts[7] = {0, 0, 0, 0, 0, 0, 0};
+	std::size_t counts[static_cast<int>(kbve::presetfile::Warning::Count)] = {};
 	for (const kbve::presetfile::Issue &i : r.issues)
 		++counts[static_cast<int>(i.kind)];
 	using W = kbve::presetfile::Warning;
@@ -1233,14 +1231,6 @@ bool advancedModified(obs_properties_t *props, obs_property_t *, obs_data_t *set
 	return true;
 }
 
-/// « Afficher le panneau » : le panneau KB Voice Engine, réglé sur ce filtre.
-/// Module d'un réglage : « pitch » pour « pitch.shift ».
-std::string moduleOf(const char *id)
-{
-	const std::string s = id;
-	return s.substr(0, s.find('.'));
-}
-
 /// « Régler » / « Replier » d'un module : il s'ouvre (les autres se replient), ou se replie s'il était ouvert. Le
 /// panneau d'affichage passe à la vue de ce module.
 bool moduleClicked(obs_properties_t *, obs_property_t *property, void *data)
@@ -1262,6 +1252,7 @@ bool moduleClicked(obs_properties_t *, obs_property_t *property, void *data)
 	return false;
 }
 
+/// « Afficher le panneau » : le panneau KB Voice Engine, réglé sur ce filtre.
 bool showPanelClicked(obs_properties_t *, obs_property_t *, void *data)
 {
 	auto *f = static_cast<VoiceEngineFilter *>(data);
@@ -1356,7 +1347,7 @@ obs_properties_t *filterProperties(void *data)
 	bool expanded = false;
 	for (const kbve::Parameter &p : kbve::parameters()) {
 		if (endsWith(p.id, ".enabled")) {
-			const std::string module = moduleOf(p.id);
+			const std::string module = kbve::moduleOf(p.id);
 			expanded = module == open;
 			group = obs_properties_create();
 			obs_property_set_visible(

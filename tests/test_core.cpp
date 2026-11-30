@@ -28,6 +28,7 @@
 #include "kbve/Filter.h"
 #include "kbve/Pitch.h"
 #include "kbve/PitchCorrector.h"
+#include "kbve/Modules.h"
 #include "kbve/Parameters.h"
 #include "kbve/PresetFile.h"
 #include "kbve/Presets.h"
@@ -1310,6 +1311,71 @@ void testContinuity() {
     CHECK(kbve::presets::findPreset(kbve::presets::kDefaultPresetId) != nullptr);
 }
 
+void testRegistry() {
+    // Le registre des modules est la seule liste : la chaîne du moteur suit son ordre, module par module ; les étages en
+    // dérivent ; chaque module a son réglage « .enabled » dans la table, dans le même ordre, et c'est bien le même
+    // interrupteur que celui du registre.
+    const kbve::Engine engine;
+    CHECK(kbve::Engine::kStages == kbve::kModuleCount);
+    for (int k = 0; k < kbve::kModuleCount; ++k) {
+        CHECK(std::strcmp(engine.chainModule(k), kbve::kModules[k].id) == 0);
+        CHECK(std::strcmp(kbve::Engine::stageModule(k), kbve::kModules[k].id) == 0);
+        CHECK(kbve::stageOf(kbve::kModules[k].id) == k + 1);
+        CHECK(kbve::findModule(kbve::kModules[k].id) == &kbve::kModules[k]);
+    }
+    CHECK(kbve::stageOf("correction") == 1 && kbve::stageOf("inconnu") == 0 && kbve::findModule("inconnu") == nullptr);
+    std::vector<std::string> groups;
+    for (const kbve::Parameter& p : kbve::parameters()) {
+        const std::string id = p.id;
+        if (id.size() < 8 || id.compare(id.size() - 8, 8, ".enabled") != 0 || id == "correction.enabled") continue;
+        groups.push_back(kbve::moduleOf(p.id));
+        const kbve::ModuleInfo* m = kbve::findModule(groups.back().c_str());
+        CHECK(m != nullptr);
+        if (m == nullptr) continue;
+        kbve::EngineParams e;
+        p.set(e, 1.0);
+        const bool on = e.*(m->enabled);
+        p.set(e, 0.0);
+        CHECK(on && !(e.*(m->enabled)));  // le réglage de la table et l'interrupteur du registre sont le même champ
+    }
+    bool sameOrder = groups.size() == static_cast<std::size_t>(kbve::kModuleCount);
+    for (std::size_t k = 0; sameOrder && k < groups.size(); ++k) sameOrder = groups[k] == kbve::kModules[k].id;
+    CHECK(sameOrder);
+    CHECK(kbve::moduleOf("correction.amount") == "correction" && kbve::moduleOf("pitch.shift") == "pitch");
+
+    // Tables sans entrée nulle ; presets d'usine : identifiants uniques (sans « : », réservé aux presets personnels),
+    // famille listée (sinon le preset disparaîtrait de la liste d'OBS), chaque famille utilisée.
+    bool tableOk = true;
+    for (const kbve::Parameter& p : kbve::parameters())
+        tableOk = tableOk && p.id != nullptr && p.unit != nullptr && p.get != nullptr && p.set != nullptr;
+    CHECK(tableOk);
+    const auto& presets = kbve::presets::factoryPresets();
+    const auto& categories = kbve::presets::presetCategories();
+    bool presetsOk = true;
+    for (std::size_t i = 0; i < presets.size(); ++i) {
+        const auto& p = presets[i];
+        presetsOk = presetsOk && p.id && p.name && p.make && p.category && std::strchr(p.id, ':') == nullptr;
+        bool listed = false;
+        for (const char* c : categories) listed = listed || (c && p.category && std::strcmp(c, p.category) == 0);
+        presetsOk = presetsOk && listed;
+        for (std::size_t j = i + 1; j < presets.size(); ++j) presetsOk = presetsOk && std::strcmp(p.id, presets[j].id) != 0;
+    }
+    CHECK(presetsOk);
+    bool everyCategoryUsed = true;
+    for (const char* c : categories) {
+        bool used = false;
+        for (const auto& p : presets) used = used || std::strcmp(c, p.category) == 0;
+        everyCategoryUsed = everyCategoryUsed && used;
+    }
+    CHECK(everyCategoryUsed);
+
+    // Comparaison des réglages : exacte par défaut, à une tolérance près si demandée.
+    kbve::EngineParams a = kbve::presets::rogerRoger(), b = a;
+    CHECK(kbve::sameParameters(a, b));
+    b.pitch.shiftSemitones += 1e-12;
+    CHECK(!kbve::sameParameters(a, b) && kbve::sameParameters(a, b, 1e-9));
+}
+
 struct Golden {
     const char* id;
     int rate;
@@ -1377,6 +1443,7 @@ int main(int argc, char** argv) {
     testPresetFile();
     testRobustness();
     testContinuity();
+    testRegistry();
     testGoldenPresets(printGolden);
     if (g_failures == 0) std::printf("Tous les tests passent (%d vérifications).\n", g_checks);
     else std::fprintf(stderr, "%d échec(s) sur %d vérifications.\n", g_failures, g_checks);

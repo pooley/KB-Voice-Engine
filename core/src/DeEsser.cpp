@@ -6,7 +6,7 @@
 namespace kbve {
 
 namespace {
-constexpr double kQ = 0.7071;
+constexpr double kQ = DeEsser::kDetectorQ;
 constexpr double kRedesignDb = 0.01;  // écart de réduction au-delà duquel les étagères sont recalculées
 
 double smoothingCoefficient(double ms, double rate) {

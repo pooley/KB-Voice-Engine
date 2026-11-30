@@ -255,7 +255,7 @@ void Pitch::synthesize(double outputTime) noexcept {
         const bool voicedAfter = after != nullptr && after->voiced && after->time - s <= after->period;
         const bool voiced = voicedBefore || voicedAfter;
         const Mark* main = voicedBefore ? before : after;
-        const Pitchpoint pp = voiced ? pitchAt(s) : pitchAt(s);
+        const Pitchpoint pp = pitchAt(s);
         const double offset = params_.correctionEnabled ? pp.offset : 0.0;
         const double semitones = params_.shiftSemitones + offset;
         const double pitchRatio = std::exp2(semitones / 12.0);

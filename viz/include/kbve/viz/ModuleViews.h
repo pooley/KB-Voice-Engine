@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -77,7 +78,7 @@ private:
     void drawPlot(Canvas& c, float left, float top, float right, float bottom, const Theme& theme,
                   const ViewLabels& labels) override;
 
-    int stage() const noexcept;  ///< sortie du module dans la chaîne (1..8) ; son entrée est stage() - 1
+    int stage() const noexcept { return outputStage(); }  ///< sortie du module dans la chaîne ; son entrée : stage() - 1
     void computeResponse(int which, const EngineParams& params);
     void computeInput(const ShadowChain& chain);
     /// Les deux zones qui changent le plus (au moins 1 dB) : (zone, gain en dB).
@@ -117,7 +118,7 @@ private:
     void drawPlot(Canvas& c, float left, float top, float right, float bottom, const Theme& theme,
                   const ViewLabels& labels) override;
 
-    int stage() const noexcept { return kind_ == Kind::RingModulator ? 4 : 7; }
+    int stage() const noexcept { return outputStage(); }
     double carrier(int which, double phaseCycles) const noexcept;
 
     Kind kind_;
@@ -267,5 +268,9 @@ private:
     double end_[2] = {0.0, 0.0};              ///< fin utile de la courbe (s) : sous -60 dB ensuite
     std::uint64_t generation_[2] = {~std::uint64_t{0}, ~std::uint64_t{0}};
 };
+
+/// Vue du module d'identifiant `id` (registre des modules, Modules.h) ; nullptr pour la hauteur (PitchView, à part) et
+/// pour un module qui n'a pas (encore) de vue. Les hôtes construisent leur liste de vues à partir du registre.
+std::unique_ptr<ChainView> makeModuleView(const char* id);
 
 }  // namespace kbve::viz

@@ -24,8 +24,8 @@ struct SaturatorParams {
 /// l'asymétrie est retiré : la courbe est recentrée, puis un passe-haut à 15 Hz suit.
 class Saturator final : public Module {
 public:
+    const char* id() const noexcept override { return "saturator"; }
     void setParams(const SaturatorParams& params) noexcept;
-    const SaturatorParams& params() const noexcept { return params_; }
 
     void prepare(const ProcessSpec& spec) override;
     void reset() noexcept override;

@@ -274,34 +274,6 @@ kbve::viz::PerformanceLabels performanceLabels()
 	return l;
 }
 
-/// Vues proposées, dans l'ordre de la liste « Vue » : la hauteur, chaque module dans l'ordre de la chaîne, le
-/// timbre de toute la chaîne, puis la latence et le CPU du filtre. Chaque entrée : le réglage qui la nomme
-/// (« compressor.enabled »…).
-struct ViewEntry {
-	const char *nameKey;
-	const char *module; ///< modules dont l'ouverture dans la fenêtre du filtre affiche cette vue
-	const char *module2;
-};
-const ViewEntry kViews[] = {
-	{"Dock.View.Preset", nullptr, nullptr},   {"pitch.enabled", "pitch", "correction"}, {"compressor.enabled", "compressor", nullptr},
-	{"filter.enabled", "filter", nullptr},    {"ringmod.enabled", "ringmod", nullptr},
-	{"resonator.enabled", "resonator", nullptr}, {"saturator.enabled", "saturator", nullptr},
-	{"bitcrusher.enabled", "bitcrusher", nullptr}, {"band.enabled", "band", nullptr},
-	{"deesser.enabled", "deesser", nullptr},       {"delay.enabled", "delay", nullptr},
-	{"reverb.enabled", "reverb", nullptr},         {"Dock.View.Spectrum", nullptr, nullptr},
-	{"Dock.View.Performance", nullptr, nullptr},
-};
-constexpr int kViewCount = static_cast<int>(sizeof(kViews) / sizeof(kViews[0]));
-
-/// Vue d'un module ouvert dans la fenêtre du filtre ; -1 si aucune.
-int viewOfModule(const std::string &module)
-{
-	for (int i = 0; i < kViewCount; ++i)
-		if ((kViews[i].module && module == kViews[i].module) || (kViews[i].module2 && module == kViews[i].module2))
-			return i;
-	return -1;
-}
-
 /// Zone de tracé : dessine la vue choisie, et lui transmet le pointeur pour sa bulle d'information. Les vues des
 /// modules et du timbre lisent toutes la même chaîne d'ombre, qui ne calcule que si l'une d'elles est à l'écran.
 class ViewWidget final : public QWidget {
@@ -318,25 +290,46 @@ public:
 		setAccessibleName(QString::fromUtf8(obs_module_text("Dock.Title")));
 		setMinimumSize(240, 150);
 		setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-		using kbve::viz::ResponseView;
-		using kbve::viz::ScopeView;
-		chainViews_.push_back(std::make_unique<kbve::viz::EnvelopeView>());
-		chainViews_.push_back(std::make_unique<ResponseView>(ResponseView::Kind::LowCut));
-		chainViews_.push_back(std::make_unique<ScopeView>(ScopeView::Kind::RingModulator));
-		chainViews_.push_back(std::make_unique<ResponseView>(ResponseView::Kind::Resonator));
-		chainViews_.push_back(std::make_unique<kbve::viz::CurveView>());
-		chainViews_.push_back(std::make_unique<ScopeView>(ScopeView::Kind::Bitcrusher));
-		chainViews_.push_back(std::make_unique<ResponseView>(ResponseView::Kind::Band));
-		chainViews_.push_back(std::make_unique<kbve::viz::DeEsserView>());
-		chainViews_.push_back(std::make_unique<kbve::viz::EchoView>());
-		chainViews_.push_back(std::make_unique<kbve::viz::ReverbView>());
+		// Vues proposées, dans l'ordre de la liste « Vue » : Preset, puis chaque module qui a une vue, dans l'ordre de la
+		// chaîne (registre des modules : un module ajouté apparaît ici de lui-même), puis le timbre de toute la chaîne,
+		// la latence et le CPU. Chaque vue est nommée par le réglage de son module (« compressor.enabled »…).
+		slots_.push_back({Kind::Preset, "Dock.View.Preset", "", "", nullptr});
+		for (const kbve::ModuleInfo &m : kbve::kModules) {
+			if (std::strcmp(m.id, "pitch") == 0) {
+				slots_.push_back({Kind::Pitch, "pitch.enabled", "pitch", "correction", nullptr});
+			} else if (std::unique_ptr<kbve::viz::ChainView> v = kbve::viz::makeModuleView(m.id)) {
+				slots_.push_back({Kind::Chain, std::string(m.id) + ".enabled", m.id, "", v.get()});
+				chainViews_.push_back(std::move(v));
+			}
+		}
 		chainViews_.push_back(std::make_unique<kbve::viz::SpectrumView>());
-		// Chaque vue porte en tête le nom de son module : un clic dessus ouvre le choix de la vue.
-		preset_.setTitle(obs_module_text(kViews[0].nameKey), true);
-		pitch_.setTitle(obs_module_text(kViews[1].nameKey), true);
-		for (std::size_t i = 0; i < chainViews_.size(); ++i)
-			chainViews_[i]->setTitle(obs_module_text(kViews[i + 2].nameKey), true);
-		performance_.setTitle(obs_module_text(kViews[kPerformanceMode].nameKey), true);
+		slots_.push_back({Kind::Chain, "Dock.View.Spectrum", "", "", chainViews_.back().get()});
+		slots_.push_back({Kind::Performance, "Dock.View.Performance", "", "", nullptr});
+		// Chaque vue porte en tête son nom : un clic dessus ouvre le choix de la vue.
+		for (const Slot &slot : slots_) {
+			const char *title = obs_module_text(slot.nameKey.c_str());
+			if (slot.kind == Kind::Preset)
+				preset_.setTitle(title, true);
+			else if (slot.kind == Kind::Pitch)
+				pitch_.setTitle(title, true);
+			else if (slot.kind == Kind::Performance)
+				performance_.setTitle(title, true);
+			else
+				slot.view->setTitle(title, true);
+		}
+	}
+
+	/// Vues de la liste : leur nombre, le nom de chacune.
+	int viewCount() const { return static_cast<int>(slots_.size()); }
+	const char *viewNameKey(int index) const { return slots_[static_cast<std::size_t>(index)].nameKey.c_str(); }
+
+	/// Vue d'un module ouvert dans la fenêtre du filtre ; -1 si aucune.
+	int viewOfModule(const std::string &module) const
+	{
+		for (std::size_t i = 0; i < slots_.size(); ++i)
+			if (!module.empty() && (module == slots_[i].module || module == slots_[i].module2))
+				return static_cast<int>(i);
+		return -1;
 	}
 
 	/// Vue Preset : « Rétablir » (les valeurs du preset choisi).
@@ -399,7 +392,7 @@ public:
 
 	void setMode(int mode)
 	{
-		mode_ = std::clamp(mode, 0, kViewCount - 1);
+		mode_ = std::clamp(mode, 0, viewCount() - 1);
 		if (kbve::viz::ChainView *v = chainView())
 			v->setSettings(current_, reference_); // la vue reprend les réglages du moment
 		update();
@@ -418,11 +411,11 @@ protected:
 		const auto w = static_cast<float>(width()), h = static_cast<float>(height());
 		if (kbve::viz::ChainView *v = chainView()) {
 			v->draw(canvas, w, h, theme, viewLabels_);
-		} else if (mode_ == kPresetMode) {
+		} else if (kind() == Kind::Preset) {
 			preset_.draw(canvas, w, h, theme, presetLabels_);
 			// La vue en mots, pour les lecteurs d'écran (preset, chaîne et retouches, niveaux).
 			setAccessibleDescription(QString::fromStdString(preset_.summary(presetLabels_)));
-		} else if (mode_ == kPerformanceMode) {
+		} else if (kind() == Kind::Performance) {
 			performance_.draw(canvas, w, h, theme, performanceLabels_);
 			setAccessibleDescription(QString::fromStdString(performance_.summary(performanceLabels_)));
 		} else {
@@ -441,7 +434,7 @@ protected:
 		pitch_.setPointer(true, x, y);
 		for (auto &v : chainViews_)
 			v->setPointer(true, x, y);
-		const bool presetTarget = mode_ == kPresetMode && (!preset_.moduleAt(x, y).empty() || preset_.revertHit(x, y));
+		const bool presetTarget = kind() == Kind::Preset && (!preset_.moduleAt(x, y).empty() || preset_.revertHit(x, y));
 		if (presetTarget) {
 			setCursor(Qt::PointingHandCursor);
 			setToolTip(QString());
@@ -464,7 +457,7 @@ protected:
 			event->accept();
 			return;
 		}
-		if (mode_ == kPresetMode && event->button() == Qt::LeftButton) {
+		if (kind() == Kind::Preset && event->button() == Qt::LeftButton) {
 			const auto x = static_cast<float>(p.x()), y = static_cast<float>(p.y());
 			if (preset_.revertHit(x, y) && onRevert) {
 				onRevert();
@@ -482,7 +475,7 @@ protected:
 	/// Clavier, vue Preset : flèches pour passer d'une pastille à l'autre, Entrée ou Espace pour ouvrir son module.
 	void keyPressEvent(QKeyEvent *event) override
 	{
-		if (mode_ == kPresetMode) {
+		if (kind() == Kind::Preset) {
 			switch (event->key()) {
 			case Qt::Key_Right:
 			case Qt::Key_Down:
@@ -535,39 +528,46 @@ protected:
 	}
 
 private:
-	static constexpr int kPresetMode = 0;
-	static constexpr int kPitchMode = 1;
-	static constexpr int kPerformanceMode = kViewCount - 1;
+	enum class Kind { Preset, Pitch, Chain, Performance };
+	struct Slot {
+		Kind kind;
+		std::string nameKey; ///< nom de la vue (le réglage « module.enabled », ou une clé du panneau)
+		std::string module;  ///< module dont l'ouverture dans la fenêtre du filtre affiche cette vue ("" : aucun)
+		std::string module2; ///< second module (la correction, avec la hauteur)
+		kbve::viz::ChainView *view; ///< vue de la chaîne d'ombre (Kind::Chain)
+	};
+
+	Kind kind() const { return slots_[static_cast<std::size_t>(mode_)].kind; }
 
 	/// Vue de la chaîne d'ombre à l'écran ; nullptr pour les vues Preset, hauteur, latence et CPU.
 	kbve::viz::ChainView *chainView() const
 	{
-		return mode_ > kPitchMode && mode_ < kPerformanceMode ? chainViews_[static_cast<std::size_t>(mode_ - 2)].get()
-								      : nullptr;
+		const Slot &slot = slots_[static_cast<std::size_t>(mode_)];
+		return slot.kind == Kind::Chain ? slot.view : nullptr;
 	}
 	std::uint64_t revision() const
 	{
 		if (const kbve::viz::ChainView *v = chainView())
 			return v->revision();
-		if (mode_ == kPerformanceMode)
+		if (kind() == Kind::Performance)
 			return performance_.revision();
-		return mode_ == kPresetMode ? preset_.revision() : pitch_.revision();
+		return kind() == Kind::Preset ? preset_.revision() : pitch_.revision();
 	}
 	bool animating() const
 	{
 		if (const kbve::viz::ChainView *v = chainView())
 			return v->animating();
-		if (mode_ == kPerformanceMode)
+		if (kind() == Kind::Performance)
 			return performance_.animating();
-		return mode_ == kPresetMode ? preset_.animating() : pitch_.animating();
+		return kind() == Kind::Preset ? preset_.animating() : pitch_.animating();
 	}
 	bool titleHit(float x, float y) const
 	{
 		if (const kbve::viz::ChainView *v = chainView())
 			return v->titleHit(x, y);
-		if (mode_ == kPerformanceMode)
+		if (kind() == Kind::Performance)
 			return performance_.titleHit(x, y);
-		return mode_ == kPresetMode ? preset_.titleHit(x, y) : pitch_.titleHit(x, y);
+		return kind() == Kind::Preset ? preset_.titleHit(x, y) : pitch_.titleHit(x, y);
 	}
 	/// Pastille de la vue Preset : la vue de son module.
 	bool openModuleView(const std::string &module)
@@ -588,6 +588,7 @@ private:
 	kbve::viz::PerformanceView performance_;
 	kbve::viz::ShadowChain chain_;
 	std::vector<std::unique_ptr<kbve::viz::ChainView>> chainViews_;
+	std::vector<Slot> slots_;
 	kbve::viz::PitchLabels pitchLabels_;
 	kbve::viz::ViewLabels viewLabels_;
 	kbve::viz::PresetLabels presetLabels_;
@@ -719,8 +720,8 @@ private:
 	void chooseView(const QPoint &at)
 	{
 		QMenu menu(this);
-		for (int i = 0; i < kViewCount; ++i) {
-			QAction *action = menu.addAction(QString::fromUtf8(obs_module_text(kViews[i].nameKey)));
+		for (int i = 0; i < view_->viewCount(); ++i) {
+			QAction *action = menu.addAction(QString::fromUtf8(obs_module_text(view_->viewNameKey(i))));
 			action->setCheckable(true);
 			action->setChecked(i == view_->mode());
 			connect(action, &QAction::triggered, this, [this, i] { view_->setMode(i); });
@@ -766,7 +767,6 @@ private:
 		bar_->setVisible(entries_.size() > 1);
 	}
 
-	/// Moniteur du filtre choisi ; nullptr s'il a disparu.
 	/// Filtre choisi (référence à libérer) ; nullptr s'il a disparu.
 	obs_source_t *selectedFilter() const
 	{
@@ -776,6 +776,7 @@ private:
 		return obs_weak_source_get_source(entries_[static_cast<std::size_t>(index)].weak);
 	}
 
+	/// Moniteur du filtre choisi ; nullptr s'il a disparu.
 	std::shared_ptr<FilterMonitor> selectedMonitor() const
 	{
 		const int index = filters_->currentIndex();
@@ -848,7 +849,7 @@ private:
 			lastAdvanced_ = advanced;
 		if (changed && open != lastOpen_) {
 			lastOpen_ = open;
-			const int index = viewOfModule(open);
+			const int index = view_->viewOfModule(open);
 			if (index >= 0 && advanced)
 				view_->setMode(index);
 		}

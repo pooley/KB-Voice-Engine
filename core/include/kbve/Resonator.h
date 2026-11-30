@@ -28,11 +28,11 @@ struct ResonatorParams {
 /// de preset, pas un réglage à automatiser.
 class Resonator final : public Module {
 public:
+    const char* id() const noexcept override { return "resonator"; }
     static constexpr double kMinFrequencyHz = 20.0;
 
     /// Nouveaux réglages, rejoints en douceur (fil audio, entre deux process()).
     void setParams(const ResonatorParams& params) noexcept;
-    const ResonatorParams& params() const noexcept { return params_; }
 
     void prepare(const ProcessSpec& spec) override;
     void reset() noexcept override;
