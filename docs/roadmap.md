@@ -29,9 +29,9 @@ Ce qui ne change pas d'une version à l'autre :
 
 Avant la version 0.2 :
 
-- **Latence** : le moteur connaissait déjà sa latence exacte (1049 échantillons à 44,1 kHz, soit 23,8 ms : deux
-  périodes de 85 Hz pour l'analyse de hauteur, plus 8 échantillons pour le compresseur ; la même durée à toute
-  fréquence). Il la compensait en interne pour mélanger voix d'origine et voix traitée sans effet de phase. Elle
+- **Latence** : le moteur connaissait déjà sa latence exacte (1049 échantillons à 44,1 kHz, soit 23,79 ms, et 1141
+  à 48 kHz, soit 23,77 ms : deux périodes de 85 Hz pour l'analyse de hauteur, plus 8 échantillons pour le
+  compresseur ; à peu près la même durée à toute fréquence). Il la compensait en interne pour mélanger voix d'origine et voix traitée sans effet de phase. Elle
   n'apparaissait que dans le journal d'OBS et dans la documentation (« environ 24 ms »), jamais dans le panneau.
 - **CPU** : aucune mesure. Seul l'outil en ligne de commande chronométrait un rendu complet.
 - **Presets** : les presets personnels étaient enregistrés dans `presets.json` (créer, enregistrer, supprimer), sans
@@ -272,9 +272,22 @@ ne change pas : une empreinte de la sortie des 30 presets d'usine, à 44,1 et 48
 - **Divers** : mélange intensité/volume indépendant du découpage même pendant un changement ; moteur non préparé qui
   laisse passer le son ; CLI `--modules` qui connaît les 11 modules ; clé de traduction manquante ajoutée.
 
-Lots suivants, avant le VST3 : une seule source de vérité pour les modules (registre dans le cœur, tables sans taille
-écrite à la main, code mort retiré) ; tests à 48 kHz et en multicanal, banc OBS dans le dépôt, intégration continue ;
-puis CPU des modules coupés et des vues du panneau.
+Depuis la 0.2.2, dans le dépôt (à paraître) :
+
+- **Une seule liste des modules** : le registre du cœur (`core/include/kbve/Modules.h`) donne l'ordre de la chaîne,
+  l'étage de chaque vue, les pastilles de la vue Preset, les vues du panneau et les noms de la CLI. Les tables des
+  réglages, des presets et des familles n'ont plus de taille écrite à la main. Code mort retiré.
+- **Multicanal** : en 5.1 ou 7.1, les détecteurs (hauteur, de-esser) et l'envoi de la réverbération écoutent la
+  paire avant, là où OBS place une source stéréo. Avant, la moyenne de tous les canaux faisait voir la voix plus bas
+  qu'elle n'est. Le son en mono et en stéréo ne change pas.
+- **Tests** : à 48 kHz (latence 1141 échantillons) et en 6 canaux ; test « tous les modules actifs » complet ; banc
+  OBS dans le dépôt (`obs/tests/harness`), à 48 kHz ; intégration continue GitHub Actions (Windows, Linux, macOS),
+  avertissements traités en erreurs.
+
+Problème connu : Alien sort environ 1,1 dB plus bas à 48 kHz qu'à 44,1 kHz. L'écart vient du module de hauteur
+(formants décalés et intonation amplifiée) ; il sera repris avec le travail sur ce module.
+
+Reste avant le VST3 : le CPU des modules coupés et des vues du panneau.
 
 ## Version 0.3 — plugin VST3 (prévue)
 

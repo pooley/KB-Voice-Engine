@@ -1,0 +1,51 @@
+# Intégration continue : à chaque push sur main et à chaque pull request, le cœur DSP, les vues, la CLI et les tests
+# sont compilés (avertissements traités en erreurs) et testés sous Windows, Linux et macOS.
+# Les empreintes du son des presets (tests/golden_presets.inc) ne sont vérifiées qu'avec MSVC x64 : elles dépendent de
+# la bibliothèque mathématique. Le filtre OBS (obs/) se compile à part ; il n'est pas compilé ici.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows (MSVC)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configurer
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DKBVE_WARNINGS_AS_ERRORS=ON
+      - name: Compiler
+        run: cmake --build build --config Release --parallel
+      - name: Tester
+        run: ctest --test-dir build -C Release --output-on-failure
+
+  unix:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux (GCC)
+            os: ubuntu-latest
+            cxx: g++
+          - name: Linux (Clang)
+            os: ubuntu-latest
+            cxx: clang++
+          - name: macOS (Clang)
+            os: macos-latest
+            cxx: clang++
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configurer
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DKBVE_WARNINGS_AS_ERRORS=ON
+      - name: Compiler
+        run: cmake --build build --parallel
+      - name: Tester
+        run: ctest --test-dir build --output-on-failure

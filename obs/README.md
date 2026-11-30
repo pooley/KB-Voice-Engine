@@ -121,8 +121,9 @@ Toutes les vues partagent le même cadre, de haut en bas :
 5. Le **tracé**, puis son axe. Le pointeur affiche les valeurs exactes en un point.
 
 Un réglage qui change ne fait pas sauter les courbes : elles glissent vers leur nouvelle forme en un cinquième de
-seconde. Le panneau ne se redessine que si ce qu'il montre change (voix reçue, réglage, animation en cours) :
-en pause, il ne coûte rien.
+seconde. La vue Hauteur et les vues des modules ne se redessinent que si ce qu'elles montrent change (voix
+reçue, réglage, animation en cours) : en pause, elles ne coûtent rien. Les vues **Preset** et **Latence et CPU**
+suivent les niveaux et la charge : elles se redessinent tant que la source envoie du son, même du silence.
 
 Vue **Hauteur** :
 - **Entrée** : la hauteur détectée de la source ; **Preset** et **Réglage en cours** : la hauteur de la voix

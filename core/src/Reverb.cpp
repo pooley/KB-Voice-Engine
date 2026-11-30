@@ -81,7 +81,8 @@ void Reverb::updateLines() noexcept {
 
 void Reverb::process(float* const* channels, int numChannels, int numFrames) noexcept {
     if (numChannels <= 0) return;
-    const float norm = 1.0f / static_cast<float>(numChannels);
+    const int front = std::min(numChannels, 2);  // envoi depuis la paire avant (5.1 : une source stéréo n'occupe qu'elle)
+    const float norm = 1.0f / static_cast<float>(front);
     for (int i = 0; i < numFrames; ++i) {
         size_.next();
         decay_.next();
@@ -95,7 +96,7 @@ void Reverb::process(float* const* channels, int numChannels, int numFrames) noe
 
         // Entrée : canaux mélangés, sans grave, pré-délai, diffusion.
         float x = 0.0f;
-        for (int c = 0; c < numChannels; ++c) x += channels[c][i];
+        for (int c = 0; c < front; ++c) x += channels[c][i];
         x *= norm;
         inputHigh_ += highCoeff_ * (x - inputHigh_);
         x -= inputHigh_;

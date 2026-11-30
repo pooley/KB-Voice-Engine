@@ -49,3 +49,12 @@ target_sources(
 )
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})
+
+# Banc de test de la couche OBS (sans interface) : charge le module compilé dans le moteur d'OBS et rejoue les gestes de
+# la fenêtre des réglages. Hors de la compilation par défaut ; voir tests/harness/README.md.
+option(KBVE_BUILD_OBS_HARNESS "Compiler le banc de test de la couche OBS" OFF)
+if(KBVE_BUILD_OBS_HARNESS)
+  add_executable(kbve-obs-harness tests/harness/harness.cpp)
+  target_link_libraries(kbve-obs-harness PRIVATE OBS::libobs kbve_core)
+  target_compile_features(kbve-obs-harness PRIVATE cxx_std_17)
+endif()

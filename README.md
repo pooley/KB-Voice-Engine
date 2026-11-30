@@ -179,7 +179,8 @@ Le détail (raisons, dépendances, complexité, critères d'acceptation, risques
 **En cours**
 
 - Suite de l'audit avant le VST3 : une seule source de vérité pour les modules dans le code, tests à 48 kHz et en
-  multicanal, intégration continue, puis optimisation du CPU des modules coupés et des vues du panneau.
+  multicanal, intégration continue (faits, à paraître), puis optimisation du CPU des modules coupés et des vues du
+  panneau.
 
 - Retours sur les versions 0.2 : les voix « Voix et parole » sur de vrais micros (niveau, seuil de la compression),
   fenêtres d'export et d'import, nouvelles vues du panneau.
@@ -238,7 +239,20 @@ cmake --build build --config Release
 ctest --test-dir build -C Release
 ```
 
-Le filtre OBS se construit à part : voir [obs/README.md](obs/README.md).
+Linux et macOS, avec GCC ou Clang et CMake :
+
+```
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build
+```
+
+L'option `-DKBVE_WARNINGS_AS_ERRORS=ON` traite les avertissements en erreurs. L'intégration continue
+([.github/workflows/ci.yml](.github/workflows/ci.yml)) compile et teste ainsi le cœur, les vues et la CLI sous
+Windows, Linux et macOS à chaque push. Les empreintes du son des presets ne sont vérifiées qu'avec MSVC x64.
+
+Le filtre OBS se construit à part : voir [obs/README.md](obs/README.md). Son banc de test, qui charge le filtre dans
+le moteur d'OBS et rejoue les gestes de la fenêtre des réglages, est dans [obs/tests/harness](obs/tests/harness).
 
 ## Fichiers audio de test
 

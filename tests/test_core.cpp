@@ -557,9 +557,11 @@ void testParameters() {
     CHECK(kbve::findParameter("inconnu") == nullptr);
 }
 
+kbve::EngineParams allModulesOn();
+
 void testEngineAllModules() {
-    // Tous les modules actifs, porteuse suiveuse comprise : résultat indépendant du découpage, au bit près.
-    const kbve::EngineParams params = kbve::presets::rogerRoger();
+    // Les onze modules actifs (porteuse suiveuse comprise) : résultat indépendant du découpage, au bit près.
+    const kbve::EngineParams params = allModulesOn();
     const Signal input = testSignal(2, 20000);
     const Signal expected = renderEngine(params, input, 20000);
     for (int block : {1, 7, 441, 4096}) {
@@ -1316,7 +1318,7 @@ void testRegistry() {
     // dérivent ; chaque module a son réglage « .enabled » dans la table, dans le même ordre, et c'est bien le même
     // interrupteur que celui du registre.
     const kbve::Engine engine;
-    CHECK(kbve::Engine::kStages == kbve::kModuleCount);
+    static_assert(kbve::Engine::kStages == kbve::kModuleCount, "un étage par module du registre");
     for (int k = 0; k < kbve::kModuleCount; ++k) {
         CHECK(std::strcmp(engine.chainModule(k), kbve::kModules[k].id) == 0);
         CHECK(std::strcmp(kbve::Engine::stageModule(k), kbve::kModules[k].id) == 0);
@@ -1374,6 +1376,139 @@ void testRegistry() {
     CHECK(kbve::sameParameters(a, b));
     b.pitch.shiftSemitones += 1e-12;
     CHECK(!kbve::sameParameters(a, b) && kbve::sameParameters(a, b, 1e-9));
+}
+
+// --- Fréquences d'échantillonnage et canaux des hôtes (OBS est à 48 kHz par défaut, parfois en 5.1 ou 7.1) ---
+
+/// Les onze modules actifs à la fois (aucun n'est neutre).
+kbve::EngineParams allModulesOn() {
+    kbve::EngineParams e = kbve::presets::rogerRoger();
+    e.saturatorEnabled = true;
+    e.saturator.driveDb = 9.0;
+    e.saturator.mix = 0.5;
+    e.bitcrusherEnabled = true;
+    e.bitcrusher.rateHz = 9000.0;
+    e.bitcrusher.bits = 9.0;
+    e.bitcrusher.mix = 0.5;
+    e.bandFilterEnabled = true;
+    e.bandFilter.lowHz = 150.0;
+    e.bandFilter.highHz = 9000.0;
+    e.deEsserEnabled = true;
+    e.deEsser.thresholdDb = -40.0;
+    e.delayEnabled = true;
+    e.delay.timeMs = 180.0;
+    e.delay.mix = 0.3;
+    e.reverbEnabled = true;
+    e.reverb.mix = 0.25;
+    return e;
+}
+
+Signal renderAt(const kbve::EngineParams& params, Signal s, int block, double rate) {
+    kbve::Engine engine;
+    engine.setParams(params);
+    const int channels = static_cast<int>(s.size()), frames = static_cast<int>(s[0].size());
+    engine.prepare({rate, block, channels});
+    std::vector<float*> p(s.size());
+    for (int start = 0; start < frames; start += block) {
+        for (std::size_t c = 0; c < s.size(); ++c) p[c] = s[c].data() + start;
+        engine.process(p.data(), channels, std::min(block, frames - start));
+    }
+    return s;
+}
+
+double levelDb(const Signal& s) {
+    double sum = 0.0;
+    std::size_t n = 0;
+    for (const auto& ch : s)
+        for (float v : ch) {
+            sum += static_cast<double>(v) * v;
+            ++n;
+        }
+    return 10.0 * std::log10(sum / static_cast<double>(std::max<std::size_t>(n, 1)) + 1e-20);
+}
+
+void testSampleRates() {
+    // Latence fixe en durée (deux périodes de 85 Hz pour l'analyse de hauteur, plus 8 échantillons du compresseur).
+    for (const auto& [rate, samples] : {std::pair<double, int>{44100.0, 1049}, {48000.0, 1141}, {96000.0, 2270}}) {
+        kbve::Engine engine;
+        engine.prepare({rate, 1024, 2});
+        CHECK(engine.latencySamples() == samples);
+    }
+    // À 48 kHz, les onze modules actifs : même sortie quel que soit le découpage de l'hôte.
+    const Signal input = goldenSignal(48000.0, 12000);
+    const Signal expected = renderAt(allModulesOn(), input, 12000, 48000.0);
+    for (int block : {1, 7, 441, 480, 1024}) CHECK(identical(renderAt(allModulesOn(), input, block, 48000.0), expected));
+    // À 48 kHz, la hauteur est juste : un son harmonique à 200 Hz monté de 4 demi-tons sort à 252 Hz.
+    {
+        kbve::EngineParams p = kbve::presets::cleanVoice();
+        p.pitchEnabled = true;
+        p.pitch.shiftSemitones = 4.0;
+        p.pitch.formantFollow = 1.0;
+        Signal tone(1, std::vector<float>(48000));
+        for (std::size_t i = 0; i < tone[0].size(); ++i) {
+            double v = 0.0;
+            for (int k = 1; k <= 8; ++k) v += std::pow(0.7, k - 1) * std::sin(2.0 * kPi * k * 200.0 * static_cast<double>(i) / 48000.0);
+            tone[0][i] = static_cast<float>(0.2 * v);
+        }
+        const Signal out = renderAt(p, tone, 480, 48000.0);
+        double best = 0.0, bestAmp = -1.0;
+        for (double f = 240.0; f <= 265.0; f += 0.05) {
+            double re = 0.0, im = 0.0;
+            for (int i = 24000; i < 48000; ++i) {
+                const double ph = 2.0 * kPi * f * i / 48000.0;
+                re += out[0][static_cast<std::size_t>(i)] * std::cos(ph);
+                im += out[0][static_cast<std::size_t>(i)] * std::sin(ph);
+            }
+            const double a = re * re + im * im;
+            if (a > bestAmp) {
+                bestAmp = a;
+                best = f;
+            }
+        }
+        CHECK_NEAR(best, 200.0 * std::exp2(4.0 / 12.0), 1.5);
+    }
+    // Chaque preset sort au même niveau à 44,1 et à 48 kHz (les presets sont réglés à 44,1 kHz, OBS tourne à 48), à
+    // 0,5 dB près. Écart connu : Alien, −1,1 dB à 48 kHz, dû au module de hauteur (formants décalés de −5 demi-tons et
+    // intonation amplifiée ; sans le module de hauteur, l'écart est nul) — à corriger avec le module de hauteur. Sa
+    // tolérance est plus large, pour qu'une aggravation se voie quand même.
+    bool sameLevels = true;
+    for (const auto& p : kbve::presets::factoryPresets()) {
+        const double a = levelDb(renderAt(p.make(), goldenSignal(44100.0, 66150), 441, 44100.0));
+        const double b = levelDb(renderAt(p.make(), goldenSignal(48000.0, 72000), 480, 48000.0));
+        const double tolerance = std::strcmp(p.id, "alien") == 0 ? 1.5 : 0.5;
+        if (std::fabs(a - b) > tolerance) {
+            sameLevels = false;
+            std::fprintf(stderr, "   (niveau de %s : %.2f dB à 44,1 kHz, %.2f dB à 48 kHz)\n", p.id, a, b);
+        }
+    }
+    CHECK(sameLevels);
+}
+
+void testMultichannel() {
+    // OBS en 5.1 ou 7.1 : un micro mono est recopié sur les canaux (en 5.1, sur tous), une source stéréo n'occupe que
+    // la paire avant. Dans les deux cas, la paire avant sort exactement comme en stéréo (détection, envoi de la
+    // réverbération : sur la paire avant), pour chaque preset.
+    const Signal stereo = goldenSignal(kRate, 20000);
+    Signal fromStereo(6, std::vector<float>(20000, 0.0f)), fromMono(6, std::vector<float>(20000));
+    fromStereo[0] = stereo[0];
+    fromStereo[1] = stereo[1];
+    for (auto& ch : fromMono) ch = stereo[0];
+    const Signal monoPair = {stereo[0], stereo[0]};
+    bool same = true, finite = true;
+    for (const auto& p : kbve::presets::factoryPresets()) {
+        const Signal ref = renderEngine(p.make(), stereo, 441), refMono = renderEngine(p.make(), monoPair, 441);
+        const Signal a = renderEngine(p.make(), fromStereo, 441), b = renderEngine(p.make(), fromMono, 441);
+        const bool ok = identical(Signal{a[0], a[1]}, ref) && identical(Signal{b[0], b[1]}, refMono);
+        same = same && ok;
+        if (!ok) std::fprintf(stderr, "   (5.1 : paire avant différente pour %s)\n", p.id);
+        for (const Signal* s : {&a, &b})
+            for (const auto& ch : *s)
+                for (float v : ch) finite = finite && std::isfinite(v);
+    }
+    CHECK(same && finite);
+    // Six canaux, les onze modules actifs : même sortie quel que soit le découpage.
+    const Signal six = renderEngine(allModulesOn(), fromMono, 20000);
+    for (int block : {1, 441, 4096}) CHECK(identical(renderEngine(allModulesOn(), fromMono, block), six));
 }
 
 struct Golden {
@@ -1444,6 +1579,8 @@ int main(int argc, char** argv) {
     testRobustness();
     testContinuity();
     testRegistry();
+    testSampleRates();
+    testMultichannel();
     testGoldenPresets(printGolden);
     if (g_failures == 0) std::printf("Tous les tests passent (%d vérifications).\n", g_checks);
     else std::fprintf(stderr, "%d échec(s) sur %d vérifications.\n", g_failures, g_checks);

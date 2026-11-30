@@ -15,7 +15,8 @@ struct DeEsserParams {
 
 /// De-esser : atténue les sifflantes (« s », « ch »), et seulement quand elles dépassent le seuil.
 ///
-/// - Détection : les canaux mélangés passent dans un passe-haut d'ordre 2 à la fréquence réglée ; la crête de
+/// - Détection : la paire avant mélangée (tous les canaux en mono et en stéréo ; au-delà, en 5.1 ou 7.1, une source
+///   stéréo n'occupe qu'elle) passe dans un passe-haut d'ordre 2 à la fréquence réglée ; la crête de
 ///   cette bande est mesurée par tranches de 8 échantillons, sur une horloge interne indépendante du découpage
 ///   de l'hôte.
 /// - Réduction : au-dessus du seuil, la bande ne monte plus que d'1 dB pour 4 dB (coude doux de 6 dB), sans

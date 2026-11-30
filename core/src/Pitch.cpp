@@ -355,12 +355,15 @@ void Pitch::process(float* const* channels, int numChannels, int numFrames) noex
     for (int i = 0; i < numFrames; ++i) {
         const long long t = time_;
         const std::size_t slot = static_cast<std::size_t>(t) & mask_;
+        // Analyse sur la paire avant : au-delà de deux canaux (5.1, 7.1), une source stéréo n'occupe qu'elle, et un
+        // micro mono y est recopié comme partout ailleurs. En mono et en stéréo, tous les canaux.
         float mono = 0.0f;
+        const int front = std::min(nch, 2);
         for (int c = 0; c < nch; ++c) {
             input_[static_cast<std::size_t>(c) * size_ + slot] = channels[c][i];
-            mono += channels[c][i];
+            if (c < front) mono += channels[c][i];
         }
-        mono /= static_cast<float>(std::max(1, nch));
+        mono /= static_cast<float>(std::max(1, front));
         markSignal_[slot] = markFilter2_.process(markFilter1_.process(mono));
 
         PitchDetector::Estimate estimate;

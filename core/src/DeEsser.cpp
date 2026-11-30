@@ -78,10 +78,11 @@ void DeEsser::controlStep() noexcept {
 void DeEsser::process(float* const* channels, int numChannels, int numFrames) noexcept {
     const int nch = std::min(numChannels, channels_);
     if (nch <= 0) return;
-    const float share = 1.0f / static_cast<float>(nch);
+    const int front = std::min(nch, 2);  // détection sur la paire avant (voir DeEsser.h)
+    const float share = 1.0f / static_cast<float>(front);
     for (int i = 0; i < numFrames; ++i) {
         float mono = 0.0f;
-        for (int c = 0; c < nch; ++c) mono += channels[c][i];
+        for (int c = 0; c < front; ++c) mono += channels[c][i];
         blockPeak_ = std::max(blockPeak_, static_cast<double>(std::fabs(detector_.process(mono * share))));
         const bool reducing = designed_ != 0.0;
         for (int c = 0; c < nch; ++c) {

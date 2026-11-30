@@ -131,6 +131,9 @@ Il retire le grave sous une fréquence (12 dB par octave) : la voix s'allège, p
 
 **Réglages** — *Fréquence*.
 
+Coupé, il garde un passe-haut à 1 Hz, qui ne retire que la composante continue (le décalage du zéro de certaines
+cartes son) : rien d'audible.
+
 ![Vue du coupe-bas](images/panneau/coupe-bas.png)
 
 **Dans le panneau** — La courbe du filtre (0 dB = voix inchangée) posée sur la silhouette grise de la voix qui y

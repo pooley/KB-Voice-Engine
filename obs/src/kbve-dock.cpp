@@ -384,7 +384,8 @@ public:
 	int mode() const { return mode_; }
 
 	/// Ce qui est montré a changé, ou une animation est en cours (ou vient de finir) : à redessiner. Sinon, rien
-	/// ne bouge à l'écran (vue en pause, sans geste), et le panneau ne coûte rien.
+	/// ne bouge à l'écran (vue en pause, sans geste), et le panneau ne coûte rien. Les vues Preset et Latence et CPU
+	/// changent à chaque mesure de niveau ou de charge reçue, donc tant que la source envoie du son.
 	bool needsPaint() const
 	{
 		return mode_ != paintedMode_ || revision() != paintedRevision_ || animating() || paintedAnimating_;
