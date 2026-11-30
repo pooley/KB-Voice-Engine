@@ -1533,19 +1533,20 @@ void testGoldenPresets(bool print) {
                             static_cast<unsigned long long>(presetFingerprint(p, rate)));
         return;
     }
-#if defined(_MSC_VER) && defined(_M_X64)
+    // Ailleurs, seule la table est vérifiée : une empreinte par preset et par fréquence.
     std::size_t checked = 0;
     for (const auto& p : kbve::presets::factoryPresets())
         for (int rate : {44100, 48000})
             for (const Golden& g : kGolden)
                 if (g.id != nullptr && std::strcmp(g.id, p.id) == 0 && g.rate == rate) {
                     ++checked;
+#if defined(_MSC_VER) && defined(_M_X64)
                     const std::uint64_t h = presetFingerprint(p, rate);
                     CHECK(h == g.hash);
                     if (h != g.hash) std::fprintf(stderr, "   (son changé : %s à %d Hz)\n", p.id, rate);
+#endif
                 }
     CHECK(checked == 2 * kbve::presets::factoryPresets().size());
-#endif
 }
 
 }  // namespace
