@@ -2,6 +2,8 @@
 # sont compilés (avertissements traités en erreurs) et testés sous Windows, Linux et macOS.
 # Les empreintes du son des presets (tests/golden_presets.inc) ne sont vérifiées qu'avec MSVC x64 : elles dépendent de
 # la bibliothèque mathématique. Le filtre OBS (obs/) se compile à part ; il n'est pas compilé ici.
+# Les erreurs du compilateur et des tests remontent en annotations (.github/matchers/compilers.json), lisibles sans
+# ouvrir les journaux.
 name: CI
 
 on:
@@ -17,9 +19,11 @@ jobs:
     name: Windows (MSVC)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+      - name: Annotations
+        run: echo "::add-matcher::.github/matchers/compilers.json"
       - name: Configurer
-        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DKBVE_WARNINGS_AS_ERRORS=ON
+        run: cmake -S . -B build -A x64 -DKBVE_WARNINGS_AS_ERRORS=ON
       - name: Compiler
         run: cmake --build build --config Release --parallel
       - name: Tester
@@ -42,7 +46,9 @@ jobs:
             os: macos-latest
             cxx: clang++
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+      - name: Annotations
+        run: echo "::add-matcher::.github/matchers/compilers.json"
       - name: Configurer
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DKBVE_WARNINGS_AS_ERRORS=ON
       - name: Compiler

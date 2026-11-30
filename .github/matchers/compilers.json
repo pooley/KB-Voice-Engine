@@ -1,0 +1,49 @@
+{
+  "problemMatcher": [
+    {
+      "owner": "kbve-gcc-clang",
+      "pattern": [
+        {
+          "regexp": "^(.+?):(\\d+):(\\d+):\\s+(?:fatal\\s+)?(warning|error):\\s+(.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "message": 5
+        }
+      ]
+    },
+    {
+      "owner": "kbve-msvc",
+      "pattern": [
+        {
+          "regexp": "^\\s*(?:\\d+>)?([^\\s(][^(]*)\\((\\d+)(?:,(\\d+))?\\)\\s*:\\s+(?:fatal\\s+)?(error|warning)\\s+(\\w+\\d+)\\s*:\\s*(.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "code": 5,
+          "message": 6
+        }
+      ]
+    },
+    {
+      "owner": "kbve-cmake",
+      "pattern": [
+        {
+          "regexp": "^(CMake Error.*)$",
+          "message": 1
+        }
+      ]
+    },
+    {
+      "owner": "kbve-ctest",
+      "pattern": [
+        {
+          "regexp": "^(.*(?:ÉCHEC|FAILED|Failed).*)$",
+          "message": 1
+        }
+      ]
+    }
+  ]
+}
