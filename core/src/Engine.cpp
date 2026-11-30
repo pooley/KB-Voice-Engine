@@ -11,18 +11,6 @@ namespace kbve {
 namespace {
 constexpr int kMaxChannels = 32;                  // pointeurs de sous-bloc sur la pile : aucune allocation
 constexpr double kMasterSmoothingSeconds = 0.02;  // dosage et volume rejoints en douceur
-constexpr double kSettledEpsilon = 1e-5;          // à 1e-5 près (-100 dB, inaudible), le lissage est terminé
-
-/// Valeur lissée de l'échantillon courant ; une fois à kSettledEpsilon de la cible, la cible exacte. La décision est
-/// prise échantillon par échantillon : elle ne dépend pas du découpage de l'hôte.
-double settle(SmoothedValue& v) noexcept {
-    const double x = v.next();
-    if (std::fabs(x - v.target()) < kSettledEpsilon) {
-        v.snap(v.target());
-        return v.target();
-    }
-    return x;
-}
 
 bool finite(double v) noexcept {
     return std::isfinite(v);
@@ -187,7 +175,7 @@ void Engine::run(float* const* channels, int numChannels, int numFrames, float* 
         if (!(mix_.current() == 1.0 && mix_.target() == 1.0 && gain_.current() == 1.0 && gain_.target() == 1.0)) {
             const std::size_t back = size - static_cast<std::size_t>(latency_);  // lecture latency_ échantillons plus tôt
             for (int i = 0; i < n; ++i) {
-                const float m = static_cast<float>(settle(mix_)), g = static_cast<float>(settle(gain_));
+                const float m = static_cast<float>(mix_.nextSettled()), g = static_cast<float>(gain_.nextSettled());
                 if (m == 1.0f && g == 1.0f) continue;  // la sortie de la chaîne telle quelle
                 const std::size_t at = (dryWrite_ + static_cast<std::size_t>(i) + back) % size;
                 for (int c = 0; c < nch; ++c) {

@@ -46,7 +46,12 @@ void Saturator::prepare(const ProcessSpec& spec) {
 }
 
 void Saturator::reset() noexcept {
-    for (SmoothedValue* s : {&drive_, &bias_, &mix_, &output_}) s->snap(s->target());
+    mix_.snap(mix_.target());
+    restart();
+}
+
+void Saturator::restart() noexcept {
+    for (SmoothedValue* s : {&drive_, &bias_, &output_}) s->snap(s->target());
     std::fill(previous_.begin(), previous_.end(), bias_.current());
     for (Biquad& hp : highPasses_) hp.reset();
 }
@@ -54,11 +59,19 @@ void Saturator::reset() noexcept {
 void Saturator::process(float* const* channels, int numChannels, int numFrames) noexcept {
     const int nch = std::min(numChannels, static_cast<int>(previous_.size()));
     for (int i = 0; i < numFrames; ++i) {
+        if (mix_.current() == 0.0) {
+            if (mix_.target() == 0.0) continue;  // coupé : la voix telle quelle
+            restart();
+        }
         const double drive = drive_.next();
         const double bias = bias_.next();
-        const auto mix = static_cast<float>(mix_.next());
+        const auto mix = static_cast<float>(mix_.nextSettled());
         const double output = output_.next();
-        const double center = std::tanh(bias);  // sortie de la courbe pour une entrée nulle
+        if (bias != centerBias_) {  // sortie de la courbe pour une entrée nulle, recalculée quand la pente bouge
+            centerBias_ = bias;
+            center_ = std::tanh(bias);
+        }
+        const double center = center_;
         for (int c = 0; c < nch; ++c) {
             const auto cu = static_cast<std::size_t>(c);
             const float x = channels[c][i];

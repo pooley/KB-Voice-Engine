@@ -53,6 +53,9 @@ public:
     void process(float* const* channels, int numChannels, int numFrames) noexcept override;
 
 private:
+    /// Coupé (dosage à zéro, lissage terminé), le module laisse passer la voix sans calculer. Il repart de
+    /// son état de départ quand on le rallume, sous la montée du dosage (restart : tout sauf le dosage).
+    void restart() noexcept;
     RingModulatorParams params_;
     double sampleRate_ = 44100.0;
     double phase_ = 0.0;       ///< phase de la porteuse, en cycles (0..1)

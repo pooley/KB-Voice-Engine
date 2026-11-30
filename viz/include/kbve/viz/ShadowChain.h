@@ -1,7 +1,11 @@
 #pragma once
+#include <algorithm>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <mutex>
+#include <thread>
 #include <vector>
 
 #include "kbve/Engine.h"
@@ -16,31 +20,45 @@ namespace kbve::viz {
 /// - Un réglage qui change recalcule la voix concernée sur toute la voix gardée (au plus quatre fois par
 ///   seconde : un curseur qu'on tire ne fige pas l'affichage) ; seule la voix dont le réglage a changé est
 ///   retraitée.
+/// - En fond (setBackground) : les recalculs tournent dans un fil de travail. Le fil d'affichage ne les attend
+///   jamais ; update() reprend chaque résultat dès qu'il est prêt, et jusque-là la voix concernée continue avec
+///   ses anciens réglages. Sans (par défaut), update() recalcule sur place : même résultat, au bit près.
 /// - Voix tue depuis une seconde : le silence n'est plus gardé, la dernière phrase reste.
 /// - Inactive (aucune vue qui s'en sert à l'écran), elle garde la voix sans la traiter ; réactivée, tout est
 ///   recalculé.
 ///
 /// Copies mono (canaux mélangés) : le déphasage stéréo de la porteuse du modulateur en anneau n'y est pas.
-/// Fil d'affichage uniquement.
+/// Toutes les méthodes : fil d'affichage uniquement (le fil de travail est interne).
 class ShadowChain {
 public:
     static constexpr int kStages = Engine::kStages;
     enum Which { Initial = 0, Current = 1 };
 
+    ShadowChain() = default;
+    ~ShadowChain();  ///< attend la fin du recalcul en cours, s'il y en a un
+    ShadowChain(const ShadowChain&) = delete;
+    ShadowChain& operator=(const ShadowChain&) = delete;
+
     void prepare(double sampleRate, double historySeconds = 3.0);
     void clear();
     void setActive(bool active);
+    /// Recalculs dans un fil de travail (true) ou sur place, dans update() (false, par défaut).
+    void setBackground(bool background);
+    /// Attend que les recalculs lancés soient finis et les reprend (fond seulement ; utile aux tests).
+    void finishPending();
 
     /// Voix d'entrée du moteur (canaux mélangés).
     void push(const float* samples, std::size_t count);
     /// Réglages : valeurs enregistrées du preset et réglage en cours. Le recalcul a lieu dans update().
     void setSettings(const EngineParams& current, const EngineParams& initial);
-    /// Temps écoulé depuis l'appel précédent : recalculs en attente quand le délai est passé.
+    /// Temps écoulé depuis l'appel précédent : recalculs finis repris, recalculs en attente lancés quand le délai
+    /// est passé.
     void update(double seconds);
 
     double sampleRate() const noexcept { return sampleRate_; }
-    long long received() const noexcept { return received_; }    ///< échantillons gardés
-    long long processed() const noexcept { return processed_; }  ///< échantillons traités par les copies
+    long long received() const noexcept { return received_; }  ///< échantillons gardés
+    /// Échantillons traités par les deux copies (le signal des deux voix est valable jusque-là).
+    long long processed() const noexcept { return std::min(processed_[0], processed_[1]); }
     long long oldest() const noexcept;                           ///< plus ancien échantillon encore gardé
     long long lastVoiced() const noexcept { return lastVoiced_; }
     bool paused() const noexcept;
@@ -53,39 +71,71 @@ public:
     float pitchHz(Which which, long long index) const noexcept;
 
     const EngineParams& params(Which which) const noexcept { return params_[which]; }
-    /// Augmente à chaque recalcul complet de cette voix : les vues refont alors leurs mesures.
+    /// Augmente à chaque recalcul complet de cette voix (repris) : les vues refont alors leurs mesures.
     std::uint64_t generation(Which which) const noexcept { return generation_[which]; }
 
     static constexpr double kVoiceDb = -50.0;  ///< niveau efficace sous lequel il n'y a pas de voix
 
 private:
+    struct PitchPoint {
+        long long time = 0;
+        float hz = 0.0f;
+    };
+    /// Une copie du moteur et ce qu'elle a produit. Celle d'une voix publiée, ou celle d'un recalcul.
+    struct Copy {
+        std::unique_ptr<Engine> engine;
+        std::unique_ptr<PitchTelemetry> queue;
+        EngineParams params;               ///< réglages de ce moteur
+        std::vector<PitchPoint> pitch;     ///< anneau, une mesure par saut d'analyse
+        std::size_t pitchCount = 0;
+    };
+    /// Recalcul d'une voix sur [begin, end) : entrée recopiée, signal après chaque module, et le moteur prêt à
+    /// continuer au-delà de `end`.
+    struct Job {
+        enum class State { Idle, Queued, Running, Done };
+        State state = State::Idle;
+        std::uint64_t epoch = 0;
+        double sampleRate = 48000.0;
+        long long begin = 0, end = 0;
+        std::vector<float> input;
+        std::vector<float> stages[kStages];
+        Copy copy;
+    };
+
     std::size_t ring(long long index) const noexcept { return static_cast<std::size_t>(index) % input_.size(); }
-    void rebuild();
-    void rebuildOne(int which);
-    void newEngine(int which);
-    void processUpTo(long long end);
-    void run(int which, long long begin, long long end);
-    void drainPitch(int which);
+    void launch(int which);
+    void adopt(int which);
+    void collectFinished();
+    void stopWorker();
+    void workerLoop();
+    static void compute(Job& job);
+    static void newEngine(Copy& copy, double sampleRate);
+    static void drainPitch(Copy& copy);
+    /// La copie publiée de `which` traite [processed_[which], end) et range le signal dans l'anneau.
+    void processUpTo(int which, long long end);
 
     double sampleRate_ = 48000.0;
     bool active_ = false;
     std::vector<float> input_;
     std::vector<float> stages_[2][kStages];
-    long long received_ = 0, processed_ = 0, lastVoiced_ = -1;
+    long long received_ = 0, lastVoiced_ = -1;
+    long long processed_[2] = {0, 0};
 
-    std::unique_ptr<Engine> engines_[2];
-    std::unique_ptr<PitchTelemetry> pitchQueues_[2];
-    struct PitchPoint {
-        long long time = 0;
-        float hz = 0.0f;
-    };
-    std::vector<PitchPoint> pitch_[2];  ///< anneau, une mesure par saut d'analyse
-    std::size_t pitchCount_[2] = {0, 0};
-
+    Copy copies_[2];
+    std::size_t pitchCapacity_ = 16;
     EngineParams params_[2];
     bool dirty_[2] = {true, true};
     double sinceRebuild_ = 1e9;
     std::uint64_t generation_[2] = {0, 0};
+    std::uint64_t epoch_ = 0;  ///< change à chaque prepare()/clear() : un recalcul lancé avant est ignoré
+
+    // Fil de travail : un recalcul par voix au plus ; l'état de chaque Job passe sous le verrou.
+    Job jobs_[2];
+    bool background_ = false;
+    bool stopping_ = false;
+    std::thread worker_;
+    std::mutex mutex_;
+    std::condition_variable wake_, finished_;
 };
 
 }  // namespace kbve::viz

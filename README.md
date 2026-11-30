@@ -179,8 +179,8 @@ Le détail (raisons, dépendances, complexité, critères d'acceptation, risques
 **En cours**
 
 - Suite de l'audit avant le VST3 : une seule source de vérité pour les modules dans le code, tests à 48 kHz et en
-  multicanal, intégration continue (faits, à paraître), puis optimisation du CPU des modules coupés et des vues du
-  panneau.
+  multicanal, intégration continue, CPU des modules coupés et du panneau (faits, à paraître) ; puis le début du
+  chantier VST3 dans le cœur.
 
 - Retours sur les versions 0.2 : les voix « Voix et parole » sur de vrais micros (niveau, seuil de la compression),
   fenêtres d'export et d'import, nouvelles vues du panneau.

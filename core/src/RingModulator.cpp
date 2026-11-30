@@ -36,12 +36,16 @@ void RingModulator::prepare(const ProcessSpec& spec) {
 }
 
 void RingModulator::reset() noexcept {
+    mix_.snap(mix_.target());
+    restart();
+}
+
+void RingModulator::restart() noexcept {
     phase_ = startPhase_;
     frequency_.snap(frequency_.target());
     bias_.snap(bias_.target());
     rectify_.snap(rectify_.target());
     spread_.snap(spread_.target());
-    mix_.snap(mix_.target());
     for (Biquad& hp : highPasses_) hp.reset();
 }
 
@@ -50,11 +54,15 @@ void RingModulator::process(float* const* channels, int numChannels, int numFram
     const bool tracking = params_.trackRatio > 0.0 && pitchBus_ != nullptr;
     for (int i = 0; i < numFrames; ++i) {
         if (tracking && pitchBus_[i] > 0.0f) frequency_.setTarget(params_.trackRatio * pitchBus_[i]);
+        if (mix_.current() == 0.0) {
+            if (mix_.target() == 0.0) continue;  // coupé : la voix telle quelle
+            restart();                           // la porteuse repart de la dernière hauteur suivie
+        }
         const double increment = frequency_.next() / sampleRate_;
         const double bias = bias_.next();
         const double rectify = rectify_.next();
         const double quarterSpread = 0.25 * spread_.next();  // en cycles : spread × 90°
-        const auto mix = static_cast<float>(mix_.next());
+        const auto mix = static_cast<float>(mix_.nextSettled());
         const double sineGain = 1.0 - std::abs(rectify);
         for (int c = 0; c < nch; ++c) {
             // Mono : pas de déphasage. Sinon canaux pairs (L) en avance, impairs (R) en retard.

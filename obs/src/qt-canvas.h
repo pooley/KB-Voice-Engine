@@ -31,7 +31,24 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 /// chiffres alignés, titre plus grand.
 class QtCanvas final : public kbve::viz::Canvas {
 public:
+	/// Polices des rôles de texte et leurs mesures, calculées pour une police de base et gardées par l'appelant : un
+	/// panneau redessiné trente fois par seconde ne les recrée pas. Recalculées si la police de base change.
+	class Fonts {
+	public:
+		void prepare(const QFont &base);
+
+	private:
+		friend class QtCanvas;
+		bool ready_ = false;
+		QFont base_;
+		std::vector<QFont> fonts_;           ///< une par rôle (ordre de TextStyle)
+		std::vector<QFontMetricsF> metrics_; ///< une par rôle
+	};
+
+	/// Polices calculées pour ce dessin seulement.
 	explicit QtCanvas(QPainter &painter);
+	/// Polices gardées par l'appelant (mises à jour si la police du peintre a changé).
+	QtCanvas(QPainter &painter, Fonts &fonts);
 
 	using kbve::viz::Canvas::lineHeight;
 	using kbve::viz::Canvas::text;
@@ -55,6 +72,6 @@ private:
 	const QFont &font(kbve::viz::TextStyle style) const;
 
 	QPainter &painter_;
-	std::vector<QFont> fonts_;            ///< une par rôle (ordre de TextStyle)
-	std::vector<QFontMetricsF> metrics_;  ///< une par rôle
+	Fonts own_;           ///< polices de ce dessin, faute de polices gardées
+	const Fonts &fonts_;
 };

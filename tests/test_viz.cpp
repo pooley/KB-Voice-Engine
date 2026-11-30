@@ -483,6 +483,59 @@ void testStages() {
     CHECK(chain.pitchHz(kbve::viz::ShadowChain::Current, static_cast<long long>(input.size()) - 1) > 100.0f);
 }
 
+void testShadowChainBackground() {
+    // En fond : update() ne fait que lancer et reprendre les recalculs ; une fois repris, le résultat est celui du
+    // calcul sur place, au bit près, même avec de la voix et un réglage arrivés pendant le calcul.
+    using kbve::viz::ShadowChain;
+    const kbve::EngineParams params = kbve::presets::rogerRoger();
+    kbve::EngineParams retouched = params;
+    retouched.filter.frequencyHz = 800.0;
+    const std::vector<float> input = voice(static_cast<int>(2.5 * kRate));
+    const std::size_t half = input.size() / 2;
+    ShadowChain inPlace, background;
+    for (ShadowChain* c : {&inPlace, &background}) {
+        c->prepare(kRate);
+        c->setActive(true);
+        c->setSettings(params, params);
+    }
+    background.setBackground(true);
+    const auto feed = [&](ShadowChain& c, std::size_t from, std::size_t to) {
+        for (std::size_t start = from; start < to; start += 1470) c.push(input.data() + start, std::min<std::size_t>(1470, to - start));
+    };
+    double launchMs = 0.0;
+    for (ShadowChain* c : {&inPlace, &background}) {
+        feed(*c, 0, half);
+        const auto t0 = std::chrono::steady_clock::now();
+        c->update(1.0);
+        if (c == &background) launchMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        c->setSettings(retouched, params);
+        feed(*c, half, input.size());
+        c->update(1.0);
+        c->finishPending();
+        c->update(1.0);  // réglage arrivé pendant un recalcul : relancé
+        c->finishPending();
+    }
+    std::printf("   (chaîne d'ombre en fond : %.2f ms d'interface pour lancer un recalcul)\n", launchMs);
+    CHECK(background.processed() == inPlace.processed() && inPlace.processed() == static_cast<long long>(input.size()));
+    bool same = true;
+    for (auto which : {ShadowChain::Initial, ShadowChain::Current})
+        for (int stage = 0; stage <= ShadowChain::kStages; ++stage)
+            for (long long i = inPlace.oldest(); i < inPlace.processed(); ++i)
+                same = same && background.at(which, stage, i) == inPlace.at(which, stage, i);
+    CHECK(same);
+    CHECK(background.pitchHz(ShadowChain::Current, background.processed() - 1) ==
+          inPlace.pitchHz(ShadowChain::Current, inPlace.processed() - 1));
+    // Le réglage retouché a bien été pris : la voix produite n'est plus celle du preset.
+    bool differs = false;
+    for (long long i = inPlace.oldest(); i < inPlace.processed() && !differs; ++i)
+        differs = background.at(ShadowChain::Current, ShadowChain::kStages, i) != background.at(ShadowChain::Initial, ShadowChain::kStages, i);
+    CHECK(differs);
+    background.setBackground(false);  // fil de travail arrêté proprement ; le calcul repasse sur place
+    background.setSettings(params, params);
+    background.update(1.0);
+    CHECK(background.processed() == inPlace.processed());
+}
+
 void testSpectrum() {
     using Curve = kbve::viz::SpectrumView::Curve;
     const kbve::EngineParams params = kbve::presets::klubbotOriginal();
@@ -1064,6 +1117,7 @@ int main() {
     testGlide();
     testExplain();
     testStages();
+    testShadowChainBackground();
     testSpectrum();
     testModuleViews();
     testPauseKeepsLastPhrase();

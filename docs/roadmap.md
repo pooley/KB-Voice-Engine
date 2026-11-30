@@ -283,11 +283,21 @@ Depuis la 0.2.2, dans le dépôt (à paraître) :
 - **Tests** : à 48 kHz (latence 1141 échantillons) et en 6 canaux ; test « tous les modules actifs » complet ; banc
   OBS dans le dépôt (`obs/tests/harness`), à 48 kHz ; intégration continue GitHub Actions (Windows, Linux, macOS),
   avertissements traités en erreurs.
+- **CPU du moteur** : un module coupé, une fois son dosage posé à zéro, ne calcule plus. La hauteur ne garde que son
+  analyse, dont la vue Hauteur et la porteuse suiveuse ont besoin. Rallumé, un module repart de son état de départ
+  sous la montée du dosage, sans clic. Quelques calculs coûteux ne sont refaits que quand leur réglage bouge. À
+  48 kHz en stéréo, un filtre coûte en moyenne 1,5 % d'un cœur au lieu de 2,4 % ; Clean Speech, 0,6 % au lieu de
+  2,3 %. Le son des presets ne change pas (empreintes identiques).
+- **Panneau** : les recalculs des vues des modules tournent dans un fil de travail. Tirer un curseur ne fige plus
+  l'interface d'OBS : 0,2 ms pour lancer un recalcul, au lieu de 30 à 70 ms pour le faire. Les vues Preset et Latence
+  et CPU se redessinent au plus quinze fois par seconde. Le fichier des presets personnels est gardé en mémoire tant
+  qu'il ne change pas : avec 300 presets personnels, changer de preset prend 0,2 ms au lieu de 31 ms.
 
 Problème connu : Alien sort environ 1,1 dB plus bas à 48 kHz qu'à 44,1 kHz. L'écart vient du module de hauteur
 (formants décalés et intonation amplifiée) ; il sera repris avec le travail sur ce module.
 
-Reste avant le VST3 : le CPU des modules coupés et des vues du panneau.
+Prochaine étape : le début du chantier VST3, dans le cœur (identifiants stables des réglages, logique de la fenêtre
+sortie de la couche OBS, réglages qui claquent quand on les bascule).
 
 ## Version 0.3 — plugin VST3 (prévue)
 

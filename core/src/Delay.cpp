@@ -41,7 +41,12 @@ void Delay::prepare(const ProcessSpec& spec) {
 }
 
 void Delay::reset() noexcept {
-    for (SmoothedValue* s : {&time_, &feedback_, &mix_, &tone_}) s->snap(s->target());
+    mix_.snap(mix_.target());
+    restart();
+}
+
+void Delay::restart() noexcept {
+    for (SmoothedValue* s : {&time_, &feedback_, &tone_}) s->snap(s->target());
     for (FractionalDelay& line : lines_) line.reset();
     std::fill(loops_.begin(), loops_.end(), Loop());
 }
@@ -56,9 +61,13 @@ void Delay::process(float* const* channels, int numChannels, int numFrames) noex
     const int nch = std::min(numChannels, static_cast<int>(lines_.size()));
     const bool pingPong = params_.pingPong && nch >= 2;
     for (int i = 0; i < numFrames; ++i) {
+        if (mix_.current() == 0.0) {
+            if (mix_.target() == 0.0) continue;  // coupé : la voix telle quelle, sans répétitions en attente
+            restart();
+        }
         const double delay = time_.next();
         const auto feedback = static_cast<float>(feedback_.next());
-        const auto mix = static_cast<float>(mix_.next());
+        const auto mix = static_cast<float>(mix_.nextSettled());
         tone_.next();
         if (pingPong) {
             // Gauche reçoit la voix et les répétitions de droite ; droite, les répétitions de gauche.

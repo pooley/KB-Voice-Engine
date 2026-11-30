@@ -1,4 +1,5 @@
 #pragma once
+#include <limits>
 #include <vector>
 
 #include "kbve/Module.h"
@@ -32,11 +33,16 @@ public:
     void process(float* const* channels, int numChannels, int numFrames) noexcept override;
 
 private:
+    /// Coupé (dosage à zéro, lissage terminé), le module laisse passer la voix sans calculer. Il repart de
+    /// son état de départ quand on le rallume, sous la montée du dosage (restart : tout sauf le dosage).
+    void restart() noexcept;
     SaturatorParams params_;
     double sampleRate_ = 44100.0;
     SmoothedValue drive_, bias_, mix_, output_;
     std::vector<double> previous_;     ///< entrée de la courbe à l'échantillon précédent, par canal
     std::vector<Biquad> highPasses_;   ///< retrait du continu, par canal
+    double centerBias_ = std::numeric_limits<double>::quiet_NaN();  ///< asymétrie du dernier calcul de center_
+    double center_ = 0.0;              ///< tanh(asymétrie) : sortie de la courbe pour une entrée nulle
 };
 
 }  // namespace kbve

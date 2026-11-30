@@ -1,4 +1,5 @@
 #pragma once
+#include <limits>
 #include <vector>
 
 #include "kbve/Module.h"
@@ -27,11 +28,16 @@ public:
     void process(float* const* channels, int numChannels, int numFrames) noexcept override;
 
 private:
+    /// Coupé (dosage à zéro, lissage terminé), le module laisse passer la voix sans calculer. Il repart de
+    /// son état de départ quand on le rallume, sous la montée du dosage (restart : tout sauf le dosage).
+    void restart() noexcept;
     BitcrusherParams params_;
     double sampleRate_ = 44100.0;
     double phase_ = 1.0;  ///< avance vers le prochain échantillon tenu (prise quand elle atteint 1)
     SmoothedValue rate_, bits_, mix_;
     std::vector<float> held_;  ///< valeur tenue, par canal
+    double stepBits_ = std::numeric_limits<double>::quiet_NaN();  ///< résolution du dernier calcul de step_
+    double step_ = 1.0;        ///< pas de quantification sur [-1, 1]
 };
 
 }  // namespace kbve

@@ -76,6 +76,19 @@ void Pitch::reset() noexcept {
     busHz_ = 0.0f;
 }
 
+void Pitch::restartSynthesis(long long outputTime) noexcept {
+    // Grains et sommes effacés ; marques reposées depuis une période avant l'instant de sortie (l'entrée, la voix
+    // filtrée et les estimations de hauteur couvrent toute la latence) ; premier grain centré sur l'instant de sortie.
+    std::fill(wet_.begin(), wet_.end(), 0.0f);
+    std::fill(weight_.begin(), weight_.end(), 0.0f);
+    const double from = std::max(0.0, static_cast<double>(outputTime));
+    markCount_ = grainMark_ = 0;
+    nextPrediction_ = std::max(0.0, from - maxPeriod_);
+    nextGrain_ = from;
+    lastGrainVoiced_ = false;
+    unvoicedEnd_ = static_cast<long long>(from) - 1;
+}
+
 Pitch::Pitchpoint Pitch::pitchAt(double time) const noexcept {
     Pitchpoint out;
     if (trackCount_ == 0) return out;
@@ -255,6 +268,11 @@ void Pitch::synthesize(double outputTime) noexcept {
         const bool voicedAfter = after != nullptr && after->voiced && after->time - s <= after->period;
         const bool voiced = voicedBefore || voicedAfter;
         const Mark* main = voicedBefore ? before : after;
+        // Pas encore l'heure de ce grain, même à sa plus grande demi-longueur (une période voisée, ou le grain non
+        // voisé) : on s'arrête avant de calculer sa hauteur. Le cas de presque chaque échantillon.
+        const double longestHalf = voiced ? std::max(voicedBefore ? before->period : 0.0, voicedAfter ? after->period : 0.0)
+                                          : unvoicedPeriod_;
+        if (s - longestHalf > outputTime + 1.0) break;
         const Pitchpoint pp = pitchAt(s);
         const double offset = params_.correctionEnabled ? pp.offset : 0.0;
         const double semitones = params_.shiftSemitones + offset;
@@ -379,11 +397,20 @@ void Pitch::process(float* const* channels, int numChannels, int numFrames) noex
         }
 
         time_ = t + 1;
-        placeMarks();
         const long long out = t - latency_;
-        synthesize(static_cast<double>(out));
+        // Coupé (dosage à zéro, lissage terminé) : ni marques ni grains, la voix sort retardée de la latence. Rallumé,
+        // la synthèse repart de l'instant de sortie, sur l'analyse qui n'a jamais cessé.
+        bool synthesizing = true;
+        if (mix_.current() == 0.0) {
+            if (mix_.target() == 0.0) synthesizing = false;
+            else restartSynthesis(out);
+        }
+        if (synthesizing) {
+            placeMarks();
+            synthesize(static_cast<double>(out));
+        }
 
-        const auto mix = static_cast<float>(mix_.next());
+        const auto mix = static_cast<float>(mix_.nextSettled());
         const auto gain = static_cast<float>(output_.next());
         if (pitchBus_ != nullptr) {
             if ((t & 15) == 0) {  // fondamentale de la voix traitée à l'instant de sortie
@@ -403,6 +430,10 @@ void Pitch::process(float* const* channels, int numChannels, int numFrames) noex
             continue;
         }
         const std::size_t o = static_cast<std::size_t>(out) & mask_;
+        if (!synthesizing) {
+            for (int c = 0; c < nch; ++c) channels[c][i] = input_[static_cast<std::size_t>(c) * size_ + o];
+            continue;
+        }
         const float norm = gain * (weight_[o] > 1.0f ? 1.0f / weight_[o] : 1.0f);
         weight_[o] = 0.0f;
         for (int c = 0; c < channels_; ++c) {

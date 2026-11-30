@@ -1511,6 +1511,101 @@ void testMultichannel() {
     for (int block : {1, 441, 4096}) CHECK(identical(renderEngine(allModulesOn(), fromMono, block), six));
 }
 
+/// Rendu avec des changements de réglages en cours de route : schedule[k] = (échantillon, réglages), dans l'ordre ; les
+/// positions doivent tomber sur des limites de bloc.
+Signal renderSchedule(const std::vector<std::pair<int, kbve::EngineParams>>& schedule, Signal s, int block, double rate = kRate) {
+    kbve::Engine engine;
+    engine.setParams(schedule.front().second);
+    engine.prepare({rate, block, static_cast<int>(s.size())});
+    std::size_t next = 1;
+    std::vector<float*> p(s.size());
+    const int frames = static_cast<int>(s[0].size());
+    for (int start = 0; start < frames; start += block) {
+        while (next < schedule.size() && schedule[next].first <= start) engine.setParams(schedule[next++].second);
+        for (std::size_t c = 0; c < s.size(); ++c) p[c] = s[c].data() + start;
+        engine.process(p.data(), static_cast<int>(s.size()), std::min(block, frames - start));
+    }
+    return s;
+}
+
+/// Plus grand saut d'un échantillon au suivant sur [from, to), tous canaux.
+double largestStep(const Signal& s, int from, int to) {
+    double largest = 0.0;
+    for (const auto& ch : s)
+        for (int i = std::max(1, from); i < to; ++i)
+            largest = std::max(largest, std::fabs(static_cast<double>(ch[static_cast<std::size_t>(i)]) - ch[static_cast<std::size_t>(i - 1)]));
+    return largest;
+}
+
+void testRestingModules() {
+    // Un module coupé, une fois son dosage posé à zéro, ne calcule plus ; rallumé, il repart de son état de départ sous
+    // la montée du dosage. Tout se décide échantillon par échantillon : même sortie quel que soit le découpage, avec des
+    // modules coupés puis rallumés en pleine voix.
+    kbve::EngineParams off = allModulesOn();
+    for (const kbve::ModuleInfo& m : kbve::kModules) off.*(m.enabled) = false;
+    const int frames = 12 * 4096;
+    const Signal input = goldenSignal(kRate, frames);
+    const std::vector<std::pair<int, kbve::EngineParams>> schedule = {
+        {0, allModulesOn()}, {2 * 4096, off}, {6 * 4096, allModulesOn()}, {7 * 4096, off}, {8 * 4096, kbve::presets::demon()},
+        {10 * 4096, kbve::presets::cathedrale()}};
+    const Signal expected = renderSchedule(schedule, input, 4096);
+    for (int block : {1, 64, 512, 1024}) {
+        const Signal out = renderSchedule(schedule, input, block);
+        CHECK(identical(out, expected));
+        if (!identical(out, expected)) std::fprintf(stderr, "   (modules coupés puis rallumés, blocs de %d)\n", block);
+    }
+    bool finite = true;
+    for (const auto& ch : expected)
+        for (float v : ch) finite = finite && std::isfinite(v);
+    CHECK(finite);
+
+    // Rallumés en pleine voix (après une demi-seconde coupés, donc au repos) : pas de clic. Le plus grand saut d'un
+    // échantillon au suivant, dans les 100 ms qui suivent, ne dépasse pas celui du même réglage en continu.
+    const int wake = 4 * 4096;  // en pleine syllabe
+    const Signal steady = renderSchedule({{0, allModulesOn()}}, input, 512);
+    const Signal woken = renderSchedule({{0, off}, {wake, allModulesOn()}}, input, 512);
+    const int window = static_cast<int>(0.1 * kRate);
+    CHECK(largestStep(woken, wake, wake + window) <= 1.05 * largestStep(steady, 0, frames));
+    for (const kbve::ModuleInfo& m : kbve::kModules) {  // un module à la fois, les autres allumés
+        kbve::EngineParams without = allModulesOn();
+        without.*(m.enabled) = false;
+        const Signal one = renderSchedule({{0, without}, {wake, allModulesOn()}}, input, 512);
+        const bool smooth = largestStep(one, wake, wake + window) <= 1.05 * largestStep(steady, 0, frames);
+        CHECK(smooth);
+        if (!smooth) std::fprintf(stderr, "   (clic au réveil : %s)\n", m.id);
+    }
+    // Hauteur rallumée sur une voyelle tenue : la synthèse repart sur l'analyse qui n'a jamais cessé, et transpose
+    // aussitôt comme si elle n'avait jamais été coupée (une octave au-dessus de 150 Hz).
+    kbve::EngineParams octave;
+    for (const kbve::ModuleInfo& m : kbve::kModules) octave.*(m.enabled) = false;
+    octave.pitchEnabled = true;
+    octave.pitch.shiftSemitones = 12.0;
+    kbve::EngineParams pitchOff = octave;
+    pitchOff.pitchEnabled = false;
+    const Signal vowel = harmonicTone(1, static_cast<int>(1.5 * kRate), 150.0, 0.3);
+    const int at = static_cast<int>(0.5 * kRate) / 512 * 512;
+    const Signal resumed = renderSchedule({{0, pitchOff}, {at, octave}}, vowel, 512);
+    const Signal always = renderSchedule({{0, octave}}, vowel, 512);
+    const int from = at + static_cast<int>(0.15 * kRate), span = static_cast<int>(0.2 * kRate);
+    CHECK_NEAR(dominantFrequency(resumed[0], from, span, 200.0, 400.0), 300.0, 2.0);
+    CHECK_NEAR(dominantFrequency(resumed[0], from, span, 200.0, 400.0), dominantFrequency(always[0], from, span, 200.0, 400.0), 0.5);
+
+    // Coupés depuis le début, les modules ne changent rien : chaque preset d'usine sonne comme avant (empreintes), et un
+    // module coupé puis posé laisse la voix telle quelle, au bit près (résonateur : voix entière, résonance nulle).
+    kbve::Resonator resonator;
+    kbve::ResonatorParams r;
+    r.dry = 1.0;
+    r.wet = 0.0;
+    resonator.setParams(r);
+    resonator.prepare({kRate, 512, 2});
+    Signal through = input;
+    std::vector<float*> ptr = {through[0].data(), through[1].data()};
+    resonator.process(ptr.data(), 2, 512);
+    bool same = true;
+    for (std::size_t c = 0; c < 2; ++c) same = same && std::memcmp(through[c].data(), input[c].data(), 512 * sizeof(float)) == 0;
+    CHECK(same);
+}
+
 struct Golden {
     const char* id;
     int rate;
@@ -1582,6 +1677,7 @@ int main(int argc, char** argv) {
     testRegistry();
     testSampleRates();
     testMultichannel();
+    testRestingModules();
     testGoldenPresets(printGolden);
     if (g_failures == 0) std::printf("Tous les tests passent (%d vérifications).\n", g_checks);
     else std::fprintf(stderr, "%d échec(s) sur %d vérifications.\n", g_failures, g_checks);

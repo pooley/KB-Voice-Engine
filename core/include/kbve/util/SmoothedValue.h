@@ -24,8 +24,22 @@ public:
         return current_;
     }
 
+    /// Comme next(), puis la cible exacte une fois à moins de kSettledEpsilon d'elle (-100 dB, inaudible) : un
+    /// dosage ramené à zéro y arrive vraiment, et le module peut cesser de calculer. Décidé échantillon par
+    /// échantillon : ne dépend pas du découpage de l'hôte.
+    double nextSettled() noexcept {
+        next();
+        if (std::fabs(current_ - target_) < kSettledEpsilon) current_ = target_;
+        return current_;
+    }
+
+    /// La valeur et sa cible sont exactement `value` : le lissage est terminé à cette valeur.
+    bool restsAt(double value) const noexcept { return current_ == value && target_ == value; }
+
     double current() const noexcept { return current_; }
     double target() const noexcept { return target_; }
+
+    static constexpr double kSettledEpsilon = 1e-5;
 
 private:
     double coeff_ = 0.0;

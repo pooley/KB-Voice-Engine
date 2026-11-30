@@ -30,10 +30,14 @@ void Resonator::prepare(const ProcessSpec& spec) {
 }
 
 void Resonator::reset() noexcept {
-    frequency_.snap(frequency_.target());
-    feedback_.snap(feedback_.target());
     dry_.snap(dry_.target());
     wet_.snap(wet_.target());
+    restart();
+}
+
+void Resonator::restart() noexcept {
+    frequency_.snap(frequency_.target());
+    feedback_.snap(feedback_.target());
     for (FractionalDelay& d : delays_) d.reset();
 }
 
@@ -41,11 +45,15 @@ void Resonator::process(float* const* channels, int numChannels, int numFrames) 
     const int nch = std::min(numChannels, static_cast<int>(delays_.size()));
     const bool odd = params_.oddHarmonics;
     for (int i = 0; i < numFrames; ++i) {
+        if (dry_.current() == 1.0 && wet_.current() == 0.0) {
+            if (dry_.target() == 1.0 && wet_.target() == 0.0) continue;  // coupé : la voix telle quelle
+            restart();
+        }
         const double period = sampleRate_ / frequency_.next();
         const double delay = std::clamp(odd ? 0.5 * period : period, kMinDelay, maxDelay_);
         const auto feedback = static_cast<float>(odd ? -feedback_.next() : feedback_.next());
-        const auto dry = static_cast<float>(dry_.next());
-        const auto wet = static_cast<float>(wet_.next());
+        const auto dry = static_cast<float>(dry_.nextSettled());
+        const auto wet = static_cast<float>(wet_.nextSettled());
         for (int c = 0; c < nch; ++c) {
             FractionalDelay& line = delays_[static_cast<std::size_t>(c)];
             const float x = channels[c][i];

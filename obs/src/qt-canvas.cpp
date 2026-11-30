@@ -69,20 +69,33 @@ QFont roleFont(const QFont &base, kbve::viz::TextStyle style)
 
 } // namespace
 
-QtCanvas::QtCanvas(QPainter &painter) : painter_(painter)
+void QtCanvas::Fonts::prepare(const QFont &base)
+{
+	if (ready_ && base == base_)
+		return;
+	base_ = base;
+	fonts_.clear();
+	metrics_.clear();
+	for (auto style : {kbve::viz::TextStyle::Body, kbve::viz::TextStyle::Label, kbve::viz::TextStyle::Value,
+			   kbve::viz::TextStyle::Title}) {
+		fonts_.push_back(roleFont(base, style));
+		metrics_.emplace_back(fonts_.back());
+	}
+	ready_ = true;
+}
+
+QtCanvas::QtCanvas(QPainter &painter) : QtCanvas(painter, own_) {}
+
+QtCanvas::QtCanvas(QPainter &painter, Fonts &fonts) : painter_(painter), fonts_(fonts)
 {
 	painter_.setRenderHint(QPainter::Antialiasing, true);
 	painter_.setRenderHint(QPainter::TextAntialiasing, true);
-	for (auto style : {kbve::viz::TextStyle::Body, kbve::viz::TextStyle::Label, kbve::viz::TextStyle::Value,
-			   kbve::viz::TextStyle::Title}) {
-		fonts_.push_back(roleFont(painter.font(), style));
-		metrics_.emplace_back(fonts_.back());
-	}
+	fonts.prepare(painter.font());
 }
 
 const QFont &QtCanvas::font(kbve::viz::TextStyle style) const
 {
-	return fonts_[static_cast<std::size_t>(style)];
+	return fonts_.fonts_[static_cast<std::size_t>(style)];
 }
 
 void QtCanvas::fillRect(float x, float y, float w, float h, kbve::viz::Color color)
@@ -136,7 +149,7 @@ void QtCanvas::dot(kbve::viz::Point center, float radius, kbve::viz::Color color
 void QtCanvas::text(float x, float y, const char *utf8, kbve::viz::Color color, kbve::viz::Align align,
 		    kbve::viz::TextStyle style)
 {
-	const QFontMetricsF &m = metrics_[static_cast<std::size_t>(style)];
+	const QFontMetricsF &m = fonts_.metrics_[static_cast<std::size_t>(style)];
 	const QString s = QString::fromUtf8(utf8);
 	const qreal w = m.horizontalAdvance(s);
 	qreal left = x;
@@ -152,12 +165,12 @@ void QtCanvas::text(float x, float y, const char *utf8, kbve::viz::Color color, 
 
 float QtCanvas::textWidth(const char *utf8, kbve::viz::TextStyle style)
 {
-	return static_cast<float>(metrics_[static_cast<std::size_t>(style)].horizontalAdvance(QString::fromUtf8(utf8)));
+	return static_cast<float>(fonts_.metrics_[static_cast<std::size_t>(style)].horizontalAdvance(QString::fromUtf8(utf8)));
 }
 
 float QtCanvas::lineHeight(kbve::viz::TextStyle style)
 {
-	return static_cast<float>(metrics_[static_cast<std::size_t>(style)].height());
+	return static_cast<float>(fonts_.metrics_[static_cast<std::size_t>(style)].height());
 }
 
 void QtCanvas::clip(float x, float y, float w, float h)

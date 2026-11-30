@@ -28,6 +28,7 @@ void PitchDetector::prepare(double sampleRate, double minHz, double maxHz, int h
     ring_.assign(size, 0.0f);
     mask_ = size - 1;
     yin_.assign(static_cast<std::size_t>(tauMax_ + 2), 0.0);
+    span_.assign(static_cast<std::size_t>(window_ + tauMax_ + 1), 0.0);
     reset();
 }
 
@@ -56,7 +57,8 @@ bool PitchDetector::push(float x, long long time, Estimate& out) noexcept {
 void PitchDetector::analyze(long long time, Estimate& out) noexcept {
     const std::size_t span = static_cast<std::size_t>(window_ + tauMax_ + 1);
     const std::size_t start = written_ - span;
-    auto at = [&](int k) { return static_cast<double>(ring_[(start + static_cast<std::size_t>(k)) & mask_]); };
+    for (std::size_t k = 0; k < span; ++k) span_[k] = static_cast<double>(ring_[(start + k) & mask_]);
+    const double* x = span_.data();
 
     // Sans période trouvée, l'estimation est datée au milieu de la plage ; sinon au milieu de la zone
     // réellement comparée (fenêtre + une période), qui commence au début de la plage.
@@ -66,7 +68,7 @@ void PitchDetector::analyze(long long time, Estimate& out) noexcept {
     out.periodSamples = 0.0;
 
     double energy = 0.0;
-    for (int j = 0; j < window_; ++j) energy += at(j) * at(j);
+    for (int j = 0; j < window_; ++j) energy += x[j] * x[j];
     if (std::sqrt(energy / window_) < kSilenceRms) return;
 
     // Fonction de différence d(τ), puis normalisation cumulée : d'(τ) = d(τ)·τ / Σ_{k≤τ} d(k).
@@ -74,8 +76,9 @@ void PitchDetector::analyze(long long time, Estimate& out) noexcept {
     yin_[0] = 1.0;
     for (int tau = 1; tau <= tauMax_; ++tau) {
         double d = 0.0;
+        const double* y = x + tau;
         for (int j = 0; j < window_; ++j) {
-            const double e = at(j) - at(j + tau);
+            const double e = x[j] - y[j];
             d += e * e;
         }
         cumulative += d;

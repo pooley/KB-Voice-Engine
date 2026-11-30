@@ -38,6 +38,7 @@ private:
     Biquad lowPass1_, lowPass2_;
     std::vector<float> ring_;    ///< signal décimé
     std::vector<double> yin_;    ///< fonction YIN normalisée, par période
+    std::vector<double> span_;   ///< plage analysée, recopiée d'un seul tenant (boucles sans index circulaire)
     std::size_t mask_ = 0;
     std::size_t written_ = 0;    ///< échantillons décimés écrits
     int phase_ = 0;              ///< position dans la décimation

@@ -17,7 +17,10 @@ namespace kbve {
 ///
 /// Changer de preset ne change que des réglages : rien n'est alloué, tout est rejoint en douceur, on
 /// peut donc le faire en plein traitement (fil audio, entre deux process()). Un module coupé l'est par
-/// ses propres réglages (dosage à zéro, filtre ouvert) : sans clic, et sa latence reste la même.
+/// ses propres réglages (dosage à zéro, filtre ouvert) : sans clic, et sa latence reste la même. Son dosage
+/// posé à zéro, il ne calcule plus (la hauteur garde son analyse, pour le bus et les mesures) ; rallumé, il
+/// repart de son état de départ sous la montée du dosage. Coupe-bas, compresseur et de-esser coupés
+/// continuent de tourner : ils coûtent peu, et le coupe-bas ouvert retire le continu.
 /// Le module de hauteur publie la fondamentale de la voix sur un bus que lit le modulateur en anneau
 /// (porteuse suiveuse).
 class Engine {

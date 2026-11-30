@@ -41,6 +41,9 @@ public:
     void process(float* const* channels, int numChannels, int numFrames) noexcept override;
 
 private:
+    /// Coupé (niveau à zéro, lissage terminé), le module laisse passer la voix sans calculer. Il repart de
+    /// son état de départ quand on le rallume, sous la montée du dosage (restart : tout sauf le dosage).
+    void restart() noexcept;
     /// Filtre passe-tout de Schroeder (retard entier), pour la diffusion d'entrée.
     struct Allpass {
         std::vector<float> buffer;
@@ -61,6 +64,7 @@ private:
     float inputHigh_ = 0.0f;               ///< état du passe-haut d'entrée
     float highCoeff_ = 0.0f;
     int countdown_ = 0;                    ///< échantillons avant la prochaine mise à jour des lignes
+    double linesSize_ = 0.0, linesDecay_ = 0.0;  ///< taille et durée du dernier calcul des lignes
 };
 
 }  // namespace kbve

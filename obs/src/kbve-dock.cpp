@@ -67,6 +67,8 @@ namespace {
 
 constexpr const char *kDockId = "kb_voice_engine_dock";
 constexpr int kFrameMs = 33;         // une trentaine d'images par seconde
+constexpr int kMeterFrameMs = 66;    // vues Preset et Latence et CPU (niveaux, charge) : une quinzaine d'images par seconde
+constexpr int kDescribeMs = 1000;    // description pour les lecteurs d'écran : au plus une fois par seconde
 constexpr int kScanEveryFrames = 30; // liste des filtres relue chaque seconde
 
 kbve::viz::FrameLabels frameLabels()
@@ -346,6 +348,7 @@ public:
 		performance_.setLatency(latencySamples);
 		pitch_.prepare(sampleRate);
 		chain_.prepare(sampleRate);
+		chain_.setBackground(true); // recalculs hors du fil de l'interface d'OBS : un curseur qu'on tire ne la fige pas
 		for (auto &v : chainViews_)
 			v->prepare(sampleRate);
 	}
@@ -391,6 +394,18 @@ public:
 		return mode_ != paintedMode_ || revision() != paintedRevision_ || animating() || paintedAnimating_;
 	}
 
+	/// Redessin demandé si la vue à l'écran l'attend. Les vues Preset et Latence et CPU, qui changent à chaque mesure
+	/// reçue, au plus toutes les kMeterFrameMs ; les autres (glissades des courbes) à chaque image.
+	void repaintIfNeeded()
+	{
+		if (!isVisible() || !needsPaint())
+			return;
+		const bool meters = kind() == Kind::Preset || kind() == Kind::Performance;
+		if (meters && mode_ == paintedMode_ && painted_.isValid() && painted_.elapsed() < kMeterFrameMs)
+			return;
+		update();
+	}
+
 	void setMode(int mode)
 	{
 		mode_ = std::clamp(mode, 0, viewCount() - 1);
@@ -403,7 +418,7 @@ protected:
 	void paintEvent(QPaintEvent *) override
 	{
 		QPainter painter(this);
-		QtCanvas canvas(painter);
+		QtCanvas canvas(painter, fonts_);
 		// Couleurs selon le thème d'OBS : sombre ou clair, sur le fond même du panneau.
 		const QColor window = palette().color(backgroundRole());
 		kbve::viz::Theme theme = window.lightness() < 128 ? kbve::viz::Theme::dark() : kbve::viz::Theme::light();
@@ -415,16 +430,30 @@ protected:
 		} else if (kind() == Kind::Preset) {
 			preset_.draw(canvas, w, h, theme, presetLabels_);
 			// La vue en mots, pour les lecteurs d'écran (preset, chaîne et retouches, niveaux).
-			setAccessibleDescription(QString::fromStdString(preset_.summary(presetLabels_)));
+			describe([this] { return preset_.summary(presetLabels_); });
 		} else if (kind() == Kind::Performance) {
 			performance_.draw(canvas, w, h, theme, performanceLabels_);
-			setAccessibleDescription(QString::fromStdString(performance_.summary(performanceLabels_)));
+			describe([this] { return performance_.summary(performanceLabels_); });
 		} else {
 			pitch_.draw(canvas, w, h, theme, pitchLabels_);
 		}
 		paintedMode_ = mode_;
 		paintedRevision_ = revision();
 		paintedAnimating_ = animating();
+		painted_.start();
+	}
+
+	/// Description accessible : recalculée au plus toutes les kDescribeMs (ou à chaque changement de vue), changée
+	/// seulement si elle diffère (chaque changement est annoncé aux lecteurs d'écran).
+	template <class Summary> void describe(Summary summary)
+	{
+		if (describedMode_ == mode_ && described_.isValid() && described_.elapsed() < kDescribeMs)
+			return;
+		describedMode_ = mode_;
+		described_.start();
+		const QString text = QString::fromStdString(summary());
+		if (text != accessibleDescription())
+			setAccessibleDescription(text);
 	}
 
 	void mouseMoveEvent(QMouseEvent *event) override
@@ -584,6 +613,10 @@ private:
 	int paintedMode_ = -1;
 	std::uint64_t paintedRevision_ = 0;
 	bool paintedAnimating_ = false;
+	QElapsedTimer painted_;   ///< depuis le dernier dessin
+	QElapsedTimer described_; ///< depuis la dernière description accessible
+	int describedMode_ = -1;  ///< vue de la dernière description accessible
+	QtCanvas::Fonts fonts_;   ///< polices du canevas, gardées d'une image à l'autre
 	kbve::viz::PresetView preset_;
 	kbve::viz::PitchView pitch_;
 	kbve::viz::PerformanceView performance_;
@@ -861,8 +894,7 @@ private:
 		const double elapsed = static_cast<double>(clock_.nsecsElapsed()) * 1e-9;
 		clock_.restart();
 		view_->animate(elapsed);
-		if (view_->isVisible() && view_->needsPaint())
-			view_->update();
+		view_->repaintIfNeeded();
 	}
 
 	QWidget *bar_ = nullptr;

@@ -59,8 +59,12 @@ void BandFilter::prepare(const ProcessSpec& spec) {
 }
 
 void BandFilter::reset() noexcept {
-    for (Filter* f : {&highPass1_, &highPass2_, &lowPass1_, &lowPass2_, &peak_, &shelf_}) f->reset();
     mix_.snap(mix_.target());
+    restart();
+}
+
+void BandFilter::restart() noexcept {
+    for (Filter* f : {&highPass1_, &highPass2_, &lowPass1_, &lowPass2_, &peak_, &shelf_}) f->reset();
     output_.snap(output_.target());
 }
 
@@ -68,6 +72,12 @@ void BandFilter::process(float* const* channels, int numChannels, int numFrames)
     const int nch = std::min(numChannels, channels_);
     for (int start = 0; start < numFrames; start += maxBlock_) {  // par sous-blocs : copie sèche bornée
         const int n = std::min(maxBlock_, numFrames - start);
+        // La cible du dosage ne change pas pendant un appel : à zéro et posé au début du sous-bloc, il l'est jusqu'au
+        // bout. Posé à zéro au milieu, la fin du sous-bloc est déjà la voix exacte (le calcul continue, sans effet).
+        if (mix_.current() == 0.0) {
+            if (mix_.target() == 0.0) continue;  // coupé : la voix telle quelle
+            restart();
+        }
         float* block[32];
         const int used = std::min(nch, 32);
         for (int c = 0; c < used; ++c) {
@@ -81,7 +91,7 @@ void BandFilter::process(float* const* channels, int numChannels, int numFrames)
         peak_.process(block, used, n);
         shelf_.process(block, used, n);
         for (int i = 0; i < n; ++i) {
-            const auto mix = static_cast<float>(mix_.next());
+            const auto mix = static_cast<float>(mix_.nextSettled());
             const auto output = static_cast<float>(output_.next());
             for (int c = 0; c < used; ++c) {
                 const float dry = dryPointers_[static_cast<std::size_t>(c)][i];

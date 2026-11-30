@@ -26,7 +26,12 @@ void Bitcrusher::prepare(const ProcessSpec& spec) {
 }
 
 void Bitcrusher::reset() noexcept {
-    for (SmoothedValue* s : {&rate_, &bits_, &mix_}) s->snap(s->target());
+    mix_.snap(mix_.target());
+    restart();
+}
+
+void Bitcrusher::restart() noexcept {
+    for (SmoothedValue* s : {&rate_, &bits_}) s->snap(s->target());
     std::fill(held_.begin(), held_.end(), 0.0f);
     phase_ = 1.0;  // premier échantillon pris tout de suite
 }
@@ -34,9 +39,18 @@ void Bitcrusher::reset() noexcept {
 void Bitcrusher::process(float* const* channels, int numChannels, int numFrames) noexcept {
     const int nch = std::min(numChannels, static_cast<int>(held_.size()));
     for (int i = 0; i < numFrames; ++i) {
+        if (mix_.current() == 0.0) {
+            if (mix_.target() == 0.0) continue;  // coupé : la voix telle quelle
+            restart();
+        }
         const double increment = std::min(1.0, rate_.next() / sampleRate_);
-        const double step = std::exp2(1.0 - bits_.next());  // pas de quantification sur [-1, 1]
-        const auto mix = static_cast<float>(mix_.next());
+        const double bits = bits_.next();
+        if (bits != stepBits_) {  // pas de quantification sur [-1, 1], recalculé quand la résolution bouge
+            stepBits_ = bits;
+            step_ = std::exp2(1.0 - bits);
+        }
+        const double step = step_;
+        const auto mix = static_cast<float>(mix_.nextSettled());
         const bool take = phase_ >= 1.0;
         if (take) phase_ -= std::floor(phase_);
         for (int c = 0; c < nch; ++c) {

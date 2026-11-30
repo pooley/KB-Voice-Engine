@@ -81,6 +81,9 @@ private:
 
     void placeMarks() noexcept;
     void synthesize(double outputTime) noexcept;
+    /// Reprise de la synthèse après un passage coupé (dosage à zéro et posé : ni marques ni grains). L'analyse
+    /// (détection, correction, bus de hauteur, mesures) ne s'arrête jamais.
+    void restartSynthesis(long long outputTime) noexcept;
     Pitchpoint pitchAt(double time) const noexcept;
     /// Marques qui encadrent `time` (la dernière avant, la première après) ; nullptr si absente.
     void marksAround(double time, const Mark*& before, const Mark*& after) noexcept;

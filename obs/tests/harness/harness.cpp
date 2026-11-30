@@ -694,6 +694,36 @@ int main(int argc, char **argv)
 		check(seconds < 2.0, "en moins de 2 s (une seule lecture et une seule écriture)");
 		check(std::fabs(fileShift("Lot 7 (2)") - (157 % 24 - 12)) < 1e-9, "un nom pris deux fois reçoit « (2) »");
 	}
+	// 24. Fichier des presets gardé en mémoire : changer de preset ne relit pas un fichier de 300 presets ; modifié par
+	// un autre programme (une autre instance d'OBS), il est relu.
+	{
+		const std::string path = configDir + "/kb-voice-engine/presets.json";
+		redraw();
+		const std::uint64_t started = os_gettime_ns();
+		for (int k = 0; k < 40; ++k) {
+			choose(k % 2 ? "user:Lot 3" : "lutin");
+			redraw();
+		}
+		const double ms = static_cast<double>(os_gettime_ns() - started) * 1e-6 / 40.0;
+		std::printf("24. changement de preset et fenêtre redessinée, 300 presets personnels : %.2f ms\n", ms);
+		obs_data_t *file = obs_data_create_from_json_file(path.c_str());
+		obs_data_array_t *list = obs_data_get_array(file, "presets");
+		obs_data_t *item = obs_data_create();
+		obs_data_t *values = obs_data_create();
+		obs_data_set_string(item, "name", "Ailleurs");
+		obs_data_set_double(values, "pitch.shift", 3.5);
+		obs_data_set_obj(item, "params", values);
+		obs_data_array_push_back(list, item);
+		obs_data_release(values);
+		obs_data_release(item);
+		obs_data_save_json(file, path.c_str());
+		obs_data_array_release(list);
+		obs_data_release(file);
+		redraw();
+		check(!listLabel(props, "user:Ailleurs").empty(), "24. un preset ajouté au fichier par un autre programme apparaît dans la liste");
+		choose("user:Ailleurs");
+		check(std::fabs(getDouble("pitch.shift") - 3.5) < 1e-9, "il se charge avec ses réglages");
+	}
 
 	obs_properties_destroy(props);
 	obs_source_release(filter);

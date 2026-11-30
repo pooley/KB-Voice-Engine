@@ -33,6 +33,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "kbve-dock.h"
 #include "kbve-preset-files.h"
 
+#include <sys/stat.h>
+#include <sys/types.h>
+
 #include <callback/proc.h>
 #include <callback/signal.h>
 #include <obs-module.h>
@@ -253,6 +256,21 @@ obs_data_t *loadUserPresets()
 	return data ? data : obs_data_create();
 }
 
+/// Toute lecture-modification-écriture du fichier des presets personnels se fait sous ce verrou : boutons, sauvegarde
+/// automatique, import par script, autres filtres (récursif : ces opérations s'appellent entre elles).
+std::recursive_mutex g_presetsMutex;
+
+/// Le fichier des presets personnels lu une fois, gardé tant qu'il ne change pas (date et taille ; nos propres
+/// écritures l'invalident). Évite de le relire et de le décoder à chaque changement de preset, à chaque ouverture de la
+/// liste. Sous g_presetsMutex.
+struct UserPresetsCache {
+	bool valid = false;
+	bool exists = false;
+	long long time = 0, size = 0;
+	std::vector<kbve::NamedPreset> presets; ///< toutes les entrées, dans l'ordre du fichier
+};
+UserPresetsCache g_userPresetsCache;
+
 bool saveUserPresets(obs_data_t *data)
 {
 	char *dir = obs_module_config_path("");
@@ -261,12 +279,10 @@ bool saveUserPresets(obs_data_t *data)
 		bfree(dir);
 	}
 	const std::string path = presetsPath();
+	std::lock_guard<std::recursive_mutex> lock(g_presetsMutex);
+	g_userPresetsCache.valid = false; // relu au prochain usage, réussi ou non
 	return !path.empty() && obs_data_save_json_safe(data, path.c_str(), "tmp", "bak");
 }
-
-/// Toute lecture-modification-écriture du fichier des presets personnels se fait sous ce verrou : boutons, sauvegarde
-/// automatique, import par script, autres filtres (récursif : ces opérations s'appellent entre elles).
-std::recursive_mutex g_presetsMutex;
 
 /// Entrée du fichier des presets personnels : un nom et les réglages de la table. À libérer par l'appelant.
 obs_data_t *presetItem(const std::string &name, const kbve::EngineParams &e)
@@ -293,6 +309,36 @@ kbve::EngineParams paramsOf(obs_data_t *item)
 	return out;
 }
 
+/// Toutes les entrées du fichier des presets personnels (nom et réglages), dans l'ordre. Relu seulement s'il a changé.
+/// L'appelant tient g_presetsMutex tant qu'il se sert de la liste.
+const std::vector<kbve::NamedPreset> &cachedUserPresets()
+{
+	const std::string path = presetsPath();
+	struct stat st {};
+	const bool exists = !path.empty() && os_stat(path.c_str(), &st) == 0;
+	const long long time = exists ? static_cast<long long>(st.st_mtime) : 0;
+	const long long size = exists ? static_cast<long long>(st.st_size) : 0;
+	UserPresetsCache &cache = g_userPresetsCache;
+	if (cache.valid && cache.exists == exists && cache.time == time && cache.size == size)
+		return cache.presets;
+	cache.presets.clear();
+	obs_data_t *file = loadUserPresets();
+	obs_data_array_t *list = obs_data_get_array(file, "presets");
+	const std::size_t count = list ? obs_data_array_count(list) : 0;
+	for (std::size_t i = 0; i < count; ++i) {
+		obs_data_t *item = obs_data_array_item(list, i);
+		cache.presets.push_back({obs_data_get_string(item, "name"), paramsOf(item)});
+		obs_data_release(item);
+	}
+	obs_data_array_release(list);
+	obs_data_release(file);
+	cache.valid = true;
+	cache.exists = exists;
+	cache.time = time;
+	cache.size = size;
+	return cache.presets;
+}
+
 /// Position du preset personnel `name` dans la liste ; -1 s'il n'y est pas.
 long findUserPreset(obs_data_array_t *list, const char *name)
 {
@@ -309,12 +355,11 @@ long findUserPreset(obs_data_array_t *list, const char *name)
 
 bool userPresetExists(const std::string &name)
 {
-	obs_data_t *file = loadUserPresets();
-	obs_data_array_t *list = obs_data_get_array(file, "presets");
-	const bool exists = findUserPreset(list, name.c_str()) >= 0;
-	obs_data_array_release(list);
-	obs_data_release(file);
-	return exists;
+	std::lock_guard<std::recursive_mutex> lock(g_presetsMutex);
+	for (const kbve::NamedPreset &p : cachedUserPresets())
+		if (p.name == name)
+			return true;
+	return false;
 }
 
 /// Réglages du preset `id`, d'usine ou personnel ; false s'il n'existe pas.
@@ -327,17 +372,14 @@ bool presetParams(const std::string &id, kbve::EngineParams &out)
 		out = preset->make();
 		return true;
 	}
-	obs_data_t *data = loadUserPresets();
-	obs_data_array_t *list = obs_data_get_array(data, "presets");
-	const long index = findUserPreset(list, id.c_str() + std::strlen(kUserPrefix));
-	if (index >= 0) {
-		obs_data_t *item = obs_data_array_item(list, static_cast<std::size_t>(index));
-		out = paramsOf(item);
-		obs_data_release(item);
-	}
-	obs_data_array_release(list);
-	obs_data_release(data);
-	return index >= 0;
+	const char *name = id.c_str() + std::strlen(kUserPrefix);
+	std::lock_guard<std::recursive_mutex> lock(g_presetsMutex);
+	for (const kbve::NamedPreset &p : cachedUserPresets())
+		if (p.name == name) { // le premier du nom, comme dans le fichier
+			out = p.params;
+			return true;
+		}
+	return false;
 }
 
 /// Enregistre `e` comme preset personnel `name` (remplacé s'il existe) ; false si le fichier n'a pas pu être écrit.
@@ -406,18 +448,9 @@ std::vector<kbve::NamedPreset> userPresets()
 {
 	std::lock_guard<std::recursive_mutex> lock(g_presetsMutex);
 	std::vector<kbve::NamedPreset> out;
-	obs_data_t *file = loadUserPresets();
-	obs_data_array_t *list = obs_data_get_array(file, "presets");
-	const std::size_t count = list ? obs_data_array_count(list) : 0;
-	for (std::size_t i = 0; i < count; ++i) {
-		obs_data_t *item = obs_data_array_item(list, i);
-		const std::string name = obs_data_get_string(item, "name");
-		if (!name.empty())
-			out.push_back({name, paramsOf(item)});
-		obs_data_release(item);
-	}
-	obs_data_array_release(list);
-	obs_data_release(file);
+	for (const kbve::NamedPreset &p : cachedUserPresets())
+		if (!p.name.empty())
+			out.push_back(p);
 	return out;
 }
 
@@ -1131,21 +1164,20 @@ void addPresetFrame(obs_properties_t *props, VoiceEngineFilter *f, bool advanced
 			if (std::strcmp(p.category, category) == 0)
 				obs_property_list_add_string(list, (p.name + (modified && current == p.id ? mark : "")).c_str(), p.id);
 	}
-	obs_data_t *file = loadUserPresets();
-	obs_data_array_t *users = obs_data_get_array(file, "presets");
-	const std::size_t count = users ? obs_data_array_count(users) : 0;
-	if (count > 0)
-		heading("Preset.Category.user", std::string(kCategoryPrefix) + "user");
-	for (std::size_t i = 0; i < count; ++i) {
-		obs_data_t *item = obs_data_array_item(users, i);
-		const std::string name = obs_data_get_string(item, "name");
-		const std::string id = kUserPrefix + name;
-		const std::string label = name + obs_module_text("Preset.UserSuffix") + (modified && current == id ? mark : "");
-		obs_property_list_add_string(list, label.c_str(), id.c_str());
-		obs_data_release(item);
+	std::size_t userCount = 0;
+	{
+		std::lock_guard<std::recursive_mutex> lock(g_presetsMutex);
+		const std::vector<kbve::NamedPreset> &users = cachedUserPresets();
+		userCount = users.size();
+		if (!users.empty())
+			heading("Preset.Category.user", std::string(kCategoryPrefix) + "user");
+		for (const kbve::NamedPreset &p : users) {
+			const std::string id = kUserPrefix + p.name;
+			const std::string label =
+				p.name + obs_module_text("Preset.UserSuffix") + (modified && current == id ? mark : "");
+			obs_property_list_add_string(list, label.c_str(), id.c_str());
+		}
 	}
-	obs_data_array_release(users);
-	obs_data_release(file);
 	// Preset choisi mais disparu (personnel supprimé ailleurs, preset d'usine renommé ou retiré d'une version) :
 	// gardé dans la liste, signalé introuvable. Absent, la liste d'OBS se rabattrait d'elle-même sur sa
 	// première entrée et en chargerait les valeurs par-dessus les réglages.
@@ -1189,7 +1221,7 @@ void addPresetFrame(obs_properties_t *props, VoiceEngineFilter *f, bool advanced
 	obs_property_t *exportAll =
 		obs_properties_add_button(frame, "export_all", obs_module_text("Preset.ExportAll"), exportAllClicked);
 	obs_property_set_long_description(exportAll, obs_module_text("Preset.ExportAll.Help"));
-	obs_property_set_enabled(exportAll, count > 0);
+	obs_property_set_enabled(exportAll, userCount > 0);
 	obs_property_t *import =
 		obs_properties_add_button(frame, "import_presets", obs_module_text("Preset.Import"), importClicked);
 	obs_property_set_long_description(import, obs_module_text("Preset.Import.Help"));

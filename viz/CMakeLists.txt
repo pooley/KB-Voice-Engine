@@ -20,5 +20,6 @@ add_library(kbve_viz STATIC
 )
 
 target_include_directories(kbve_viz PUBLIC include)
-target_link_libraries(kbve_viz PUBLIC kbve_core)
+find_package(Threads REQUIRED)  # chaîne d'ombre : recalculs dans un fil de travail
+target_link_libraries(kbve_viz PUBLIC kbve_core Threads::Threads)
 target_compile_features(kbve_viz PUBLIC cxx_std_17)

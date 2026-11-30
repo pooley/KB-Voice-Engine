@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
+#include <limits>
 
 namespace kbve {
 
@@ -56,7 +57,12 @@ void Reverb::prepare(const ProcessSpec& spec) {
 }
 
 void Reverb::reset() noexcept {
-    for (SmoothedValue* s : {&size_, &decay_, &tone_, &preDelay_, &mix_}) s->snap(s->target());
+    mix_.snap(mix_.target());
+    restart();
+}
+
+void Reverb::restart() noexcept {
+    for (SmoothedValue* s : {&size_, &decay_, &tone_, &preDelay_}) s->snap(s->target());
     preDelayLine_.reset();
     for (Allpass& a : diffusers_) {
         std::fill(a.buffer.begin(), a.buffer.end(), 0.0f);
@@ -66,10 +72,14 @@ void Reverb::reset() noexcept {
     damp_.fill(0.0f);
     inputHigh_ = 0.0f;
     countdown_ = 0;
+    linesSize_ = linesDecay_ = std::numeric_limits<double>::quiet_NaN();  // à recalculer (fréquence peut-être changée)
     updateLines();
 }
 
 void Reverb::updateLines() noexcept {
+    if (size_.current() == linesSize_ && decay_.current() == linesDecay_) return;  // taille et durée posées
+    linesSize_ = size_.current();
+    linesDecay_ = decay_.current();
     const double scale = kMinScale + (kMaxScale - kMinScale) * size_.current();
     const double decay = decay_.current() * sampleRate_;  // durée d'extinction de 60 dB, en échantillons
     for (int k = 0; k < kLines; ++k) {
@@ -84,11 +94,15 @@ void Reverb::process(float* const* channels, int numChannels, int numFrames) noe
     const int front = std::min(numChannels, 2);  // envoi depuis la paire avant (5.1 : une source stéréo n'occupe qu'elle)
     const float norm = 1.0f / static_cast<float>(front);
     for (int i = 0; i < numFrames; ++i) {
+        if (mix_.current() == 0.0) {
+            if (mix_.target() == 0.0) continue;  // coupé : la voix telle quelle, la pièce reste vide
+            restart();
+        }
         size_.next();
         decay_.next();
         const auto tone = static_cast<float>(tone_.next());
         const double preDelay = preDelay_.next();
-        const auto mix = static_cast<float>(mix_.next());
+        const auto mix = static_cast<float>(mix_.nextSettled());
         if (--countdown_ <= 0) {
             updateLines();
             countdown_ = kUpdateEvery;

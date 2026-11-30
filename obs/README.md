@@ -82,8 +82,8 @@ La fenêtre s'ouvre en **mode simple** : on choisit un preset, puis on dose avec
 
 Latence du traitement : 23,8 ms (1049 échantillons à 44,1 kHz), la même quels que soient le preset et les
 modules actifs ; la vue **Latence et CPU** du panneau l'affiche. OBS ne compense pas la latence des filtres audio : si
-la voix semble en retard sur l'image, réglez le décalage de synchronisation de la source à −24 ms (Propriétés audio
-avancées).
+la voix semble en retard sur l'image, baissez de 24 ms le décalage de synchronisation de la source (Propriétés audio
+avancées : à 0, réglez-le à −24 ms).
 
 Lisibilité des vues : les courbes gardent leurs rôles (voix d'origine en gris, preset en trace large, réglage
 en cours en trait vif) ; un liseré de la couleur du fond détache le trait vif et la voix d'origine de ce
@@ -123,7 +123,9 @@ Toutes les vues partagent le même cadre, de haut en bas :
 Un réglage qui change ne fait pas sauter les courbes : elles glissent vers leur nouvelle forme en un cinquième de
 seconde. La vue Hauteur et les vues des modules ne se redessinent que si ce qu'elles montrent change (voix
 reçue, réglage, animation en cours) : en pause, elles ne coûtent rien. Les vues **Preset** et **Latence et CPU**
-suivent les niveaux et la charge : elles se redessinent tant que la source envoie du son, même du silence.
+suivent les niveaux et la charge : elles se redessinent, au plus quinze fois par seconde, tant que la source envoie du
+son, même du silence. Les vues des modules recalculent la voix des dernières secondes à part, hors du fil de
+l'interface d'OBS : tirer un curseur ne la fige pas.
 
 Vue **Hauteur** :
 - **Entrée** : la hauteur détectée de la source ; **Preset** et **Réglage en cours** : la hauteur de la voix
@@ -179,4 +181,5 @@ Vue **Latence et CPU** (en fin de liste) :
   sans le filtre : une caméra peut en demander un).
 - **CPU** : la part du temps réel d'un cœur prise par ce filtre (moyenne sur 1 s, pointe sur 3 s) et le temps de
   calcul d'un bloc, mesurés dans le fil audio (deux lectures d'horloge par bloc, sans verrou). C'est du temps écoulé :
-  le système peut ajouter des pointes.
+  le système peut ajouter des pointes. Un module coupé ne coûte presque rien ; la hauteur coupée garde son analyse
+  (la vue Hauteur la montre).
