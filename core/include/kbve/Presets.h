@@ -991,6 +991,10 @@ inline const std::array<FactoryPreset, 30>& factoryPresets() {
     return list;
 }
 
+/// Preset des filtres neufs, et de repli quand un preset a disparu : désigné par son identifiant, et non par sa place
+/// dans la liste (réordonner la liste ne doit jamais changer le preset d'un filtre).
+inline constexpr const char* kDefaultPresetId = "klubbot_original";
+
 /// Preset d'usine par identifiant ; nullptr s'il n'existe pas.
 inline const FactoryPreset* findPreset(const char* id) {
     for (const FactoryPreset& p : factoryPresets())

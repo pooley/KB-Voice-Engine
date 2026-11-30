@@ -1,5 +1,7 @@
 #pragma once
+#include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <vector>
 
 #include "kbve/BandFilter.h"
@@ -75,8 +77,13 @@ public:
     /// Prépare tous les modules et le bus de hauteur qui relie le module de hauteur aux suivants.
     void prepare(const ProcessSpec& spec);
     void reset() noexcept;
+    /// Traite en place (fil audio). Avant prepare() : la voix passe sans traitement. L'entrée est d'abord assainie
+    /// (voir sanitize) ; si malgré tout une sortie devenait non finie, le sous-bloc est rendu muet et le moteur remis à
+    /// zéro (compté par faults()).
     void process(float* const* channels, int numChannels, int numFrames) noexcept {
+        if (!prepared_) return;
         const double started = loadTelemetry_ != nullptr ? loadClock_() : 0.0;
+        sanitize(channels, numChannels, numFrames);
         if (inputTelemetry_ != nullptr) tapInput(channels, numChannels, numFrames);
         LevelFrame level;
         if (levelTelemetry_ != nullptr) measure(channels, numChannels, numFrames, level.inputPeak, level.inputSquares);
@@ -97,8 +104,19 @@ public:
     /// Comme process(), en recopiant le premier canal après chaque module : stages[k] reçoit la sortie du module
     /// stageModule(k). Pour les vues, qui montrent ce qui entre dans un module et ce qui en sort.
     void processStages(float* const* channels, int numChannels, int numFrames, float* const* stages) noexcept {
+        if (!prepared_) return;
+        sanitize(channels, numChannels, numFrames);
         run(channels, numChannels, numFrames, stages);
     }
+
+    /// Entrée assainie, en place : un échantillon non fini (NaN) devient 0, un échantillon au-delà de ±kMaxSample (dont
+    /// ±infini) est ramené à ±kMaxSample. Une entrée normale passe telle quelle (au bit près). Sans cela, un seul
+    /// échantillon invalide (venu d'un autre filtre, d'un pilote) empoisonnerait pour toujours l'état des filtres.
+    static void sanitize(float* const* channels, int numChannels, int numFrames) noexcept;
+    static constexpr float kMaxSample = 1.0e6f;
+
+    /// Nombre de remises à zéro de secours (sortie devenue non finie) depuis la création. Lu par n'importe quel fil.
+    std::uint32_t faults() const noexcept { return faults_.load(std::memory_order_relaxed); }
 
     /// Mesures de hauteur pour l'affichage (voir Pitch::setTelemetry). Sans effet sur le son.
     void setPitchTelemetry(PitchTelemetry* telemetry) noexcept { pitch_.setTelemetry(telemetry); }
@@ -155,6 +173,8 @@ private:
     int latency_ = 0;
     int maxBlock_ = 512;
     SmoothedValue mix_, gain_;
+    bool prepared_ = false;
+    std::atomic<std::uint32_t> faults_{0};
 };
 
 }  // namespace kbve

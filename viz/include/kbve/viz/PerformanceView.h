@@ -27,8 +27,8 @@ struct PerformanceLabels {
     const char* bufferingFixed = "%s, fixed";
     const char* bufferingDynamic = "up to %s, variable";
     const char* notPublished = "current value not published by the host";
-    const char* compensate = "The host does not compensate a filter's latency. If the voice lags behind the picture, set the source's sync offset to %s.";
-    const char* compensated = "Sync offset compensates this filter's latency.";
+    /// Conseil de compensation : « %s » = latence à retirer, puis décalage actuel de la source.
+    const char* compensate = "The host does not compensate a filter's latency. If the voice lags behind the picture, lower the source's sync offset by %s (now %s).";
     const char* cpu = "CPU";
     const char* thisFilter = "This filter";
     const char* average = "average over 1 s";
@@ -88,7 +88,8 @@ public:
     double blockMs() const noexcept { return 1000.0 * lastFrames_ / sampleRate_; }
     double blockComputeMs() const noexcept { return 1000.0 * lastSeconds_; }
     /// Décalage de synchronisation conseillé pour compenser le traitement (ms, négatif, arrondi à la ms).
-    double advisedOffsetMs() const noexcept { return -std::floor(processingMs() + 0.5); }
+    /// Durée dont baisser le décalage de synchronisation de la source pour compenser le traitement (ms, arrondie).
+    double compensationMs() const noexcept { return std::floor(processingMs() + 0.5); }
 
     static constexpr double kAverageSeconds = 1.0;
     static constexpr double kPeakSeconds = 3.0;

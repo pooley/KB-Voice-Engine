@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <limits>
 #include <tuple>
 #include <vector>
 
@@ -33,6 +34,7 @@
 #include "kbve/Resonator.h"
 #include "kbve/RingModulator.h"
 #include "kbve/util/PitchDetector.h"
+#include "kbve/util/StreamContinuity.h"
 
 namespace {
 
@@ -1135,9 +1137,220 @@ void testPresetFile() {
     CHECK(longName.size() == pf::kMaxNameBytes - 1 && longName.back() == 'a');
 }
 
+// --- Empreintes du son des presets d'usine (filet de sécurité des corrections et des optimisations) ---
+
+/// Signal de test des empreintes : une voix synthétique (fondamentale qui glisse de 120 à 260 Hz, six harmoniques,
+/// syllabes), des sifflantes (bruit éclairci), des silences ; deux canaux légèrement différents. Déterministe.
+Signal goldenSignal(double rate, int frames) {
+    Signal s(2, std::vector<float>(static_cast<std::size_t>(frames)));
+    std::uint32_t state = 2024;
+    double phase = 0.0;
+    float previousNoise = 0.0f;
+    for (int i = 0; i < frames; ++i) {
+        const double t = i / rate;
+        const double f0 = 120.0 + 140.0 * (0.5 - 0.5 * std::cos(2.0 * kPi * 0.35 * t));
+        phase += 2.0 * kPi * f0 / rate;
+        double voice = 0.0;
+        for (int k = 1; k <= 6; ++k) voice += std::sin(k * phase) / k;
+        const double syllable = 0.5 - 0.5 * std::cos(2.0 * kPi * 4.0 * t);
+        const bool silent = std::fmod(t, 1.0) > 0.85;
+        state = state * 1664525u + 1013904223u;
+        const float noise = static_cast<float>(state >> 8) / 16777216.0f - 0.5f;
+        const float hiss = noise - previousNoise;  // bruit éclairci : une sifflante
+        previousNoise = noise;
+        const bool sibilant = std::fmod(t, 0.5) < 0.06;
+        const double v = silent ? 0.0 : 0.3 * syllable * voice + (sibilant ? 0.25 * hiss : 0.0);
+        s[0][static_cast<std::size_t>(i)] = static_cast<float>(v);
+        s[1][static_cast<std::size_t>(i)] = static_cast<float>(0.9 * v + (sibilant ? 0.05 * hiss : 0.0));
+    }
+    return s;
+}
+
+/// Empreinte FNV-1a 64 bits d'un rendu ; −0 et +0 comptent pareil (seule la valeur compte).
+std::uint64_t fingerprint(const Signal& s) {
+    std::uint64_t h = 1469598103934665603ull;
+    for (const auto& channel : s)
+        for (float v : channel) {
+            if (v == 0.0f) v = 0.0f;
+            std::uint32_t bits;
+            std::memcpy(&bits, &v, sizeof bits);
+            for (int k = 0; k < 4; ++k) {
+                h ^= (bits >> (8 * k)) & 0xFFu;
+                h *= 1099511628211ull;
+            }
+        }
+    return h;
+}
+
+std::uint64_t presetFingerprint(const kbve::presets::FactoryPreset& p, double rate) {
+    kbve::Engine engine;
+    engine.setParams(p.make());
+    engine.prepare({rate, 480, 2});
+    Signal s = goldenSignal(rate, static_cast<int>(2.0 * rate));
+    std::vector<float*> ptr(2);
+    for (std::size_t start = 0; start < s[0].size(); start += 480) {
+        for (std::size_t c = 0; c < 2; ++c) ptr[c] = s[c].data() + start;
+        engine.process(ptr.data(), 2, static_cast<int>(std::min<std::size_t>(480, s[0].size() - start)));
+    }
+    return fingerprint(s);
+}
+
+void testRobustness() {
+    // Échantillons invalides (NaN, ±infini, valeurs démesurées) dans l'entrée de chaque preset : la sortie est
+    // exactement celle de la même entrée où ils sont remplacés par 0 ou ±1e6 — rien ne reste empoisonné ensuite.
+    const int frames = static_cast<int>(0.5 * kRate);
+    const Signal clean = goldenSignal(kRate, frames);
+    const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
+    const struct {
+        int at;
+        float bad, expected;
+    } faults[] = {{1000, nan, 0.0f}, {5000, inf, kbve::Engine::kMaxSample}, {9000, -inf, -kbve::Engine::kMaxSample},
+                  {13000, 3.0e38f, kbve::Engine::kMaxSample}, {17000, -3.0e38f, -kbve::Engine::kMaxSample}};
+    Signal poisoned = clean, expected = clean;
+    for (const auto& f : faults)
+        for (std::size_t c = 0; c < 2; ++c) {
+            poisoned[c][static_cast<std::size_t>(f.at + static_cast<int>(c))] = f.bad;
+            expected[c][static_cast<std::size_t>(f.at + static_cast<int>(c))] = f.expected;
+        }
+    bool same = true, finiteOut = true;
+    for (const auto& p : kbve::presets::factoryPresets()) {
+        const Signal a = renderEngine(p.make(), poisoned, 441), b = renderEngine(p.make(), expected, 441);
+        same = same && identical(a, b);
+        for (const auto& ch : a)
+            for (float v : ch) finiteOut = finiteOut && std::isfinite(v);
+        if (!identical(a, b)) std::fprintf(stderr, "   (entrée invalide : %s)\n", p.id);
+    }
+    CHECK(same && finiteOut);
+
+    // Réglages invalides : une valeur non finie écrite par un hôte est ignorée ; dans des réglages complets, elle est
+    // remplacée par la valeur par défaut. Le son reste fini.
+    kbve::EngineParams e = kbve::presets::rogerRoger();
+    const double shift = e.pitch.shiftSemitones;
+    kbve::setParameter(e, *kbve::findParameter("pitch.shift"), std::numeric_limits<double>::quiet_NaN());
+    kbve::setParameter(e, *kbve::findParameter("pitch.shift"), std::numeric_limits<double>::infinity());
+    CHECK(e.pitch.shiftSemitones == shift);
+    e.resonator.feedback = std::numeric_limits<double>::quiet_NaN();
+    e.master.mix = std::numeric_limits<double>::quiet_NaN();
+    e.compressor.attackMs = std::numeric_limits<double>::infinity();
+    bool finiteParams = true;
+    for (const auto& ch : renderEngine(e, clean, 441))
+        for (float v : ch) finiteParams = finiteParams && std::isfinite(v);
+    CHECK(finiteParams);
+
+    // Moteur pas encore préparé : la voix passe sans traitement, sans plantage.
+    {
+        kbve::Engine engine;
+        engine.setParams(kbve::presets::rogerRoger());
+        Signal s = clean;
+        std::vector<float*> ptr = {s[0].data(), s[1].data()};
+        engine.process(ptr.data(), 2, 512);
+        CHECK(identical(s, clean) && engine.faults() == 0);
+    }
+
+    // Intensité et volume qui changent en cours de route : même sortie quel que soit le découpage de l'hôte.
+    const auto renderChange = [&](int block) {
+        kbve::Engine engine;
+        kbve::EngineParams p = kbve::presets::cathedrale();
+        engine.setParams(p);
+        engine.prepare({kRate, block, 2});
+        Signal s = goldenSignal(kRate, frames);
+        std::vector<float*> ptr(2);
+        for (int start = 0; start < frames;) {
+            if (start == 8820) {
+                p.master.mix = 0.35;
+                p.master.outputDb = -7.0;
+                engine.setParams(p);
+            }
+            const int end = start < 8820 ? std::min(8820, start + block) : std::min(frames, start + block);
+            for (std::size_t c = 0; c < 2; ++c) ptr[c] = s[c].data() + start;
+            engine.process(ptr.data(), 2, end - start);
+            start = end;
+        }
+        return s;
+    };
+    const Signal reference = renderChange(4096);
+    for (int block : {1, 7, 441, 480}) CHECK(identical(renderChange(block), reference));
+}
+
+void testContinuity() {
+    // Interruption du flux de l'hôte : un trou ou un retour en arrière au-delà de 250 ms est signalé ; la gigue
+    // ordinaire ne l'est pas ; un horodatage nul (hôte qui n'en donne pas) ne signale jamais rien.
+    kbve::StreamContinuity s;
+    const double rate = 48000.0;  // 480 images = 10 ms
+    std::uint64_t t = 1'000'000'000ull;
+    CHECK(!s.interrupted(t, 480, rate));
+    t += 10'000'000ull;
+    CHECK(!s.interrupted(t, 480, rate));
+    t += 10'000'000ull + 60'000'000ull;  // 60 ms de gigue
+    CHECK(!s.interrupted(t, 480, rate));
+    t += 10'000'000ull + 300'000'000ull;  // trou de 300 ms (filtre désactivé, source en pause)
+    CHECK(s.interrupted(t, 480, rate));
+    t -= 400'000'000ull;  // retour en arrière (média qui boucle)
+    CHECK(s.interrupted(t, 480, rate));
+    CHECK(!s.interrupted(0, 480, rate));
+    CHECK(!s.interrupted(t + 5'000'000'000ull, 480, rate));  // après un horodatage nul : comme un premier bloc
+
+    // La remise à zéro d'un moteur qui a déjà traité de la voix donne exactement le son d'un moteur neuf : plus rien de
+    // la voix d'avant (ni queue d'écho ni de réverbération).
+    const kbve::EngineParams p = kbve::presets::stade();
+    const Signal before = goldenSignal(kRate, 20000), after = testSignal(2, 20000);
+    kbve::Engine used;
+    used.setParams(p);
+    used.prepare({kRate, 441, 2});
+    Signal a = before, b = after;
+    std::vector<float*> ptr(2);
+    for (std::size_t c = 0; c < 2; ++c) ptr[c] = a[c].data();
+    used.process(ptr.data(), 2, 20000);
+    used.reset();
+    for (std::size_t c = 0; c < 2; ++c) ptr[c] = b[c].data();
+    used.process(ptr.data(), 2, 20000);
+    CHECK(identical(b, renderEngine(p, after, 20000)));
+
+    // Le preset des filtres neufs existe (désigné par son identifiant, pas par sa place dans la liste).
+    CHECK(kbve::presets::findPreset(kbve::presets::kDefaultPresetId) != nullptr);
+}
+
+struct Golden {
+    const char* id;
+    int rate;
+    std::uint64_t hash;
+};
+
+const Golden kGolden[] = {
+#include "golden_presets.inc"
+    {nullptr, 0, 0},  // fin de table
+};
+
+void testGoldenPresets(bool print) {
+    // Le son de chaque preset d'usine, à 44,1 et 48 kHz, est celui de la version qui a généré les empreintes. Avec
+    // « kbve_tests --print-golden », le programme écrit les empreintes du code actuel (à ne faire qu'en connaissance de
+    // cause : un changement de son voulu). Elles dépendent de la bibliothèque mathématique : vérifiées avec MSVC x64.
+    if (print) {
+        for (const auto& p : kbve::presets::factoryPresets())
+            for (int rate : {44100, 48000})
+                std::printf("    {\"%s\", %d, 0x%016llxull},\n", p.id, rate,
+                            static_cast<unsigned long long>(presetFingerprint(p, rate)));
+        return;
+    }
+#if defined(_MSC_VER) && defined(_M_X64)
+    std::size_t checked = 0;
+    for (const auto& p : kbve::presets::factoryPresets())
+        for (int rate : {44100, 48000})
+            for (const Golden& g : kGolden)
+                if (g.id != nullptr && std::strcmp(g.id, p.id) == 0 && g.rate == rate) {
+                    ++checked;
+                    const std::uint64_t h = presetFingerprint(p, rate);
+                    CHECK(h == g.hash);
+                    if (h != g.hash) std::fprintf(stderr, "   (son changé : %s à %d Hz)\n", p.id, rate);
+                }
+    CHECK(checked == 2 * kbve::presets::factoryPresets().size());
+#endif
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    const bool printGolden = argc > 1 && std::strcmp(argv[1], "--print-golden") == 0;
     testBlockSizeIndependence();
     testResetReproducible();
     testSilenceAndExtremes();
@@ -1162,6 +1375,9 @@ int main() {
     testVoiceFamily();
     testLoadTelemetry();
     testPresetFile();
+    testRobustness();
+    testContinuity();
+    testGoldenPresets(printGolden);
     if (g_failures == 0) std::printf("Tous les tests passent (%d vérifications).\n", g_checks);
     else std::fprintf(stderr, "%d échec(s) sur %d vérifications.\n", g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;

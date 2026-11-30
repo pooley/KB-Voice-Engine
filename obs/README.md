@@ -173,8 +173,9 @@ Vue **Latence et CPU** (en fin de liste) :
 - **Latence** : celle du traitement de ce filtre, exacte (fixée par le moteur, en ms et en échantillons) ; puis,
   séparés, ce qu'OBS en dit : la taille des blocs audio reçus (mesurée), le décalage de synchronisation de la source
   et le tampon audio d'OBS (réglages ; quand le tampon varie, OBS ne publie que son plafond, et la vue le dit).
-  Rien n'est estimé ni additionné. Un conseil donne le décalage qui compense le filtre ; une fois réglé, la vue le
-  reconnaît.
+  Rien n'est estimé ni additionné. Un conseil dit de combien baisser le décalage de synchronisation de la source
+  pour compenser le filtre, et rappelle sa valeur actuelle (la vue ne peut pas savoir quel décalage la source aurait
+  sans le filtre : une caméra peut en demander un).
 - **CPU** : la part du temps réel d'un cœur prise par ce filtre (moyenne sur 1 s, pointe sur 3 s) et le temps de
   calcul d'un bloc, mesurés dans le fil audio (deux lectures d'horloge par bloc, sans verrou). C'est du temps écoulé :
   le système peut ajouter des pointes.

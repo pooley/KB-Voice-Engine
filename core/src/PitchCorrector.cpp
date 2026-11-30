@@ -59,7 +59,8 @@ int PitchCorrector::nearestAllowed(double midi) const noexcept {
 
 double PitchCorrector::update(bool voiced, double midi) noexcept {
     if (!voiced) {
-        if (++unvoicedRun_ > static_cast<int>(kForgetSeconds * rate_)) {
+        if (unvoicedRun_ < 0x3FFFFFFF) ++unvoicedRun_;  // borné : un très long silence ne déborde pas
+        if (unvoicedRun_ > static_cast<int>(kForgetSeconds * rate_)) {
             hasNote_ = false;
             target_ = 0.0;
         }

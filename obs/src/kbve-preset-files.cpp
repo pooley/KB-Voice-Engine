@@ -21,18 +21,23 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <obs-frontend-api.h>
 #include <obs-module.h>
 
+#include <QApplication>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QMessageBox>
+#include <QMetaObject>
 #include <QStandardPaths>
 #include <QString>
 #include <QWidget>
 
 namespace {
 
+/// Fenêtre au-dessus de laquelle ouvrir les fenêtres : celle qui a le focus (la fenêtre des filtres), sinon celle d'OBS.
 QWidget *mainWindow()
 {
+	if (QWidget *active = QApplication::activeWindow())
+		return active;
 	return static_cast<QWidget *>(obs_frontend_get_main_window());
 }
 
@@ -89,4 +94,9 @@ void showPresetReport(const std::string &title, const std::string &text, bool pr
 	QMessageBox box(problem ? QMessageBox::Warning : QMessageBox::Information, QString::fromUtf8(title.c_str()),
 			QString::fromUtf8(text.c_str()), QMessageBox::Ok, mainWindow());
 	box.exec();
+}
+
+void runLater(std::function<void()> task)
+{
+	QMetaObject::invokeMethod(qApp, [task = std::move(task)] { task(); }, Qt::QueuedConnection);
 }

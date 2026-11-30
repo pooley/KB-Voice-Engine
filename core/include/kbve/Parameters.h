@@ -128,8 +128,26 @@ inline const Parameter* findParameter(const char* id) {
     return nullptr;
 }
 
-/// Écrit une valeur, ramenée dans la plage du réglage.
+/// Réglages pour entendre ou mesurer un seul module : tous les autres coupés par leur réglage « <module>.enabled » (la
+/// table fait foi : un module ajouté plus tard est coupé lui aussi), réglages d'ensemble (intensité, volume) au neutre.
+/// Le module gardé reste tel qu'il est réglé (coupé s'il l'était).
+inline EngineParams soloModule(const EngineParams& e, const char* module) {
+    EngineParams out = e;
+    const std::size_t n = std::strlen(module);
+    for (const Parameter& p : parameters()) {
+        const char* dot = std::strchr(p.id, '.');
+        if (dot == nullptr || std::strcmp(dot, ".enabled") != 0) continue;
+        const bool mine = static_cast<std::size_t>(dot - p.id) == n && std::strncmp(p.id, module, n) == 0;
+        if (!mine) p.set(out, 0.0);
+    }
+    out.master = MasterParams{};
+    return out;
+}
+
+/// Écrit une valeur, ramenée dans la plage du réglage. Une valeur non finie (NaN, infini) est ignorée : le réglage
+/// garde sa valeur.
 inline void setParameter(EngineParams& e, const Parameter& p, double value) {
+    if (!std::isfinite(value)) return;
     p.set(e, std::clamp(value, p.min, p.max));
 }
 

@@ -3,9 +3,10 @@
 //
 // Usage : kbve-render <entrée.wav> <sortie.wav> [options]
 //   --preset=klubbot_original     preset d'usine (--preset=liste pour les voir)
-//   --modules=pitch,compressor    chaîne partielle, dans l'ordre, réglée par le preset ; sans cette option :
-//                                 moteur complet. Modules : pitch, compressor, filter, ringmod, resonator,
-//                                 saturator, bitcrusher, bandfilter
+//   --modules=pitch,compressor    chaîne partielle, dans l'ordre donné, chaque module réglé par le preset (un
+//                                 module listé est actif : ses réglages « .enabled » ne comptent pas) ; sans cette
+//                                 option : moteur complet. Modules : pitch, compressor, filter, ringmod,
+//                                 resonator, saturator, bitcrusher, band (ou bandfilter), deesser, delay, reverb
 //   --block=512                   taille des blocs passés au moteur (le résultat n'en dépend pas)
 //   --pitch-shift=4.44            transposition, en demi-tons
 //   --formant-follow=1            0..1 : les formants suivent la hauteur (1) ou restent en place (0)
@@ -38,9 +39,15 @@ namespace {
 
 void usage() {
     std::fprintf(stderr,
-                 "Usage : kbve-render <entree.wav> <sortie.wav> [--preset=klubbot_original] [--modules=...]"
-                 " [--block=512] [--pitch-shift=4.44] [--formant-follow=1] [--no-correction]"
-                 " [--correction-smoothing=50] [--ringmod-phase=0] [--resonator-freq=119.587]\n");
+                 "Usage : kbve-render <entree.wav> <sortie.wav> [options]\n"
+                 "  --preset=klubbot_original   preset d'usine (--preset=liste pour les voir)\n"
+                 "  --modules=pitch,compressor  chaine partielle, dans l'ordre donne (modules : pitch, compressor, filter,\n"
+                 "                              ringmod, resonator, saturator, bitcrusher, band, deesser, delay, reverb)\n"
+                 "  --block=512                 taille des blocs (le resultat n'en depend pas)\n"
+                 "  --pitch-shift=4.44  --formant-follow=1  --no-correction  --correction-smoothing=50\n"
+                 "  --snap-min=0.25  --snap-max=2.65  --intonation=1  --syllable-gap=0\n"
+                 "  --resonator-freq=119.587  --ringmod-freq=70  --ringmod-track=0.5  --ringmod-phase=0\n"
+                 "  --set=band.shelfDb=8,...    n'importe quel reglage de la table, applique en dernier\n");
 }
 
 void listPresets() {
@@ -75,7 +82,8 @@ std::vector<std::string> split(const std::string& s, char sep) {
 
 int main(int argc, char** argv) {
     using namespace kbve;
-    if (argc >= 2 && std::string(argv[1]) == "--preset=liste") { listPresets(); return 0; }
+    for (int i = 1; i < argc; ++i)
+        if (std::string(argv[i]) == "--preset=liste") { listPresets(); return 0; }
     if (argc < 3) { usage(); return 2; }
     const std::string inputPath = argv[1], outputPath = argv[2];
     const char* presetOpt = option(argc, argv, "preset");
@@ -130,6 +138,9 @@ int main(int argc, char** argv) {
     Saturator saturator;
     Bitcrusher bitcrusher;
     BandFilter bandFilter;
+    DeEsser deEsser;
+    Delay delay;
+    Reverb reverb;
     Chain chain;
     int latency = 0;
     if (modulesOpt == nullptr) {
@@ -146,16 +157,26 @@ int main(int argc, char** argv) {
         saturator.setParams(params.saturator);
         bitcrusher.setParams(params.bitcrusher);
         bandFilter.setParams(params.bandFilter);
+        deEsser.setParams(params.deEsser);
+        delay.setParams(params.delay);
+        reverb.setParams(params.reverb);
+        const struct {
+            const char* name;
+            Module* module;
+        } known[] = {{"pitch", &pitch},         {"compressor", &compressor}, {"filter", &filter},
+                     {"ringmod", &ringModulator}, {"resonator", &resonator},   {"saturator", &saturator},
+                     {"bitcrusher", &bitcrusher}, {"band", &bandFilter},       {"bandfilter", &bandFilter},
+                     {"deesser", &deEsser},       {"delay", &delay},           {"reverb", &reverb}};
         for (const std::string& name : split(modulesOpt, ',')) {
-            if (name == "pitch") chain.add(pitch);
-            else if (name == "compressor") chain.add(compressor);
-            else if (name == "filter") chain.add(filter);
-            else if (name == "ringmod") chain.add(ringModulator);
-            else if (name == "resonator") chain.add(resonator);
-            else {
-                std::fprintf(stderr, "Module inconnu : %s (pitch, compressor, filter, ringmod, resonator)\n", name.c_str());
+            Module* module = nullptr;
+            for (const auto& k : known)
+                if (name == k.name) module = k.module;
+            if (module == nullptr) {
+                std::fprintf(stderr, "Module inconnu : %s (pitch, compressor, filter, ringmod, resonator, saturator, "
+                                     "bitcrusher, band, deesser, delay, reverb)\n", name.c_str());
                 return 2;
             }
+            chain.add(*module);
         }
         chain.prepare(spec);
         latency = chain.latencySamples();

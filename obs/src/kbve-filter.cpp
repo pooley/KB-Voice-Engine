@@ -34,6 +34,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "kbve-preset-files.h"
 
 #include <callback/proc.h>
+#include <callback/signal.h>
 #include <obs-module.h>
 #include <util/platform.h>
 
@@ -43,8 +44,10 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <exception>
+#include <functional>
 #include <mutex>
-#include <new>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -52,6 +55,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "kbve/Parameters.h"
 #include "kbve/PresetFile.h"
 #include "kbve/Presets.h"
+#include "kbve/util/StreamContinuity.h"
 #include "plugin-support.h"
 
 namespace {
@@ -262,6 +266,35 @@ bool saveUserPresets(obs_data_t *data)
 	return !path.empty() && obs_data_save_json_safe(data, path.c_str(), "tmp", "bak");
 }
 
+/// Toute lecture-modification-écriture du fichier des presets personnels se fait sous ce verrou : boutons, sauvegarde
+/// automatique, import par script, autres filtres (récursif : ces opérations s'appellent entre elles).
+std::recursive_mutex g_presetsMutex;
+
+/// Entrée du fichier des presets personnels : un nom et les réglages de la table. À libérer par l'appelant.
+obs_data_t *presetItem(const std::string &name, const kbve::EngineParams &e)
+{
+	obs_data_t *values = obs_data_create();
+	for (const kbve::Parameter &p : kbve::parameters())
+		obs_data_set_double(values, p.id, p.get(e));
+	obs_data_t *item = obs_data_create();
+	obs_data_set_string(item, "name", name.c_str());
+	obs_data_set_obj(item, "params", values);
+	obs_data_release(values);
+	return item;
+}
+
+/// Réglages d'une entrée du fichier ; ceux qu'elle ne précise pas sont ceux de KlubBot Original.
+kbve::EngineParams paramsOf(obs_data_t *item)
+{
+	kbve::EngineParams out = kbve::presets::klubbotOriginal();
+	obs_data_t *values = obs_data_get_obj(item, "params");
+	for (const kbve::Parameter &p : kbve::parameters())
+		if (values && obs_data_has_user_value(values, p.id))
+			kbve::setParameter(out, p, obs_data_get_double(values, p.id));
+	obs_data_release(values);
+	return out;
+}
+
 /// Position du preset personnel `name` dans la liste ; -1 s'il n'y est pas.
 long findUserPreset(obs_data_array_t *list, const char *name)
 {
@@ -301,12 +334,7 @@ bool presetParams(const std::string &id, kbve::EngineParams &out)
 	const long index = findUserPreset(list, id.c_str() + std::strlen(kUserPrefix));
 	if (index >= 0) {
 		obs_data_t *item = obs_data_array_item(list, static_cast<std::size_t>(index));
-		obs_data_t *values = obs_data_get_obj(item, "params");
-		out = kbve::presets::klubbotOriginal();
-		for (const kbve::Parameter &p : kbve::parameters())
-			if (values && obs_data_has_user_value(values, p.id))
-				kbve::setParameter(out, p, obs_data_get_double(values, p.id));
-		obs_data_release(values);
+		out = paramsOf(item);
 		obs_data_release(item);
 	}
 	obs_data_array_release(list);
@@ -317,12 +345,8 @@ bool presetParams(const std::string &id, kbve::EngineParams &out)
 /// Enregistre `e` comme preset personnel `name` (remplacé s'il existe) ; false si le fichier n'a pas pu être écrit.
 bool storeUserPreset(const std::string &name, const kbve::EngineParams &e)
 {
-	obs_data_t *values = obs_data_create();
-	for (const kbve::Parameter &p : kbve::parameters())
-		obs_data_set_double(values, p.id, p.get(e));
-	obs_data_t *item = obs_data_create();
-	obs_data_set_string(item, "name", name.c_str());
-	obs_data_set_obj(item, "params", values);
+	std::lock_guard<std::recursive_mutex> lock(g_presetsMutex);
+	obs_data_t *item = presetItem(name, e);
 
 	obs_data_t *file = loadUserPresets();
 	obs_data_array_t *list = obs_data_get_array(file, "presets");
@@ -346,12 +370,12 @@ bool storeUserPreset(const std::string &name, const kbve::EngineParams &e)
 	obs_data_array_release(list);
 	obs_data_release(file);
 	obs_data_release(item);
-	obs_data_release(values);
 	return saved;
 }
 
 bool removeUserPreset(const std::string &name)
 {
+	std::lock_guard<std::recursive_mutex> lock(g_presetsMutex);
 	obs_data_t *file = loadUserPresets();
 	obs_data_array_t *list = obs_data_get_array(file, "presets");
 	const long index = findUserPreset(list, name.c_str());
@@ -365,30 +389,6 @@ bool removeUserPreset(const std::string &name)
 	obs_data_array_release(list);
 	obs_data_release(file);
 	return removed;
-}
-
-/// Filet de sécurité : avant que des réglages retouchés ne soient remplacés, ils sont enregistrés sous
-/// « Réglages précédents ». Aucun changement de preset, voulu ou non, ne fait perdre un réglage.
-void keepPreviousSettings(obs_data_t *settings)
-{
-	kbve::EngineParams loaded;
-	const kbve::EngineParams current = readParams(settings);
-	if (!presetParams(obs_data_get_string(settings, kSettingLoadedPreset), loaded) || !sameParams(current, loaded))
-		storeUserPreset(obs_module_text("Preset.Backup"), current);
-}
-
-/// Charge dans les réglages les valeurs du preset choisi (KlubBot Original s'il n'existe plus).
-void loadPreset(obs_data_t *settings)
-{
-	std::string id = obs_data_get_string(settings, kSettingPreset);
-	kbve::EngineParams e;
-	if (!presetParams(id, e)) {
-		id = kbve::presets::factoryPresets()[0].id;
-		obs_data_set_string(settings, kSettingPreset, id.c_str());
-		e = kbve::presets::factoryPresets()[0].make();
-	}
-	writeParams(settings, e, false);
-	obs_data_set_string(settings, kSettingLoadedPreset, id.c_str());
 }
 
 // --- Fichiers de presets : export, import (format et vérification dans le cœur, kbve/PresetFile.h) ---
@@ -406,6 +406,7 @@ std::string presetDisplayName(const std::string &id)
 /// Tous les presets personnels, dans l'ordre de la liste.
 std::vector<kbve::NamedPreset> userPresets()
 {
+	std::lock_guard<std::recursive_mutex> lock(g_presetsMutex);
 	std::vector<kbve::NamedPreset> out;
 	obs_data_t *file = loadUserPresets();
 	obs_data_array_t *list = obs_data_get_array(file, "presets");
@@ -413,10 +414,9 @@ std::vector<kbve::NamedPreset> userPresets()
 	for (std::size_t i = 0; i < count; ++i) {
 		obs_data_t *item = obs_data_array_item(list, i);
 		const std::string name = obs_data_get_string(item, "name");
+		if (!name.empty())
+			out.push_back({name, paramsOf(item)});
 		obs_data_release(item);
-		kbve::EngineParams e;
-		if (!name.empty() && presetParams(kUserPrefix + name, e))
-			out.push_back({name, e});
 	}
 	obs_data_array_release(list);
 	obs_data_release(file);
@@ -460,6 +460,45 @@ const char *importErrorKey(kbve::presetfile::Error error)
 	}
 }
 
+/// Ajoute des presets personnels en une seule lecture et une seule écriture du fichier. Un nom déjà pris reçoit « (2) »,
+/// « (3) »… : aucun preset n'est remplacé. `names` reçoit les noms finaux ; false si le fichier n'a pas pu être écrit.
+bool storeNewUserPresets(const std::vector<kbve::NamedPreset> &presets, std::vector<std::string> &names, bool &renamed)
+{
+	std::lock_guard<std::recursive_mutex> lock(g_presetsMutex);
+	obs_data_t *file = loadUserPresets();
+	obs_data_array_t *list = obs_data_get_array(file, "presets");
+	if (!list) {
+		list = obs_data_array_create();
+		obs_data_set_array(file, "presets", list);
+	}
+	std::set<std::string> taken;
+	for (std::size_t i = 0; i < obs_data_array_count(list); ++i) {
+		obs_data_t *item = obs_data_array_item(list, i);
+		taken.insert(obs_data_get_string(item, "name"));
+		obs_data_release(item);
+	}
+	std::vector<std::string> added;
+	for (const kbve::NamedPreset &p : presets) {
+		std::string unique = p.name;
+		for (int n = 2; taken.count(unique) != 0; ++n)
+			unique = p.name + " (" + std::to_string(n) + ")";
+		renamed = renamed || unique != p.name;
+		taken.insert(unique);
+		obs_data_t *item = presetItem(unique, p.params);
+		obs_data_array_push_back(list, item);
+		obs_data_release(item);
+		added.push_back(unique);
+	}
+	const bool saved = saveUserPresets(file);
+	if (saved)
+		names = std::move(added);
+	else
+		obs_log(LOG_WARNING, "presets personnels non enregistrés : %s", presetsPath().c_str());
+	obs_data_array_release(list);
+	obs_data_release(file);
+	return saved;
+}
+
 struct ImportOutcome {
 	std::vector<std::string> names; ///< presets ajoutés, sous leur nom final
 	std::string message;            ///< compte rendu traduit
@@ -491,14 +530,7 @@ ImportOutcome importPresetFile(const std::string &path)
 		return out;
 	}
 	bool renamed = false;
-	for (const kbve::NamedPreset &p : r.presets) {
-		std::string unique = p.name;
-		for (int n = 2; userPresetExists(unique); ++n)
-			unique = p.name + " (" + std::to_string(n) + ")";
-		renamed = renamed || unique != p.name;
-		if (storeUserPreset(unique, p.params))
-			out.names.push_back(unique);
-	}
+	storeNewUserPresets(r.presets, out.names, renamed);
 	if (out.names.empty()) {
 		out.message = textWith("Preset.Import.Error.NotSaved", presetsPath());
 		return out;
@@ -552,19 +584,34 @@ struct VoiceEngineFilter {
 	// État de la fenêtre des réglages (fil de l'interface). OBS ne relit la description de la fenêtre
 	// (boutons actifs, libellés, liste des presets) que si on le lui demande ; la demande part du tic
 	// vidéo, hors des rappels de la fenêtre (OBS la reconstruit alors sans risque).
-	std::string referenceId;              ///< preset de référence des réglages
-	kbve::EngineParams reference;      ///< ses valeurs enregistrées
-	std::atomic<bool> modified{false};    ///< réglages retouchés depuis
+	// OBS appelle la mise à jour sur le fil de l'appelant (interface, scripts, obs-websocket) : cet état est protégé.
+	std::mutex stateMutex;
+	std::string referenceId;              ///< preset chargé
+	kbve::EngineParams reference;         ///< ses valeurs au chargement (« modifié » = réglages qui en diffèrent)
+	kbve::EngineParams lastParams;        ///< réglages à la dernière mise à jour (retouches perdues par « Défauts »)
 	std::vector<bool> activity;           ///< réglages actifs au dernier changement (voir parameterActive)
+	std::atomic<bool> modified{false};    ///< réglages retouchés depuis
 	std::atomic<bool> deleteArmed{false}; ///< premier clic sur « Supprimer » fait : le suivant confirme
 	std::atomic<std::uint64_t> redrawAt{0}; ///< instant (ns) du redessin demandé ; 0 = aucun
+
+	// Interruptions du flux (fil audio) : filtre réactivé, source reprise, horodatage qui saute.
+	kbve::StreamContinuity continuity;
+	std::atomic<bool> resetPending{false}; ///< filtre désactivé : moteur à remettre à zéro au prochain bloc
+	std::uint32_t loggedFaults = 0;        ///< remises à zéro de secours déjà signalées (fil du tic)
 };
 
-/// Demande à OBS de redessiner la fenêtre des réglages dans `delayNs` ; repoussé tant que les réglages
-/// bougent (un curseur qu'on tire n'est pas interrompu).
+/// Demande à OBS de redessiner la fenêtre des réglages dans `delayNs`. Un redessin différé est repoussé tant que les
+/// réglages bougent (un curseur qu'on tire n'est pas interrompu) ; un redessin immédiat déjà demandé ne l'est jamais.
 void requestRedraw(VoiceEngineFilter *f, std::uint64_t delayNs)
 {
-	f->redrawAt.store(os_gettime_ns() + delayNs);
+	const std::uint64_t now = os_gettime_ns();
+	if (delayNs == 0) {
+		f->redrawAt.store(now);
+		return;
+	}
+	std::uint64_t pending = f->redrawAt.load();
+	while (!(pending != 0 && pending <= now) && !f->redrawAt.compare_exchange_weak(pending, now + delayNs)) {
+	}
 }
 
 void filterTick(void *data, float)
@@ -573,11 +620,19 @@ void filterTick(void *data, float)
 	std::uint64_t at = f->redrawAt.load();
 	if (at != 0 && os_gettime_ns() >= at && f->redrawAt.compare_exchange_strong(at, 0))
 		obs_source_update_properties(f->context);
+	// Remise à zéro de secours dans le fil audio (sortie devenue non finie) : signalée ici, jamais depuis le fil audio.
+	const std::uint32_t faults = f->engine.faults();
+	if (faults != f->loggedFaults) {
+		f->loggedFaults = faults;
+		obs_log(LOG_WARNING, "sortie invalide : moteur remis à zéro (%u fois depuis la création du filtre)", faults);
+	}
 }
 
 /// Après tout changement de réglages : preset de référence, état « modifié », redessin si l'un d'eux change.
 void refreshState(VoiceEngineFilter *f, obs_data_t *settings, const kbve::EngineParams &current)
 {
+	std::lock_guard<std::mutex> state(f->stateMutex);
+	f->lastParams = current;
 	const std::string loaded = obs_data_get_string(settings, kSettingLoadedPreset);
 	const bool presetChanged = loaded != f->referenceId;
 	if (presetChanged) {
@@ -623,6 +678,58 @@ void refreshState(VoiceEngineFilter *f, obs_data_t *settings, const kbve::Engine
 		requestRedraw(f, kRedrawDelayNs);
 }
 
+/// Nom du preset de sauvegarde (traduit).
+std::string backupName()
+{
+	return obs_module_text("Preset.Backup");
+}
+
+/// Filet de sécurité : des réglages retouchés (qui diffèrent des valeurs chargées) sont mis de côté sous « Réglages
+/// précédents » avant d'être remplacés. Aucun changement de preset, voulu ou non, ne fait perdre un réglage.
+void keepRetouches(VoiceEngineFilter *f, const kbve::EngineParams &current)
+{
+	bool retouched;
+	{
+		std::lock_guard<std::mutex> state(f->stateMutex);
+		retouched = f->referenceId.empty() || !sameParams(current, f->reference);
+	}
+	if (retouched)
+		storeUserPreset(backupName(), current);
+}
+
+/// Charge le preset `target` dans les réglages (repli : le preset par défaut s'il n'existe plus). Ses valeurs sont lues
+/// AVANT que les retouches en cours ne soient mises de côté (`keep`) : choisir « Réglages précédents » échange donc les
+/// réglages en cours et la sauvegarde, et « Annuler » sur ce preset rend bien la sauvegarde. `preset` et
+/// `loaded_preset` sont des valeurs explicites : un changement futur du preset par défaut ne touche pas ce filtre.
+void switchPreset(VoiceEngineFilter *f, obs_data_t *settings, std::string target, bool keep)
+{
+	kbve::EngineParams values;
+	if (!presetParams(target, values)) {
+		target = kbve::presets::kDefaultPresetId;
+		values = kbve::presets::findPreset(target.c_str())->make();
+	}
+	if (keep && std::strcmp(obs_data_get_string(settings, kSettingLoadedPreset), "") != 0)
+		keepRetouches(f, readParams(settings));
+	obs_data_set_string(settings, kSettingPreset, target.c_str());
+	writeParams(settings, values, false);
+	obs_data_set_string(settings, kSettingLoadedPreset, target.c_str());
+	{
+		std::lock_guard<std::mutex> state(f->stateMutex);
+		f->referenceId = target;
+		f->reference = values;
+	}
+	f->deleteArmed = false;
+	requestRedraw(f, 0);
+}
+
+/// Filtre désactivé : OBS ne l'appelle plus, son état se fige. À la réactivation, le moteur repart de zéro (dans le
+/// fil audio, au premier bloc) : ni la voix d'avant ni les anciennes queues d'écho ne ressortent.
+void filterEnabledChanged(void *data, calldata_t *cd)
+{
+	if (!calldata_bool(cd, "enabled"))
+		static_cast<VoiceEngineFilter *>(data)->resetPending.store(true, std::memory_order_release);
+}
+
 /// Presets à exporter : tous les presets personnels, ou le preset en cours sous son nom, avec ses réglages actuels
 /// (retouches comprises : ce qu'on entend).
 std::vector<kbve::NamedPreset> presetsToExport(VoiceEngineFilter *f, bool all)
@@ -661,33 +768,49 @@ const char *filterName(void *)
 
 void *filterCreate(obs_data_t *settings, obs_source_t *source)
 {
-	auto *f = new (std::nothrow) VoiceEngineFilter();
-	if (!f)
+	// Aucune exception ne doit traverser ce rappel C (OBS planterait) : une allocation impossible donne un filtre absent.
+	VoiceEngineFilter *f = nullptr;
+	double sampleRate = 48000.0;
+	try {
+		f = new VoiceEngineFilter();
+		f->context = source;
+
+		// Filtre neuf (ou enregistré avant que les réglages ne soient exposés) : valeurs de son preset. Filtre enregistré
+		// par une version qui n'écrivait pas `preset` en valeur explicite : il est épinglé sur son preset chargé.
+		const std::string loaded = obs_data_get_string(settings, kSettingLoadedPreset);
+		if (loaded.empty())
+			switchPreset(f, settings, obs_data_get_string(settings, kSettingPreset), false);
+		else if (!obs_data_has_user_value(settings, kSettingPreset))
+			obs_data_set_string(settings, kSettingPreset, loaded.c_str());
+
+		audio_t *audio = obs_get_audio();
+		sampleRate = static_cast<double>(audio_output_get_sample_rate(audio));
+		f->channels = static_cast<int>(audio_output_get_channels(audio));
+
+		// Réglages de départ appliqués avant tout traitement : aucune transition au démarrage.
+		f->monitor->sampleRate = sampleRate;
+		f->monitor->openModule = obs_data_get_string(settings, kSettingOpenModule);
+		f->monitor->channels = f->channels;
+		const kbve::EngineParams params = readParams(settings);
+		refreshState(f, settings, params);
+		f->engine.setParams(withQuickSettings(params, settings));
+		f->engine.prepare({sampleRate, AUDIO_OUTPUT_FRAMES, f->channels});
+		f->engine.setPitchTelemetry(&f->monitor->pitch);
+		f->engine.setInputTelemetry(&f->monitor->input);
+		f->engine.setLevelTelemetry(&f->monitor->levels);
+		f->engine.setLoadTelemetry(&f->monitor->load);
+		f->monitor->latencySamples = f->engine.latencySamples();
+	} catch (const std::exception &e) {
+		obs_log(LOG_ERROR, "filtre non créé : %s", e.what());
+		delete f;
 		return nullptr;
-	f->context = source;
-
-	// Filtre neuf (ou enregistré avant que les réglages ne soient exposés) : valeurs de son preset.
-	if (std::strcmp(obs_data_get_string(settings, kSettingLoadedPreset), "") == 0)
-		loadPreset(settings);
-
-	audio_t *audio = obs_get_audio();
-	const double sampleRate = static_cast<double>(audio_output_get_sample_rate(audio));
-	f->channels = static_cast<int>(audio_output_get_channels(audio));
-
-	// Réglages de départ appliqués avant tout traitement : aucune transition au démarrage.
-	f->monitor->sampleRate = sampleRate;
-	f->monitor->openModule = obs_data_get_string(settings, kSettingOpenModule);
-	f->monitor->channels = f->channels;
-	const kbve::EngineParams params = readParams(settings);
-	refreshState(f, settings, params);
-	f->engine.setParams(withQuickSettings(params, settings));
-	f->engine.prepare({sampleRate, AUDIO_OUTPUT_FRAMES, f->channels});
-	f->engine.setPitchTelemetry(&f->monitor->pitch);
-	f->engine.setInputTelemetry(&f->monitor->input);
-	f->engine.setLevelTelemetry(&f->monitor->levels);
-	f->engine.setLoadTelemetry(&f->monitor->load);
-	f->monitor->latencySamples = f->engine.latencySamples();
+	} catch (...) {
+		obs_log(LOG_ERROR, "filtre non créé");
+		delete f;
+		return nullptr;
+	}
 	obs_add_tick_callback(filterTick, f);
+	signal_handler_connect(obs_source_get_signal_handler(source), "enable", filterEnabledChanged, f);
 
 	// Export et import des presets, aussi pour les scripts (et les tests) : appels « kbve_export_presets » et
 	// « kbve_import_presets » du filtre.
@@ -704,6 +827,7 @@ void *filterCreate(obs_data_t *settings, obs_source_t *source)
 void filterDestroy(void *data)
 {
 	auto *f = static_cast<VoiceEngineFilter *>(data);
+	signal_handler_disconnect(obs_source_get_signal_handler(f->context), "enable", filterEnabledChanged, f);
 	obs_remove_tick_callback(filterTick, f);
 	delete f;
 }
@@ -714,10 +838,22 @@ void filterUpdate(void *data, obs_data_t *settings)
 	// Autre preset choisi (liste de la fenêtre, annulation d'OBS, outil externe) : ses valeurs remplacent les
 	// réglages ici, avant d'aller au moteur. La fenêtre d'OBS transmet les réglages au filtre AVANT d'appeler
 	// le rappel de la liste ; charger le preset dans ce rappel laissait le moteur un preset en retard.
-	if (std::strcmp(obs_data_get_string(settings, kSettingPreset),
-			obs_data_get_string(settings, kSettingLoadedPreset)) != 0) {
-		keepPreviousSettings(settings);
-		loadPreset(settings);
+	if (!obs_data_has_user_value(settings, kSettingLoadedPreset)) {
+		// Bouton « Défauts » d'OBS : les réglages viennent d'être effacés. Les retouches d'avant (gardées à chaque mise
+		// à jour) sont mises de côté, puis le preset par défaut est chargé.
+		kbve::EngineParams last;
+		bool known;
+		{
+			std::lock_guard<std::mutex> state(f->stateMutex);
+			known = !f->referenceId.empty();
+			last = f->lastParams;
+		}
+		if (known)
+			keepRetouches(f, last);
+		switchPreset(f, settings, kbve::presets::kDefaultPresetId, false);
+	} else if (std::strcmp(obs_data_get_string(settings, kSettingPreset),
+			       obs_data_get_string(settings, kSettingLoadedPreset)) != 0) {
+		switchPreset(f, settings, obs_data_get_string(settings, kSettingPreset), true);
 	}
 	const kbve::EngineParams params = readParams(settings);
 	refreshState(f, settings, params);
@@ -740,6 +876,12 @@ struct obs_audio_data *filterAudio(void *data, struct obs_audio_data *audio)
 		}
 	}
 
+	// Flux interrompu (filtre réactivé, source reprise, horodatage qui saute) : l'état du moteur est périmé. La remise à
+	// zéro n'alloue rien.
+	const bool gap = f->continuity.interrupted(audio->timestamp, static_cast<int>(audio->frames), f->monitor->sampleRate);
+	if (f->resetPending.exchange(false, std::memory_order_acq_rel) || gap)
+		f->engine.reset();
+
 	float *planes[MAX_AUDIO_CHANNELS];
 	int count = 0;
 	while (count < f->channels && count < MAX_AUDIO_CHANNELS && audio->data[count]) {
@@ -753,7 +895,7 @@ struct obs_audio_data *filterAudio(void *data, struct obs_audio_data *audio)
 
 void filterDefaults(obs_data_t *settings)
 {
-	obs_data_set_default_string(settings, kSettingPreset, kbve::presets::factoryPresets()[0].id);
+	obs_data_set_default_string(settings, kSettingPreset, kbve::presets::kDefaultPresetId);
 	obs_data_set_default_string(settings, kSettingLoadedPreset, "");
 	obs_data_set_default_string(settings, kSettingNewName, "");
 	obs_data_set_default_string(settings, kSettingOpenModule, "");
@@ -761,7 +903,7 @@ void filterDefaults(obs_data_t *settings)
 	obs_data_set_default_double(settings, kQuickIntensity, 100.0);
 	obs_data_set_default_double(settings, kQuickPitch, 0.0);
 	obs_data_set_default_double(settings, kQuickVolume, 0.0);
-	writeParams(settings, kbve::presets::factoryPresets()[0].make(), true);
+	writeParams(settings, kbve::presets::findPreset(kbve::presets::kDefaultPresetId)->make(), true);
 }
 
 // --- Cadre des presets ---
@@ -779,14 +921,28 @@ bool presetModified(obs_properties_t *, obs_property_t *, obs_data_t *)
 bool revertClicked(obs_properties_t *, obs_property_t *, void *data)
 {
 	auto *f = static_cast<VoiceEngineFilter *>(data);
+	if (!f)
+		return false;
 	obs_data_t *settings = obs_source_get_settings(f->context);
-	keepPreviousSettings(settings);
-	obs_data_set_string(settings, kSettingPreset, obs_data_get_string(settings, kSettingLoadedPreset));
-	loadPreset(settings);
-	f->deleteArmed = false;
+	// Retour aux valeurs du chargement (et non au fichier : si le preset chargé est « Réglages précédents », le fichier
+	// contient déjà les retouches échangées) ; les retouches abandonnées sont mises de côté, comme à tout changement.
+	kbve::EngineParams reference;
+	bool known;
+	{
+		std::lock_guard<std::mutex> state(f->stateMutex);
+		known = !f->referenceId.empty();
+		reference = f->reference;
+	}
+	if (known) {
+		keepRetouches(f, readParams(settings));
+		writeParams(settings, reference, false);
+		f->deleteArmed = false;
+		requestRedraw(f, 0);
+	} else {
+		switchPreset(f, settings, obs_data_get_string(settings, kSettingLoadedPreset), true);
+	}
 	obs_data_release(settings);
 	obs_source_update(f->context, nullptr);
-	requestRedraw(f, 0);
 	return false;
 }
 
@@ -794,10 +950,15 @@ bool revertClicked(obs_properties_t *, obs_property_t *, void *data)
 bool saveClicked(obs_properties_t *, obs_property_t *, void *data)
 {
 	auto *f = static_cast<VoiceEngineFilter *>(data);
+	if (!f)
+		return false;
 	obs_data_t *settings = obs_source_get_settings(f->context);
 	const std::string id = obs_data_get_string(settings, kSettingLoadedPreset);
-	if (isUserPreset(id) && storeUserPreset(id.substr(std::strlen(kUserPrefix)), readParams(settings)))
-		f->referenceId.clear();  // valeurs de référence relues : plus rien de modifié
+	const kbve::EngineParams current = readParams(settings);
+	if (isUserPreset(id) && storeUserPreset(id.substr(std::strlen(kUserPrefix)), current)) {
+		std::lock_guard<std::mutex> state(f->stateMutex);
+		f->reference = current; // les valeurs enregistrées sont désormais celles-ci : plus rien de modifié
+	}
 	f->deleteArmed = false;
 	obs_data_release(settings);
 	obs_source_update(f->context, nullptr);
@@ -810,11 +971,14 @@ bool saveClicked(obs_properties_t *, obs_property_t *, void *data)
 bool createClicked(obs_properties_t *, obs_property_t *, void *data)
 {
 	auto *f = static_cast<VoiceEngineFilter *>(data);
+	if (!f)
+		return false;
 	obs_data_t *settings = obs_source_get_settings(f->context);
 	std::string name = obs_data_get_string(settings, kSettingNewName);
 	name.erase(0, name.find_first_not_of(" \t"));
 	name.erase(name.find_last_not_of(" \t") + 1);
 	if (!name.empty()) {
+		std::lock_guard<std::recursive_mutex> lock(g_presetsMutex); // nom libre puis enregistrement, d'un seul tenant
 		std::string unique = name;
 		for (int n = 2; userPresetExists(unique); ++n)
 			unique = name + " (" + std::to_string(n) + ")";
@@ -837,6 +1001,8 @@ bool createClicked(obs_properties_t *, obs_property_t *, void *data)
 bool deleteClicked(obs_properties_t *, obs_property_t *, void *data)
 {
 	auto *f = static_cast<VoiceEngineFilter *>(data);
+	if (!f)
+		return false;
 	if (!f->deleteArmed.exchange(true)) {
 		requestRedraw(f, 0);
 		return false;
@@ -845,7 +1011,7 @@ bool deleteClicked(obs_properties_t *, obs_property_t *, void *data)
 	obs_data_t *settings = obs_source_get_settings(f->context);
 	const std::string id = obs_data_get_string(settings, kSettingLoadedPreset);
 	if (isUserPreset(id) && removeUserPreset(id.substr(std::strlen(kUserPrefix)))) {
-		const char *fallback = kbve::presets::factoryPresets()[0].id;
+		const char *fallback = kbve::presets::kDefaultPresetId;
 		obs_data_set_string(settings, kSettingPreset, fallback);
 		obs_data_set_string(settings, kSettingLoadedPreset, fallback);
 	}
@@ -855,10 +1021,25 @@ bool deleteClicked(obs_properties_t *, obs_property_t *, void *data)
 	return false;
 }
 
-/// « Exporter ce preset… » : le preset en cours, avec ses réglages actuels, dans un fichier.
-bool exportCurrentClicked(obs_properties_t *, obs_property_t *, void *data)
+/// Exécute `task` après le retour du rappel en cours, sur le filtre s'il existe encore. Les fenêtres de choix de fichier
+/// et de compte rendu ont leur propre boucle d'événements : ouvertes dans le rappel d'un bouton, elles laisseraient OBS
+/// reconstruire la fenêtre des réglages (et libérer le bouton) pendant qu'elles sont affichées.
+void laterOnFilter(VoiceEngineFilter *f, std::function<void(VoiceEngineFilter *)> task)
 {
-	auto *f = static_cast<VoiceEngineFilter *>(data);
+	obs_weak_source_t *weak = obs_source_get_weak_source(f->context);
+	runLater([weak, task] {
+		obs_source_t *source = obs_weak_source_get_source(weak);
+		obs_weak_source_release(weak);
+		if (!source)
+			return;
+		if (auto *g = static_cast<VoiceEngineFilter *>(obs_obj_get_data(source)))
+			task(g);
+		obs_source_release(source);
+	});
+}
+
+void exportCurrent(VoiceEngineFilter *f)
+{
 	const std::vector<kbve::NamedPreset> presets = presetsToExport(f, false);
 	const std::string path = chooseExportFile(presets.front().name);
 	if (!path.empty()) {
@@ -868,16 +1049,21 @@ bool exportCurrentClicked(obs_properties_t *, obs_property_t *, void *data)
 				    : textWith("Preset.Export.Failed", path),
 				 !ok);
 	}
+}
+
+/// « Exporter ce preset… » : le preset en cours, avec ses réglages actuels, dans un fichier.
+bool exportCurrentClicked(obs_properties_t *, obs_property_t *, void *data)
+{
+	if (auto *f = static_cast<VoiceEngineFilter *>(data))
+		laterOnFilter(f, exportCurrent);
 	return false;
 }
 
-/// « Exporter mes presets… » : tous les presets personnels dans un seul fichier (pour une autre machine).
-bool exportAllClicked(obs_properties_t *, obs_property_t *, void *data)
+void exportAll(VoiceEngineFilter *f)
 {
-	auto *f = static_cast<VoiceEngineFilter *>(data);
 	const std::vector<kbve::NamedPreset> presets = presetsToExport(f, true);
 	if (presets.empty())
-		return false;
+		return;
 	const std::string path = chooseExportFile(obs_module_text("Preset.ExportAll.FileName"));
 	if (!path.empty()) {
 		const bool ok = writePresetFile(path, presets);
@@ -886,20 +1072,32 @@ bool exportAllClicked(obs_properties_t *, obs_property_t *, void *data)
 				    : textWith("Preset.Export.Failed", path),
 				 !ok);
 	}
+}
+
+/// « Exporter mes presets… » : tous les presets personnels dans un seul fichier (pour une autre machine).
+bool exportAllClicked(obs_properties_t *, obs_property_t *, void *data)
+{
+	if (auto *f = static_cast<VoiceEngineFilter *>(data))
+		laterOnFilter(f, exportAll);
 	return false;
+}
+
+void importInto(VoiceEngineFilter *f)
+{
+	const std::string path = chooseImportFile();
+	if (path.empty())
+		return;
+	const ImportOutcome outcome = importPresetFile(path);
+	showPresetReport(obs_module_text("Preset.Import.Title"), outcome.message, outcome.names.empty());
+	if (!outcome.names.empty())
+		requestRedraw(f, 0); // la liste des presets les montre
 }
 
 /// « Importer des presets… » : ceux d'un fichier rejoignent « Mes presets » (jamais à la place d'un autre).
 bool importClicked(obs_properties_t *, obs_property_t *, void *data)
 {
-	auto *f = static_cast<VoiceEngineFilter *>(data);
-	const std::string path = chooseImportFile();
-	if (path.empty())
-		return false;
-	const ImportOutcome outcome = importPresetFile(path);
-	showPresetReport(obs_module_text("Preset.Import.Title"), outcome.message, outcome.names.empty());
-	if (!outcome.names.empty())
-		requestRedraw(f, 0); // la liste des presets les montre
+	if (auto *f = static_cast<VoiceEngineFilter *>(data))
+		laterOnFilter(f, importInto);
 	return false;
 }
 
@@ -1048,6 +1246,8 @@ std::string moduleOf(const char *id)
 bool moduleClicked(obs_properties_t *, obs_property_t *property, void *data)
 {
 	auto *f = static_cast<VoiceEngineFilter *>(data);
+	if (!f)
+		return false;
 	const std::string module = std::string(obs_property_name(property)).substr(std::strlen(kOpenPrefix));
 	obs_data_t *settings = obs_source_get_settings(f->context);
 	const bool close = module == obs_data_get_string(settings, kSettingOpenModule);
@@ -1065,6 +1265,8 @@ bool moduleClicked(obs_properties_t *, obs_property_t *property, void *data)
 bool showPanelClicked(obs_properties_t *, obs_property_t *, void *data)
 {
 	auto *f = static_cast<VoiceEngineFilter *>(data);
+	if (!f)
+		return false;
 	showVoiceEngineDock(f->context);
 	return false;
 }

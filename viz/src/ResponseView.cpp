@@ -4,6 +4,7 @@
 
 #include "Draw.h"
 #include "Format.h"
+#include "kbve/Parameters.h"
 #include "kbve/viz/ModuleViews.h"
 
 namespace kbve::viz {
@@ -59,13 +60,10 @@ void ResponseView::prepare(double sampleRate) {
 }
 
 void ResponseView::computeResponse(int which, const EngineParams& params) {
-    // Réponse du module seul : le moteur, avec tous les autres modules coupés, reçoit une impulsion. Les modules
-    // coupés laissent passer le signal tel quel (retardé) : la transformée donne exactement la courbe du module.
-    EngineParams p = params;
-    p.pitchEnabled = p.compressorEnabled = p.ringModulatorEnabled = p.saturatorEnabled = p.bitcrusherEnabled = false;
-    p.filterEnabled = kind_ == Kind::LowCut && params.filterEnabled;
-    p.resonatorEnabled = kind_ == Kind::Resonator && params.resonatorEnabled;
-    p.bandFilterEnabled = kind_ == Kind::Band && params.bandFilterEnabled;
+    // Réponse du module seul : le moteur, avec tous les autres modules coupés (de-esser, écho, réverbération compris)
+    // et les réglages d'ensemble au neutre, reçoit une impulsion. Les modules coupés laissent passer le signal tel quel
+    // (retardé) : la transformée donne exactement la courbe du module.
+    const EngineParams p = soloModule(params, module());
     Engine engine;
     engine.setParams(p);
     engine.prepare({sampleRate_, 512, 1});

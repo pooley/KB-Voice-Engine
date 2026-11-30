@@ -172,8 +172,14 @@ Le détail (raisons, dépendances, complexité, critères d'acceptation, risques
 
 - **0.2.1** (publiée) : quatre nouvelles voix « Voix et parole » : **Warm Voice**, **Broadcast**, **Soft Spoken** et
   **Clear & Present**. Ce sont des bases de travail, à faire évoluer avec vos micros et vos presets.
+- **0.2.2** (publiée) : fiabilité, après un audit complet du code. Un échantillon invalide ne rend plus le filtre
+  muet ; plus de vieil audio à la réactivation ; « Réglages précédents » ne perd plus rien ; courbes des filtres
+  exactes ; import de presets instantané ; conseil de latence relatif. Le son des presets ne change pas.
 
 **En cours**
+
+- Suite de l'audit avant le VST3 : une seule source de vérité pour les modules dans le code, tests à 48 kHz et en
+  multicanal, intégration continue, puis optimisation du CPU des modules coupés et des vues du panneau.
 
 - Retours sur les versions 0.2 : les voix « Voix et parole » sur de vrais micros (niveau, seuil de la compression),
   fenêtres d'export et d'import, nouvelles vues du panneau.

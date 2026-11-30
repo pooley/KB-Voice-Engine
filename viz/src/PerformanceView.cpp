@@ -154,11 +154,13 @@ void PerformanceView::draw(Canvas& c, float width, float height, const Theme& t,
                          format::fill(host_.bufferingFixed ? l.bufferingFixed : l.bufferingDynamic, ms(host_.bufferingMs, d))});
         items.push_back({K::Detail, 2, std::string(l.setting) + (host_.bufferingFixed ? "" : std::string(" \xC2\xB7 ") + l.notPublished), ""});
     }
-    if (latency_ > 0) {
-        const bool done = host_.hasSyncOffset && std::fabs(host_.syncOffsetMs - advisedOffsetMs()) <= 1.0;
-        items.push_back({K::Paragraph, 2, done ? std::string(l.compensated)
-                                                : format::fill(l.compensate, ms(advisedOffsetMs(), d)), ""});
-    }
+    // Conseil relatif : on ne sait pas quel décalage la source aurait sans ce filtre (une caméra peut en demander un),
+    // seulement de combien le filtre retarde la voix.
+    if (latency_ > 0)
+        items.push_back({K::Paragraph, 2,
+                         format::fill(l.compensate, {ms(compensationMs(), d),
+                                                     host_.hasSyncOffset ? ms(host_.syncOffsetMs, d) : std::string("\xE2\x80\x94")}),
+                         ""});
     // CPU de cette instance.
     items.push_back({K::Section, 0, l.cpu, ""});
     const double average = averageLoad(), peak = peakLoad();

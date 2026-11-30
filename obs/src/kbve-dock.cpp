@@ -262,7 +262,6 @@ kbve::viz::PerformanceLabels performanceLabels()
 	l.bufferingDynamic = obs_module_text("Perf.BufferingDynamic");
 	l.notPublished = obs_module_text("Perf.NotPublished");
 	l.compensate = obs_module_text("Perf.Compensate");
-	l.compensated = obs_module_text("Perf.Compensated");
 	l.cpu = obs_module_text("Perf.Cpu");
 	l.thisFilter = obs_module_text("Perf.ThisFilter");
 	l.average = obs_module_text("Perf.Average");
@@ -608,9 +607,11 @@ struct FilterEntry {
 kbve::viz::HostLatency hostLatency(obs_source_t *filter)
 {
 	kbve::viz::HostLatency h;
-	if (obs_source_t *parent = obs_filter_get_parent(filter)) {
+	// La source parente n'est pas référencée par le filtre : on la retient le temps de la lire.
+	if (obs_source_t *parent = obs_source_get_ref(obs_filter_get_parent(filter))) {
 		h.hasSyncOffset = true;
 		h.syncOffsetMs = static_cast<double>(obs_source_get_sync_offset(parent)) / 1e6;
+		obs_source_release(parent);
 	}
 	obs_audio_info2 audio = {};
 	if (obs_get_audio_info2(&audio)) {
@@ -878,10 +879,14 @@ private:
 };
 
 QPointer<VoiceEngineDock> g_dock;
+bool g_exited = false; ///< OBS se ferme : son interface (et la liste des rappels) va disparaître avant le module
 
 void frontendEvent(enum obs_frontend_event event, void *)
 {
-	if (event == OBS_FRONTEND_EVENT_EXIT && g_dock)
+	if (event != OBS_FRONTEND_EVENT_EXIT)
+		return;
+	g_exited = true;
+	if (g_dock)
 		g_dock->stop();
 }
 
@@ -918,6 +923,8 @@ void showVoiceEngineDock(obs_source_t *filter)
 
 void unregisterVoiceEngineDock()
 {
-	// Le panneau lui-même appartient à la fenêtre d'OBS, qui le détruit avec elle.
-	obs_frontend_remove_event_callback(frontendEvent, nullptr);
+	// Le panneau lui-même appartient à la fenêtre d'OBS, qui le détruit avec elle. Après la fermeture d'OBS, son interface
+	// n'existe plus : retirer le rappel écrirait une erreur dans le journal (il disparaît avec elle).
+	if (!g_exited && g_dock)
+		obs_frontend_remove_event_callback(frontendEvent, nullptr);
 }

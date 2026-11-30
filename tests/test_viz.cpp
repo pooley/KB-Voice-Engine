@@ -961,7 +961,7 @@ void testPerformanceView() {
     view.setLatency(1144);
     // Latence du traitement : exacte, en ms ; le décalage conseillé la compense, arrondi à la ms.
     CHECK(std::fabs(view.processingMs() - 1144.0 / 48.0) < 1e-9);
-    CHECK(view.advisedOffsetMs() == -24.0);
+    CHECK(view.compensationMs() == 24.0);
     CHECK(view.state() == ViewState::NoSignal && view.averageLoad() < 0.0 && view.peakLoad() < 0.0);
     {
         RecordingCanvas c(320.0f, 360.0f);
@@ -999,21 +999,48 @@ void testPerformanceView() {
                 if (c.overflows != 0)
                     for (const std::string& s : c.strings) std::fprintf(stderr, "      [%.0fx%.0f] %s\n", w, h, s.c_str());
             }
-            if (w >= 420.0f && h >= 480.0f) CHECK(c.drew(labels.notPublished) && c.drew("\xE2\x88\x92" "24\xC2\xA0ms"));
+            if (w >= 420.0f && h >= 480.0f) CHECK(c.drew(labels.notPublished) && c.drew("24\xC2\xA0ms"));
         }
     const std::string s = view.summary(labels);
     CHECK(s.find("23.8\xC2\xA0ms") != std::string::npos && s.find("960\xC2\xA0ms") != std::string::npos &&
           s.find(labels.setting) != std::string::npos && s.find(labels.measured) != std::string::npos);
-    host.syncOffsetMs = -24.0;
+    // Conseil relatif : la source a déjà un décalage (une caméra en demande un) ; la vue dit de combien le baisser et
+    // rappelle sa valeur actuelle, sans prétendre savoir s'il est compensé.
+    host.syncOffsetMs = 120.0;
     view.setHost(host);
     {
         RecordingCanvas c(560.0f, 480.0f);
         view.draw(c, 560.0f, 480.0f, kbve::viz::Theme::dark(), labels);
-        CHECK(c.drew(labels.compensated));
+        CHECK(c.drew("24\xC2\xA0ms") && c.drew("120\xC2\xA0ms"));
     }
     // Plus de bloc depuis une seconde : en pause (source arrêtée).
     view.animate(1.5);
     CHECK(view.state() == ViewState::Paused);
+}
+
+void testSoloResponse() {
+    // Courbe d'un module seul : les autres modules (de-esser, écho, réverbération compris) et les réglages d'ensemble
+    // n'y entrent pas. Clean Speech : le de-esser, déclenché par l'impulsion, ne creuse plus les aigus du coupe-bas, et
+    // le volume des réglages rapides ne décale pas la courbe.
+    {
+        kbve::viz::ResponseView view(kbve::viz::ResponseView::Kind::LowCut);
+        kbve::EngineParams p = kbve::presets::cleanSpeech();
+        p.master.outputDb = 6.0;
+        ModuleBench bench(view, p);
+        CHECK(std::fabs(view.responseDb(1, 10000.0) - view.responseDb(1, 2000.0)) < 0.3);
+        CHECK(view.responseDb(1, 2000.0) < 0.0);  // le gain du coupe-bas lui-même (−3,46 dB), pas +6 dB
+    }
+    // Cathédrale : la courbe du filtre de bande est la même avec ou sans la réverbération du preset.
+    {
+        const kbve::EngineParams with = kbve::presets::cathedrale();
+        kbve::EngineParams without = with;
+        without.reverbEnabled = false;
+        kbve::viz::ResponseView a(kbve::viz::ResponseView::Kind::Band), b(kbve::viz::ResponseView::Kind::Band);
+        ModuleBench benchA(a, with), benchB(b, without);
+        bool same = true;
+        for (double hz : {300.0, 1000.0, 3000.0, 8000.0}) same = same && std::fabs(a.responseDb(1, hz) - b.responseDb(1, hz)) < 0.01;
+        CHECK(same);
+    }
 }
 
 }  // namespace
@@ -1033,6 +1060,7 @@ int main() {
     testDeEsserView();
     testNewChips();
     testPerformanceView();
+    testSoloResponse();
     if (g_failures == 0) std::printf("Tous les tests des vues passent (%d vérifications).\n", g_checks);
     else std::fprintf(stderr, "%d échec(s) sur %d vérifications.\n", g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;

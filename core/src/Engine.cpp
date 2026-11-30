@@ -3,11 +3,58 @@
 #include <algorithm>
 #include <cmath>
 
+#include "kbve/Parameters.h"
+
 namespace kbve {
 
 namespace {
 constexpr int kMaxChannels = 32;                  // pointeurs de sous-bloc sur la pile : aucune allocation
 constexpr double kMasterSmoothingSeconds = 0.02;  // dosage et volume rejoints en douceur
+constexpr double kSettledEpsilon = 1e-5;          // à 1e-5 près (-100 dB, inaudible), le lissage est terminé
+
+/// Valeur lissée de l'échantillon courant ; une fois à kSettledEpsilon de la cible, la cible exacte. La décision est
+/// prise échantillon par échantillon : elle ne dépend pas du découpage de l'hôte.
+double settle(SmoothedValue& v) noexcept {
+    const double x = v.next();
+    if (std::fabs(x - v.target()) < kSettledEpsilon) {
+        v.snap(v.target());
+        return v.target();
+    }
+    return x;
+}
+
+bool finite(double v) noexcept {
+    return std::isfinite(v);
+}
+
+/// Réglages sans valeur non finie : chacune (venue d'un script, d'une autre extension, d'un fichier abîmé) est remplacée
+/// par la valeur par défaut. Des réglages finis passent tels quels : même son, au bit près.
+EngineParams sanitized(const EngineParams& in) noexcept {
+    EngineParams out = in;
+    const EngineParams defaults;
+    for (const Parameter& p : parameters())
+        if (!finite(p.get(out))) p.set(out, p.get(defaults));
+    if (!finite(out.master.mix)) out.master.mix = defaults.master.mix;
+    if (!finite(out.master.outputDb)) out.master.outputDb = defaults.master.outputDb;
+    if (!finite(out.pitch.correction.referenceHz)) out.pitch.correction.referenceHz = defaults.pitch.correction.referenceHz;
+    CompressorParams& c = out.compressor;
+    bool curve = true;
+    for (int k = 0; k < CompressorParams::kMaxPoints; ++k)
+        curve = curve && finite(c.levelDb[static_cast<std::size_t>(k)]) && finite(c.gainDb[static_cast<std::size_t>(k)]);
+    if (!curve) {
+        c.points = defaults.compressor.points;
+        c.levelDb = defaults.compressor.levelDb;
+        c.gainDb = defaults.compressor.gainDb;
+    }
+    for (double CompressorParams::*field : {&CompressorParams::detectorReleaseMs, &CompressorParams::attackMs,
+                                             &CompressorParams::fastReleaseMs, &CompressorParams::slowReleaseMs,
+                                             &CompressorParams::fastShare})
+        if (!finite(c.*field)) c.*field = defaults.compressor.*field;
+    if (!finite(out.filter.q)) out.filter.q = defaults.filter.q;
+    if (!finite(out.filter.gainDb)) out.filter.gainDb = defaults.filter.gainDb;
+    if (!finite(out.filter.outputDb)) out.filter.outputDb = defaults.filter.outputDb;
+    return out;
+}
 }  // namespace
 
 Engine::Engine() {
@@ -42,6 +89,7 @@ void Engine::prepare(const ProcessSpec& spec) {
     gain_.prepare(spec.sampleRate, kMasterSmoothingSeconds);
     mix_.snap(mix_.target());
     gain_.snap(gain_.target());
+    prepared_ = true;
 }
 
 void Engine::reset() noexcept {
@@ -52,7 +100,8 @@ void Engine::reset() noexcept {
     gain_.snap(gain_.target());
 }
 
-void Engine::setParams(const EngineParams& params) noexcept {
+void Engine::setParams(const EngineParams& requested) noexcept {
+    const EngineParams params = sanitized(requested);
     params_ = params;
     mix_.setTarget(std::clamp(params.master.mix, 0.0, 1.0));
     gain_.setTarget(std::pow(10.0, std::clamp(params.master.outputDb, -60.0, 24.0) / 20.0));
@@ -115,10 +164,8 @@ void Engine::setParams(const EngineParams& params) noexcept {
 
 void Engine::run(float* const* channels, int numChannels, int numFrames, float* const* stages) noexcept {
     const int nch = std::min(numChannels, static_cast<int>(dry_.size()));
-    if (nch <= 0 || dry_.empty()) {  // pas encore préparé : la chaîne seule
-        chain_.process(channels, numChannels, numFrames, stages);
-        return;
-    }
+    if (nch <= 0 || numFrames <= 0) return;
+    const int chainChannels = std::min(numChannels, kMaxChannels);
     const std::size_t size = dry_[0].size();
     float* block[kMaxChannels];
     float* stageBlock[kStages];
@@ -129,18 +176,24 @@ void Engine::run(float* const* channels, int numChannels, int numFrames, float* 
             for (int k = 0; k < kStages; ++k) stageBlock[k] = stages[k] + start;
         for (int c = 0; c < nch; ++c)
             for (int i = 0; i < n; ++i) dry_[static_cast<std::size_t>(c)][(dryWrite_ + static_cast<std::size_t>(i)) % size] = block[c][i];
-        chain_.process(block, std::min(numChannels, kMaxChannels), n, stages != nullptr ? stageBlock : nullptr);
-        // Rien à mélanger : la sortie de la chaîne passe telle quelle (au bit près).
-        // À 1e-5 près (-100 dB, inaudible), le lissage est terminé : la valeur visée est prise telle quelle.
-        const bool settled = std::fabs(mix_.current() - mix_.target()) < 1e-5 && std::fabs(gain_.current() - gain_.target()) < 1e-5;
-        if (settled) {
-            mix_.snap(mix_.target());
-            gain_.snap(gain_.target());
+        chain_.process(block, chainChannels, n, stages != nullptr ? stageBlock : nullptr);
+        // Filet de sécurité : une sortie non finie (ce qu'une entrée assainie ne devrait jamais produire) rend le
+        // sous-bloc muet et remet le moteur à zéro, au lieu de rester empoisonnée pour toujours.
+        float poison = 0.0f;
+        for (int c = 0; c < chainChannels; ++c)
+            for (int i = 0; i < n; ++i) poison += block[c][i] * 0.0f;  // NaN dès qu'une valeur est non finie
+        if (poison != poison) {
+            for (int c = 0; c < chainChannels; ++c) std::fill(block[c], block[c] + n, 0.0f);
+            reset();
+            faults_.fetch_add(1, std::memory_order_relaxed);
+            continue;  // reset() a remis l'écriture de la voix d'origine au début
         }
-        if (!(settled && mix_.target() == 1.0 && gain_.target() == 1.0)) {
+        // Rien à mélanger (dosage complet, volume 0 dB, lissage terminé) : la sortie de la chaîne passe telle quelle.
+        if (!(mix_.current() == 1.0 && mix_.target() == 1.0 && gain_.current() == 1.0 && gain_.target() == 1.0)) {
             const std::size_t back = size - static_cast<std::size_t>(latency_);  // lecture latency_ échantillons plus tôt
             for (int i = 0; i < n; ++i) {
-                const float m = static_cast<float>(mix_.next()), g = static_cast<float>(gain_.next());
+                const float m = static_cast<float>(settle(mix_)), g = static_cast<float>(settle(gain_));
+                if (m == 1.0f && g == 1.0f) continue;  // la sortie de la chaîne telle quelle
                 const std::size_t at = (dryWrite_ + static_cast<std::size_t>(i) + back) % size;
                 for (int c = 0; c < nch; ++c) {
                     const float wet = block[c][i], original = dry_[static_cast<std::size_t>(c)][at];
@@ -149,6 +202,18 @@ void Engine::run(float* const* channels, int numChannels, int numFrames, float* 
             }
         }
         dryWrite_ = (dryWrite_ + static_cast<std::size_t>(n)) % size;
+    }
+}
+
+void Engine::sanitize(float* const* channels, int numChannels, int numFrames) noexcept {
+    for (int c = 0; c < numChannels; ++c) {
+        float* x = channels[c];
+        for (int i = 0; i < numFrames; ++i) {
+            const float v = x[i];
+            if (v != v) x[i] = 0.0f;  // NaN
+            else if (v > kMaxSample) x[i] = kMaxSample;
+            else if (v < -kMaxSample) x[i] = -kMaxSample;
+        }
     }
 }
 

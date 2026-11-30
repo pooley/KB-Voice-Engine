@@ -22,6 +22,7 @@ Ce qui ne change pas d'une version à l'autre :
 | 0.1.0 | filtre OBS (Windows), 25 voix, dix effets, mode simple et avancé, presets personnels, panneau | publiée |
 | 0.2.0 | diffusion : Clean Speech, de-esser, compression classique, latence et CPU, export et import des presets | publiée ; retours en cours |
 | 0.2.1 | quatre voix « Voix et parole » : Warm Voice, Broadcast, Soft Spoken, Clear & Present | publiée ; bases de travail |
+| 0.2.2 | fiabilité, après l'audit du code (voir plus bas) | publiée |
 | 0.3 | plugin VST3 | prévue |
 
 ## Ce que l'audit a trouvé
@@ -59,15 +60,16 @@ le format des presets, puis les traitements (compression classique, de-esser), e
   - La partie OBS est séparée. La taille des blocs audio reçus est étiquetée « mesuré ». Le décalage de
     synchronisation de la source et le tampon audio d'OBS sont étiquetés « réglage » : valeur fixe, ou plafond
     s'il varie. OBS ne publie pas la valeur du moment de son tampon, et la vue le dit.
-  - Rien n'est additionné. Un conseil donne le décalage de synchronisation qui compense le filtre (−24 ms) ; quand
-    il est réglé, la vue le reconnaît.
+  - Rien n'est additionné. Un conseil dit de combien baisser le décalage de synchronisation de la source pour
+    compenser le filtre (24 ms), et rappelle sa valeur actuelle. Il est relatif depuis la 0.2.2 : la vue ne peut pas
+    savoir quel décalage la source aurait sans le filtre.
 - **Dépendances** : la latence du moteur (existante) ; l'API d'OBS (`obs_get_audio_info2`,
   `obs_source_get_sync_offset`).
 - **Complexité** : faible.
 - **Critères d'acceptation** (tests des vues) :
   - la latence affichée est celle du moteur, étiquetée exacte ;
   - chaque valeur d'OBS est étiquetée mesurée ou réglage, aucune n'est estimée ni additionnée ;
-  - le conseil de compensation reconnaît un décalage déjà réglé ;
+  - le conseil de compensation est relatif au décalage actuel de la source ;
   - aucun texte ne déborde à 320, 420 et 560 px.
 - **Risques** : les latences hors de portée du plugin (pilote, périphérique, écoute de contrôle) ne sont pas
   affichées. C'est voulu : la vue montre ce qu'elle sait.
@@ -245,6 +247,34 @@ le format des presets, puis les traitements (compression classique, de-esser), e
   - réglées sur une voix de synthèse : à affiner sur de vrais micros ;
   - Broadcast remonte aussi le bruit de la pièce (nivellement) ;
   - Warm Voice sature de façon audible, peut-être trop pour certaines voix.
+
+## Version 0.2.2 — fiabilité (publiée)
+
+Un audit complet du code (code mort, temps réel, fils d'exécution, robustesse, performance, tests) a précédé le
+chantier VST3. Ses corrections sont rangées en lots ; le premier, le plus urgent, fait la 0.2.2. Le son des presets
+ne change pas : une empreinte de la sortie des 30 presets d'usine, à 44,1 et 48 kHz, est vérifiée par les tests.
+
+- **Entrée invalide** : un seul échantillon NaN ou infini rendait le filtre muet jusqu'au redémarrage d'OBS. L'entrée
+  est maintenant assainie (NaN → 0, valeurs démesurées ramenées à ±1e6) ; si une sortie devenait malgré tout non
+  finie, le moteur se remet à zéro et le journal d'OBS le dit. Un réglage non fini est ignoré.
+- **Réactivation** : à la réactivation du filtre, ou quand le flux s'interrompt plus de 250 ms, le moteur repart de
+  zéro ; avant, ~24 ms de vieille voix et les anciennes queues d'écho ressortaient.
+- **« Réglages précédents »** : le choisir échange les retouches en cours et la sauvegarde ; « Annuler » revient aux
+  valeurs du chargement ; le bouton « Défauts » d'OBS met d'abord les retouches de côté. Avant, la sauvegarde
+  pouvait s'écraser elle-même.
+- **Preset des filtres** : enregistré en valeur explicite et désigné par son identifiant ; un changement futur du
+  preset par défaut ne touchera plus les filtres existants (ceux de la 0.2.1 sont épinglés à leur ouverture).
+- **Courbes du coupe-bas, du filtre de bande et du résonateur** : elles isolent vraiment leur module (avant, le
+  de-esser, l'écho, la réverbération et le volume s'y mêlaient).
+- **Fils d'exécution et fichiers** : état de la fenêtre et fichier des presets protégés par des verrous ; import et
+  export en une lecture et une écriture (300 presets importés en 0,03 s) ; fenêtres de fichier ouvertes après le
+  clic ; aucune exception ne traverse la création du filtre ; plus d'erreur dans le journal à la fermeture d'OBS.
+- **Divers** : mélange intensité/volume indépendant du découpage même pendant un changement ; moteur non préparé qui
+  laisse passer le son ; CLI `--modules` qui connaît les 11 modules ; clé de traduction manquante ajoutée.
+
+Lots suivants, avant le VST3 : une seule source de vérité pour les modules (registre dans le cœur, tables sans taille
+écrite à la main, code mort retiré) ; tests à 48 kHz et en multicanal, banc OBS dans le dépôt, intégration continue ;
+puis CPU des modules coupés et des vues du panneau.
 
 ## Version 0.3 — plugin VST3 (prévue)
 

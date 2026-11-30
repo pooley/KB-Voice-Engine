@@ -18,6 +18,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #pragma once
 
+#include <functional>
 #include <string>
 
 // Fenêtres de l'export et de l'import des presets (Qt, fil de l'interface) : choix du fichier, compte rendu. Le
@@ -32,3 +33,6 @@ std::string chooseImportFile();
 
 /// Compte rendu d'un export ou d'un import.
 void showPresetReport(const std::string &title, const std::string &text, bool problem);
+
+/// Exécute `task` plus tard dans le fil de l'interface, après le retour du rappel en cours.
+void runLater(std::function<void()> task);
