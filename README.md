@@ -175,19 +175,21 @@ Le détail (raisons, dépendances, complexité, critères d'acceptation, risques
 - **0.2.2** (publiée) : fiabilité, après un audit complet du code. Un échantillon invalide ne rend plus le filtre
   muet ; plus de vieil audio à la réactivation ; « Réglages précédents » ne perd plus rien ; courbes des filtres
   exactes ; import de presets instantané ; conseil de latence relatif. Le son des presets ne change pas.
+- **0.2.3** (publiée) : performance et tests, suite de l'audit. Un effet coupé ne coûte presque plus rien : un
+  filtre prend en moyenne 1,5 % d'un cœur au lieu de 2,4 % (Clean Speech : 0,6 % au lieu de 2,3 %). Tirer un
+  curseur avec le panneau ouvert ne fige plus OBS ; changer de preset est instantané, même avec des centaines de
+  presets personnels. Tests à 48 kHz et en multicanal, intégration continue sous Windows, Linux et macOS. Le son des
+  presets ne change pas en mono et en stéréo ; en 5.1 et 7.1, la hauteur et le de-esser entendent mieux la voix.
 
 **En cours**
 
-- Suite de l'audit avant le VST3 : une seule source de vérité pour les modules dans le code, tests à 48 kHz et en
-  multicanal, intégration continue, CPU des modules coupés et du panneau (faits, à paraître) ; puis le début du
-  chantier VST3 dans le cœur.
+- Plugin **VST3** autonome (version 0.3.0), sur le même cœur, avec les mêmes fichiers de presets.
 
 - Retours sur les versions 0.2 : les voix « Voix et parole » sur de vrais micros (niveau, seuil de la compression),
   fenêtres d'export et d'import, nouvelles vues du panneau.
 
 **Prévu**
 
-- Plugin **VST3** autonome, sur le même cœur, avec les mêmes fichiers de presets.
 - Faire évoluer les voix « Voix et parole » avec la communauté : presets envoyés, retours sur de vrais micros ;
   chaque voix garde une signature reconnaissable à l'écoute.
 - Compilation automatique des versions ; filtre OBS pour macOS et Linux.

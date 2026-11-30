@@ -23,7 +23,8 @@ Ce qui ne change pas d'une version à l'autre :
 | 0.2.0 | diffusion : Clean Speech, de-esser, compression classique, latence et CPU, export et import des presets | publiée ; retours en cours |
 | 0.2.1 | quatre voix « Voix et parole » : Warm Voice, Broadcast, Soft Spoken, Clear & Present | publiée ; bases de travail |
 | 0.2.2 | fiabilité, après l'audit du code (voir plus bas) | publiée |
-| 0.3 | plugin VST3 | prévue |
+| 0.2.3 | performance et tests, suite de l'audit : modules coupés sans calcul, panneau qui ne fige plus OBS | publiée |
+| 0.3.0 | plugin VST3 | prochaine |
 
 ## Ce que l'audit a trouvé
 
@@ -272,7 +273,10 @@ ne change pas : une empreinte de la sortie des 30 presets d'usine, à 44,1 et 48
 - **Divers** : mélange intensité/volume indépendant du découpage même pendant un changement ; moteur non préparé qui
   laisse passer le son ; CLI `--modules` qui connaît les 11 modules ; clé de traduction manquante ajoutée.
 
-Depuis la 0.2.2, dans le dépôt (à paraître) :
+## Version 0.2.3 — performance et tests (publiée)
+
+Les autres lots de l'audit, avant le chantier VST3. Le son des presets ne change pas en mono et en stéréo : les
+empreintes des 30 presets d'usine, à 44,1 et 48 kHz, sont identiques à celles de la 0.2.1.
 
 - **Une seule liste des modules** : le registre du cœur (`core/include/kbve/Modules.h`) donne l'ordre de la chaîne,
   l'étage de chaque vue, les pastilles de la vue Preset, les vues du panneau et les noms de la CLI. Les tables des
@@ -296,10 +300,12 @@ Depuis la 0.2.2, dans le dépôt (à paraître) :
 Problème connu : Alien sort environ 1,1 dB plus bas à 48 kHz qu'à 44,1 kHz. L'écart vient du module de hauteur
 (formants décalés et intonation amplifiée) ; il sera repris avec le travail sur ce module.
 
-Prochaine étape : le début du chantier VST3, dans le cœur (identifiants stables des réglages, logique de la fenêtre
-sortie de la couche OBS, réglages qui claquent quand on les bascule).
+## Version 0.3.0 — plugin VST3 (prochaine)
 
-## Version 0.3 — plugin VST3 (prévue)
+- **D'abord, dans le cœur** : identifiants numériques stables des réglages (un hôte VST3 enregistre ses
+  automatisations par numéro) et table d'alias pour les renommages ; version des réglages enregistrés ; logique de la
+  fenêtre sortie de la couche OBS (réglages grisés, « modifié », réglages rapides, presets personnels au format
+  `.kbvoice`) ; lissage des réglages qui claquent quand on les bascule ; noms des presets d'usine traduisibles.
 
 - **Pourquoi** : utiliser le moteur dans n'importe quel logiciel audio. Un hôte VST3 compense la latence que le
   plugin lui déclare, ce qu'OBS ne fait pas.

@@ -13,7 +13,7 @@
 # Option KBVE_WARNINGS_AS_ERRORS=ON : avertissements traités en erreurs (c'est ainsi que la CI compile).
 cmake_minimum_required(VERSION 3.21...4.4)
 
-project(KBVoiceEngine VERSION 0.2.2 LANGUAGES CXX)
+project(KBVoiceEngine VERSION 0.2.3 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
