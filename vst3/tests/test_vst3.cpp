@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Controller.h"
+#include "Editor.h"
 #include "Ids.h"
 #include "Measures.h"
 #include "Parameters.h"
@@ -468,6 +469,42 @@ void testMeasures() {
     CHECK(!receiver.receive(&bad, sizeof bad) && !receiver.receive(&bad, 16) && !receiver.receive(nullptr, sizeof bad));
 }
 
+void testEditorAndModel() {
+    // La fenêtre : créée à la demande de l'hôte, à sa taille d'ouverture, redimensionnable mais pas en deçà du minimum.
+    // Le modèle qu'elle lit suit l'hôte : un réglage, un preset choisi, l'état d'un projet (notes permises comprises).
+    IPtr<kbve::vst3::Controller> controller = owned(new kbve::vst3::Controller);
+    controller->initialize(nullptr);
+    IPtr<IPlugView> view = owned(controller->createView(ViewType::kEditor));
+    CHECK(view != nullptr && controller->createView("autre chose") == nullptr);
+    if (view) {
+        ViewRect size;
+        CHECK(view->getSize(&size) == kResultOk && size.getWidth() == kbve::vst3::Editor::kWidth &&
+              size.getHeight() == kbve::vst3::Editor::kHeight);
+        CHECK(view->canResize() == kResultTrue);
+        ViewRect tiny(0, 0, 100, 80);
+        CHECK(view->checkSizeConstraint(&tiny) == kResultTrue && tiny.getWidth() == kbve::vst3::Editor::kMinWidth &&
+              tiny.getHeight() == kbve::vst3::Editor::kMinHeight);
+    }
+
+    const kbve::Parameter& shift = *kbve::findParameter("pitch.shift");
+    controller->setParamNormalized(shift.number, normalizedOf("pitch.shift", 2.0));
+    CHECK(controller->model().values.pitch.shiftSemitones == 2.0);
+    controller->setParamNormalized(kbve::kQuickPitch.number, kbve::quickToNormalized(kbve::kQuickPitch, -1.5));
+    controller->setParamNormalized(kbve::vst3::kBypassId, 1.0);
+    CHECK(controller->model().quick.pitch == -1.5 && controller->model().bypass);
+    const int geant = kbve::vst3::presetIndexOf("geant");
+    controller->setParamNormalized(kbve::vst3::kProgramId, kbve::vst3::presetNormalized(geant));
+    CHECK(controller->model().program == geant && kbve::sameParameters(controller->model().values, kbve::presets::geant()));
+
+    kbve::vst3::PluginState s;
+    kbve::setParameter(s.values, *kbve::findParameter("correction.notes"), 0b000010000101);  // pas un réglage de l'hôte
+    std::string text = kbve::vst3::writeState(s);
+    MemoryStream stream(const_cast<char*>(text.data()), static_cast<TSize>(text.size()));
+    CHECK(controller->setComponentState(&stream) == kResultOk);
+    CHECK(kbve::sameParameters(controller->model().values, s.values) && !controller->model().bypass);
+    controller->terminate();
+}
+
 void testLatency() {
     // Latence déclarée à l'hôte : celle du moteur, à la fréquence choisie.
     for (double rate : {44100.0, 48000.0}) {
@@ -492,6 +529,7 @@ int main() {
     testState();
     testPrograms();
     testMeasures();
+    testEditorAndModel();
     testLatency();
     if (g_failures == 0) std::printf("Tous les tests du plugin passent (%d vérifications).\n", g_checks);
     else std::fprintf(stderr, "%d échec(s) sur %d vérifications.\n", g_failures, g_checks);

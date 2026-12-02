@@ -22,8 +22,10 @@ inline constexpr double kSilhouetteAlpha = 0.3;  ///< opacité de la silhouette 
 inline constexpr float kPad = 8.0f;          ///< marge intérieure de la vue
 inline constexpr float kMinPlot = 100.0f;    ///< hauteur de tracé en deçà de laquelle on retire les à-côtés
 
-/// `text` raccourci avec « … » pour tenir dans `width`.
+/// `text` raccourci avec « … » pour tenir dans `width`. Un demi-pixel de tolérance : une largeur calculée par
+/// additions et soustractions (pastille = marge + nom + valeur, puis l'inverse) ne coupe pas un texte qui tient.
 inline std::string truncate(Canvas& c, const std::string& text, float width, TextStyle style) {
+    width += 0.5f;
     if (c.textWidth(text.c_str(), style) <= width) return text;
     const std::string ellipsis = "\xE2\x80\xA6";
     std::string out = text;

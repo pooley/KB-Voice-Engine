@@ -1,7 +1,8 @@
 # Plugin VST3
 
 Le moteur de KB Voice Engine en plugin VST3, pour les logiciels audio (Audacity 4 par exemple). En construction pour
-la version 0.3.0 : pas encore d'interface (le logiciel audio affiche ses propres curseurs).
+la version 0.3.0 : sa fenêtre montre pour l'instant la vue Preset ; ses réglages se règlent par les curseurs du
+logiciel audio.
 
 ## Ce que l'hôte voit
 
@@ -17,12 +18,33 @@ la version 0.3.0 : pas encore d'interface (le logiciel audio affiche ses propre
   rapides, le contournement et le dernier preset d'usine choisi (par son identifiant ; les retouches faites depuis
   sont gardées).
 
+## La fenêtre
+
+Une seule vue VSTGUI (licence de type BSD, fournie avec le SDK) dessine les vues de `viz/` sur la surface de dessin
+du plugin (`src/VstguiCanvas.h`, Direct2D sous Windows) : les mêmes vues que le panneau d'OBS, avec les mêmes textes.
+Une minuterie (30 images par seconde) lit le modèle du contrôleur et les mesures du traitement ; rien n'est redessiné
+au repos. La fenêtre s'ouvre en 760 × 440 et se redimensionne (au moins 520 × 300).
+
+Pour l'instant, la vue Preset : le preset choisi, ce qu'on entend, les modules actifs, les réglages rapides, les
+niveaux d'entrée et de sortie en direct. Les composants (potards, curseurs, interrupteurs), la chaîne et les modules
+suivent (jalon 4).
+
+Polices intégrées au paquet (`resource/fonts`, dans `Resources/Fonts` du plugin) : Manrope, Oxanium et Doto, sous
+licence SIL Open Font License 1.1 (textes à côté des fichiers).
+
+`kbve_vst3_snapshot` dessine la fenêtre hors écran, avec les polices du paquet, et l'écrit en PNG (dans ctest, il
+vérifie qu'elle se dessine) :
+
+```
+kbve_vst3_snapshot "build/vst3/VST3/Release/KB Voice Engine.vst3" fenetre.png 760 440 2 geant
+```
+
 ## Mesures
 
 Le moteur mesure la voix d'entrée (canaux mélangés), la hauteur, les niveaux (gauche et droite) et le coût du
 traitement. Ces mesures passent du traitement au contrôleur par l'échange de données du SDK (ou ses messages, chez un
-hôte qui ne l'a pas), par blocs de taille fixe, sans allocation ni attente dans le fil audio : l'interface (à venir)
-en tirera ses vues, comme le panneau d'OBS. Sans interface ouverte, elles sont jetées au fur et à mesure.
+hôte qui ne l'a pas), par blocs de taille fixe, sans allocation ni attente dans le fil audio ; la fenêtre en tire
+ses vues, comme le panneau d'OBS. Sans fenêtre ouverte, elles sont jetées au fur et à mesure.
 
 ## Construire (Windows)
 
@@ -33,8 +55,7 @@ ctest --test-dir build/vst3 -C Release
 ```
 
 - Le SDK VST3 de Steinberg (licence MIT depuis la version 3.8) est récupéré à la configuration, à une version fixée
-  (3.8.1, par l'empreinte de son commit) ; il faut Git et une connexion. L'interface graphique (VSTGUI) viendra plus
-  tard.
+  (3.8.1, par l'empreinte de son commit), VSTGUI compris ; il faut Git et une connexion.
 - Le plugin est le dossier `build/vst3/VST3/Release/KB Voice Engine.vst3`. Pour l'essayer, le copier dans
   `C:\Program Files\Common Files\VST3` (la compilation ne l'y installe pas : il faudrait les droits
   d'administrateur).
@@ -53,4 +74,5 @@ Le plugin se présente comme « KB Voice Engine » (fabricant « KB Voice Eng
 identifiants de classe (`src/Ids.h`) sont fixés pour toujours : un logiciel audio retrouve par eux le plugin d'un
 projet enregistré.
 
-Licence MIT, comme le cœur. VST est une marque déposée de Steinberg Media Technologies GmbH.
+Licence MIT, comme le cœur ; polices sous licence OFL. VST est une marque déposée de Steinberg Media Technologies
+GmbH.

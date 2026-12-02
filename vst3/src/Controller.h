@@ -2,6 +2,7 @@
 #include <memory>
 
 #include "Measures.h"
+#include "State.h"
 #include "pluginterfaces/vst/ivstdataexchange.h"
 #include "public.sdk/source/vst/utility/dataexchange.h"
 #include "public.sdk/source/vst/vsteditcontroller.h"
@@ -22,6 +23,8 @@ public:
     Steinberg::tresult PLUGIN_API setComponentState(Steinberg::IBStream* state) override;
     Steinberg::tresult PLUGIN_API setParamNormalized(Steinberg::Vst::ParamID tag, Steinberg::Vst::ParamValue value) override;
     Steinberg::tresult PLUGIN_API notify(Steinberg::Vst::IMessage* message) override;
+    /// La fenêtre du plugin (Editor.h).
+    Steinberg::IPlugView* PLUGIN_API createView(Steinberg::FIDString name) override;
 
     // Échange de données : les blocs de mesures, reçus sur un fil à part.
     void PLUGIN_API queueOpened(Steinberg::Vst::DataExchangeUserContextID userContextID, Steinberg::uint32 blockSize,
@@ -33,6 +36,10 @@ public:
 
     /// Mesures reçues du traitement : les files que lira l'interface.
     MeasureReceiver& measures() noexcept { return *measures_; }
+    /// Le modèle de l'interface : réglages en cours (valeurs exactes, notes permises comprises), preset d'usine choisi,
+    /// réglages rapides, contournement. Tenu à jour par l'hôte (setParamNormalized, setComponentState). Fil de
+    /// l'interface.
+    const PluginState& model() const noexcept { return model_; }
 
     DEFINE_INTERFACES
         DEF_INTERFACE(Steinberg::Vst::IDataExchangeReceiver)
@@ -41,6 +48,7 @@ public:
 
 private:
     std::unique_ptr<MeasureReceiver> measures_ = std::make_unique<MeasureReceiver>();  // files de 300 Ko : sur le tas
+    PluginState model_;
     Steinberg::Vst::DataExchangeReceiverHandler exchange_{this};
 };
 

@@ -12,7 +12,7 @@ set(KBVE_VST3_VERSION "${PROJECT_VERSION}")
 set_property(DIRECTORY PROPERTY COMPILE_OPTIONS "")
 
 set(SMTG_ENABLE_VST3_PLUGIN_EXAMPLES OFF)  # exemples de Steinberg : inutiles ici
-set(SMTG_ENABLE_VSTGUI_SUPPORT OFF)        # interface graphique : jalon 4
+set(SMTG_ENABLE_VSTGUI_SUPPORT ON)         # VSTGUI (licence de type BSD) : la fenêtre du plugin
 set(SMTG_CREATE_PLUGIN_LINK OFF)           # pas de lien dans Program Files (il demanderait les droits d'administrateur)
 set(SMTG_RUN_VST_VALIDATOR ON)             # le validator du SDK passe sur le plugin après chaque compilation
 set(SMTG_USE_STATIC_CRT ON)                # comme le reste du dépôt : aucune bibliothèque d'exécution à installer
@@ -20,7 +20,7 @@ set(SMTG_USE_STATIC_CRT ON)                # comme le reste du dépôt : aucune 
 FetchContent_Declare(vst3sdk
   GIT_REPOSITORY https://github.com/steinbergmedia/vst3sdk.git
   GIT_TAG 3cdf9ca5d1f5b1b21e0a86832aa4abe55607bd96  # v3.8.1_build_84 (11 août 2026)
-  GIT_SUBMODULES base cmake pluginterfaces public.sdk
+  GIT_SUBMODULES base cmake pluginterfaces public.sdk vstgui4
   SYSTEM  # en-têtes du SDK : leurs avertissements ne concernent pas nos fichiers
 )
 FetchContent_MakeAvailable(vst3sdk)
@@ -59,10 +59,13 @@ add_custom_command(
 # Le plugin, sans sa fabrique : une bibliothèque, liée au plugin et aux tests.
 set(KBVE_VST3_SOURCES
   src/Controller.cpp
+  src/Editor.cpp
   src/Parameters.cpp
   src/Processor.cpp
   src/State.cpp
   src/Texts.cpp
+  src/ViewTexts.cpp
+  src/VstguiCanvas.cpp
 )
 add_library(kbve_vst3_impl STATIC
   ${KBVE_VST3_SOURCES}
@@ -74,10 +77,13 @@ add_library(kbve_vst3_impl STATIC
   src/Programs.h
   src/State.h
   src/Texts.h
+  src/Editor.h
+  src/ViewTexts.h
+  src/VstguiCanvas.h
   "${_kbve_texts}"
 )
 target_include_directories(kbve_vst3_impl PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(kbve_vst3_impl PUBLIC sdk kbve_core)
+target_link_libraries(kbve_vst3_impl PUBLIC sdk vstgui_support kbve_core kbve_viz)
 target_compile_options(kbve_vst3_impl PRIVATE ${_kbve_strict})
 
 smtg_add_vst3plugin(kbve_vst3
@@ -88,12 +94,16 @@ target_link_libraries(kbve_vst3 PRIVATE kbve_vst3_impl)
 target_compile_definitions(kbve_vst3 PRIVATE KBVE_VST3_VERSION="${KBVE_VST3_VERSION}")
 set_source_files_properties(src/Factory.cpp PROPERTIES COMPILE_OPTIONS "${_kbve_strict}")
 
+# Polices de l'interface (licence OFL, textes à côté) : dans Resources/Fonts du paquet, où VSTGUI les charge.
+file(GLOB _kbve_fonts "${CMAKE_CURRENT_SOURCE_DIR}/resource/fonts/*")
+smtg_target_add_plugin_resources(kbve_vst3 RESOURCES ${_kbve_fonts} OUTPUT_SUBDIRECTORY Fonts)
+
 # Le validator du SDK sur le plugin compilé, aussi dans ctest.
 get_target_property(_kbve_package kbve_vst3 SMTG_PLUGIN_PACKAGE_PATH)
 add_test(NAME kbve_vst3_validator COMMAND validator "${_kbve_package}")
 
 # Tests du plugin : réglages vus par l'hôte, rendu identique au moteur seul (automatisation comprise).
-add_executable(kbve_vst3_tests tests/test_vst3.cpp
+add_executable(kbve_vst3_tests tests/test_vst3.cpp tests/module_handle.cpp
   "${vst3sdk_SOURCE_DIR}/public.sdk/source/common/memorystream.cpp"  # flux en mémoire de l'hôte d'essai
 )
 target_link_libraries(kbve_vst3_tests PRIVATE kbve_vst3_impl sdk_hosting)
@@ -119,3 +129,13 @@ target_link_libraries(kbve_vst3_host_tests PRIVATE sdk_hosting kbve_core)
 set_source_files_properties(tests/test_host.cpp PROPERTIES COMPILE_OPTIONS "${_kbve_strict}")
 add_dependencies(kbve_vst3_host_tests kbve_vst3)
 add_test(NAME kbve_vst3_host COMMAND kbve_vst3_host_tests "${_kbve_package}")
+
+# Image de la fenêtre, dessinée hors écran avec les polices du paquet (Windows) : pour la regarder ; ctest vérifie
+# qu'elle se dessine.
+if(WIN32)
+  add_executable(kbve_vst3_snapshot tests/snapshot.cpp tests/module_handle.cpp)
+  target_link_libraries(kbve_vst3_snapshot PRIVATE kbve_vst3_impl)
+  set_source_files_properties(tests/snapshot.cpp PROPERTIES COMPILE_OPTIONS "${_kbve_strict}")
+  add_dependencies(kbve_vst3_snapshot kbve_vst3)
+  add_test(NAME kbve_vst3_snapshot COMMAND kbve_vst3_snapshot "${_kbve_package}" "${CMAKE_CURRENT_BINARY_DIR}/fenetre.png")
+endif()

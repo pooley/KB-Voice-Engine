@@ -1,5 +1,6 @@
 #include "Controller.h"
 
+#include "Editor.h"
 #include "Ids.h"
 #include "Parameters.h"
 #include "Programs.h"
@@ -39,15 +40,33 @@ tresult PLUGIN_API Controller::initialize(FUnknown* context) {
 
 tresult PLUGIN_API Controller::setParamNormalized(ParamID tag, ParamValue value) {
     const tresult result = EditControllerEx1::setParamNormalized(tag, value);
-    if (result == kResultOk && tag == kProgramId) {
+    if (result != kResultOk) return result;
+    if (tag == kProgramId) {
         // Un preset d'usine choisi : tous les réglages du moteur prennent ses valeurs (le traitement fait de même, à
         // l'échantillon où le changement lui arrive) ; réglages rapides et contournement ne bougent pas.
-        const kbve::EngineParams e = kbve::presets::factoryPresets()[static_cast<std::size_t>(presetIndex(value))].make();
+        model_.program = presetIndex(value);
+        model_.values = kbve::presets::factoryPresets()[static_cast<std::size_t>(model_.program)].make();
         for (const kbve::Parameter& p : kbve::parameters())
-            if (kbve::isAutomatable(p)) EditControllerEx1::setParamNormalized(p.number, kbve::toNormalized(p, p.get(e)));
+            if (kbve::isAutomatable(p))
+                EditControllerEx1::setParamNormalized(p.number, kbve::toNormalized(p, p.get(model_.values)));
         if (componentHandler != nullptr) componentHandler->restartComponent(kParamValuesChanged);
+    } else if (tag == kBypassId) {
+        model_.bypass = value >= 0.5;
+    } else if (tag == kbve::kQuickIntensity.number) {
+        model_.quick.intensity = kbve::quickFromNormalized(kbve::kQuickIntensity, value);
+    } else if (tag == kbve::kQuickPitch.number) {
+        model_.quick.pitch = kbve::quickFromNormalized(kbve::kQuickPitch, value);
+    } else if (tag == kbve::kQuickVolume.number) {
+        model_.quick.volume = kbve::quickFromNormalized(kbve::kQuickVolume, value);
+    } else if (const kbve::Parameter* p = kbve::findParameterByNumber(tag); p != nullptr && kbve::isAutomatable(*p)) {
+        kbve::setParameter(model_.values, *p, kbve::fromNormalizedKeeping(*p, value, p->get(model_.values)));
     }
     return result;
+}
+
+IPlugView* PLUGIN_API Controller::createView(FIDString name) {
+    if (FIDStringsEqual(name, ViewType::kEditor)) return new Editor(*this);
+    return nullptr;
 }
 
 tresult PLUGIN_API Controller::notify(IMessage* message) {
@@ -74,6 +93,7 @@ tresult PLUGIN_API Controller::setComponentState(IBStream* stream) {
     std::string text;
     PluginState s;
     if (!readStream(stream, text) || !readState(text, s)) return kResultFalse;
+    model_ = s;  // notes permises comprises (elles ne sont pas un réglage de l'hôte)
     EditControllerEx1::setParamNormalized(kProgramId, presetNormalized(s.program));
     EditControllerEx1::setParamNormalized(kBypassId, s.bypass ? 1.0 : 0.0);
     EditControllerEx1::setParamNormalized(kbve::kQuickIntensity.number,
