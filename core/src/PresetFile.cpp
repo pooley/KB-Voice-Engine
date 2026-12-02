@@ -424,7 +424,7 @@ ReadResult read(std::string_view text, const EngineParams& base) {
         NamedPreset preset{cleaned, base};
         std::vector<bool> seen(table.size(), false);
         for (const auto& member : params->members) {
-            const Parameter* p = findParameter(member.first.c_str());
+            const Parameter* p = findParameterOrAlias(member.first.c_str());  // ancien identifiant compris
             if (!p) {
                 r.issues.push_back({Warning::UnknownParameter, k, member.first});
                 continue;

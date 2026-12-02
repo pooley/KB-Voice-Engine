@@ -161,6 +161,12 @@ kbve::EngineParams readParams(obs_data_t *settings)
 {
 	kbve::EngineParams e = kbve::presets::klubbotOriginal();
 	for (const kbve::Parameter &p : kbve::parameters()) {
+		// Réglage renommé depuis : une scène enregistrée avant le renommage le porte sous son ancien nom.
+		const char *key = p.id;
+		if (!obs_data_has_user_value(settings, p.id))
+			for (const kbve::ParameterAlias &a : kbve::kParameterAliases)
+				if (std::strcmp(a.id, p.id) == 0 && obs_data_has_user_value(settings, a.oldId))
+					key = a.oldId;
 		double v;
 		if (std::strcmp(p.id, kNotesId) == 0) {
 			unsigned mask = 0;
@@ -169,11 +175,11 @@ kbve::EngineParams readParams(obs_data_t *settings)
 					mask |= 1u << k;
 			v = mask;
 		} else if (p.kind == kbve::Parameter::Kind::Toggle) {
-			v = obs_data_get_bool(settings, p.id) ? 1.0 : 0.0;
+			v = obs_data_get_bool(settings, key) ? 1.0 : 0.0;
 		} else if (p.kind == kbve::Parameter::Kind::Integer) {
-			v = static_cast<double>(obs_data_get_int(settings, p.id));
+			v = static_cast<double>(obs_data_get_int(settings, key));
 		} else {
-			v = obs_data_get_double(settings, p.id);
+			v = obs_data_get_double(settings, key);
 		}
 		kbve::setParameter(e, p, v);
 	}

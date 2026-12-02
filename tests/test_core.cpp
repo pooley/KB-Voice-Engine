@@ -1313,6 +1313,52 @@ void testContinuity() {
     CHECK(kbve::presets::findPreset(kbve::presets::kDefaultPresetId) != nullptr);
 }
 
+void testParameterNumbers() {
+    // Numéros figés (tests/parameter_ids.inc) : un hôte VST3 enregistre l'automatisation par numéro. Chaque réglage
+    // garde le sien, aucun n'est réutilisé, 1 à 99 restent aux réglages propres aux hôtes. Un réglage ajouté doit
+    // recevoir le sien dans la liste : un choix conscient, pas un numéro tiré de sa place dans la table.
+    struct Frozen {
+        const char* id;
+        std::uint32_t number;
+    };
+    static const Frozen frozen[] = {
+#include "parameter_ids.inc"
+    };
+    const auto& table = kbve::parameters();
+    CHECK(std::size(frozen) == table.size());
+    bool frozenOk = true, unique = true, found = true;
+    for (const auto& p : table) {
+        const Frozen* f = nullptr;
+        for (const Frozen& x : frozen)
+            if (std::strcmp(x.id, p.id) == 0) f = &x;
+        if (f == nullptr || f->number != p.number || p.number < 100) {
+            frozenOk = false;
+            std::fprintf(stderr, "   (numéro de %s : %u, figé : %u)\n", p.id, p.number, f ? f->number : 0u);
+        }
+        for (const auto& q : table)
+            if (&q != &p && q.number == p.number) unique = false;
+        if (kbve::findParameterByNumber(p.number) != &p) found = false;
+    }
+    CHECK(frozenOk);
+    CHECK(unique);
+    CHECK(found);
+    CHECK(kbve::findParameterByNumber(0) == nullptr && kbve::findParameterByNumber(1) == nullptr);
+
+    // Alias : chaque ancien identifiant mène à un réglage actuel, et n'est le nom d'aucun réglage actuel.
+    const kbve::ParameterAlias* aliases = kbve::kParameterAliases.data();
+    for (std::size_t k = 0; k != kbve::kParameterAliases.size(); ++k) {
+        CHECK(kbve::findParameter(aliases[k].oldId) == nullptr);
+        CHECK(kbve::findParameterOrAlias(aliases[k].oldId) != nullptr);
+    }
+    // Résolution, sur une table d'essai : renommages successifs suivis, identifiant actuel ou inconnu rendu tel quel.
+    const kbve::ParameterAlias trial[] = {{"pitch.semitones", "pitch.transpose"}, {"pitch.transpose", "pitch.shift"}};
+    CHECK(std::strcmp(kbve::currentParameterId("pitch.semitones", trial, 2), "pitch.shift") == 0);
+    CHECK(std::strcmp(kbve::currentParameterId("pitch.transpose", trial, 2), "pitch.shift") == 0);
+    CHECK(std::strcmp(kbve::currentParameterId("pitch.shift", trial, 2), "pitch.shift") == 0);
+    CHECK(std::strcmp(kbve::currentParameterId("inconnu", trial, 2), "inconnu") == 0);
+    CHECK(kbve::findParameterOrAlias("pitch.shift") == kbve::findParameter("pitch.shift"));
+}
+
 void testRegistry() {
     // Le registre des modules est la seule liste : la chaîne du moteur suit son ordre, module par module ; les étages en
     // dérivent ; chaque module a son réglage « .enabled » dans la table, dans le même ordre, et c'est bien le même
@@ -1700,6 +1746,7 @@ int main(int argc, char** argv) {
     testRobustness();
     testContinuity();
     testRegistry();
+    testParameterNumbers();
     testSampleRates();
     testPitchOnsetLevel();
     testMultichannel();
