@@ -40,7 +40,12 @@ ctest --test-dir build/vst3 -C Release
   d'administrateur).
 - Après chaque compilation, le `validator` du SDK vérifie le plugin ; `ctest` le relance, ainsi que les tests du
   plugin (`tests/test_vst3.cpp`) : réglages vus par l'hôte, rendu identique au moteur seul au bit près
-  (automatisation au milieu d'un bloc, contournement, mono et stéréo), état relu tel quel.
+  (automatisation au milieu d'un bloc, contournement, mono et stéréo), état relu tel quel ; et le banc d'hôte
+  (`tests/test_host.cpp`), qui charge le vrai paquet compilé comme un logiciel audio : fabrique, branchement du
+  traitement et du contrôleur, son identique au moteur seul, mesures passées par l'échange de données de l'hôte,
+  état relu par une autre instance.
+- L'intégration continue (GitHub Actions, tâche « Windows (VST3) ») fait tout cela à chaque envoi et garde le
+  plugin compilé quatorze jours (artefact `KB-Voice-Engine-vst3-windows-x64`) : de quoi l'essayer sans compiler.
 
 ## Identité
 

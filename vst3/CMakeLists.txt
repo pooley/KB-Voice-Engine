@@ -99,3 +99,23 @@ add_executable(kbve_vst3_tests tests/test_vst3.cpp
 target_link_libraries(kbve_vst3_tests PRIVATE kbve_vst3_impl sdk_hosting)
 set_source_files_properties(tests/test_vst3.cpp PROPERTIES COMPILE_OPTIONS "${_kbve_strict}")
 add_test(NAME kbve_vst3 COMMAND kbve_vst3_tests)
+
+# Banc d'hôte : le vrai paquet compilé, chargé comme par un logiciel audio (fabrique, branchement, son, échange de
+# données de l'hôte, état). Avec les fichiers d'hôte du SDK qu'aucune de ses bibliothèques ne compile.
+set(_kbve_host_sources tests/test_host.cpp
+  "${vst3sdk_SOURCE_DIR}/public.sdk/source/common/memorystream.cpp"
+  "${vst3sdk_SOURCE_DIR}/public.sdk/source/vst/hosting/hostdataexchangehandler.cpp"
+)
+if(WIN32)
+  list(APPEND _kbve_host_sources "${vst3sdk_SOURCE_DIR}/public.sdk/source/vst/hosting/module_win32.cpp")
+elseif(APPLE)
+  list(APPEND _kbve_host_sources "${vst3sdk_SOURCE_DIR}/public.sdk/source/vst/hosting/module_mac.mm")
+else()
+  list(APPEND _kbve_host_sources "${vst3sdk_SOURCE_DIR}/public.sdk/source/vst/hosting/module_linux.cpp")
+endif()
+add_executable(kbve_vst3_host_tests ${_kbve_host_sources})
+target_include_directories(kbve_vst3_host_tests PRIVATE src)
+target_link_libraries(kbve_vst3_host_tests PRIVATE sdk_hosting kbve_core)
+set_source_files_properties(tests/test_host.cpp PROPERTIES COMPILE_OPTIONS "${_kbve_strict}")
+add_dependencies(kbve_vst3_host_tests kbve_vst3)
+add_test(NAME kbve_vst3_host COMMAND kbve_vst3_host_tests "${_kbve_package}")
