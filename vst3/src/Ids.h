@@ -1,0 +1,17 @@
+#pragma once
+// Identité du plugin VST3 de KB Voice Engine.
+#include "pluginterfaces/base/funknown.h"
+
+namespace kbve::vst3 {
+
+// Identifiants de classe, fixés pour toujours : un logiciel audio retrouve par eux le plugin d'un projet enregistré.
+// Ne jamais les changer.
+static const Steinberg::FUID kProcessorUID(0xEA0B86ED, 0x20794C11, 0x9AC3C1C5, 0xC066A7F5);
+static const Steinberg::FUID kControllerUID(0x19FDF218, 0xC3844934, 0x8E6D3733, 0xB871155D);
+
+}  // namespace kbve::vst3
+
+// Ce que le logiciel audio affiche (chaînes littérales : les macros de la fabrique du SDK les attendent ainsi).
+#define KBVE_VST3_NAME "KB Voice Engine"
+#define KBVE_VST3_VENDOR "KB Voice Engine"
+#define KBVE_VST3_URL "https://github.com/pooley/KB-Voice-Engine"

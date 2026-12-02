@@ -133,6 +133,7 @@ les tests et la compilation sont décrits dans **[docs/architecture.md](docs/arc
 | [`locale/`](locale/) | textes affichés, communs à tous les hôtes (français, anglais) | MIT |
 | [`docs/`](docs/) | les presets, les effets, l'architecture, la roadmap, images du panneau | MIT |
 | [`obs/`](obs/) | filtre audio OBS natif et son panneau d'affichage | GPL v2 ou ultérieure |
+| [`vst3/`](vst3/) | plugin VST3 (en construction pour la version 0.3.0) | MIT |
 
 Tout le dépôt est sous licence MIT ([LICENSE](LICENSE)), sauf `obs/`, sous GPL v2 ou ultérieure
 ([obs/LICENSE](obs/LICENSE)) parce qu'il s'appuie sur libobs.

@@ -13,6 +13,7 @@ autour de ce cœur : le filtre OBS aujourd'hui, le plugin VST3 demain.
 | [`core/`](../core/) | le moteur : les onze modules, la chaîne, la table des réglages, les presets d'usine, le format `.kbvoice`, les files de mesures | MIT |
 | [`viz/`](../viz/) | les vues des modules, dessinées sur une surface abstraite (chaque hôte fournit la sienne), et la chaîne d'ombre qui les alimente | MIT |
 | [`obs/`](../obs/) | le filtre OBS : fenêtre des réglages, presets personnels, panneau d'affichage (Qt) | GPL v2 ou ultérieure |
+| [`vst3/`](../vst3/) | le plugin VST3 (en construction, version 0.3.0) | MIT |
 | [`cli/`](../cli/) | `kbve-render` : traite un fichier WAV avec le moteur | MIT |
 | [`tests/`](../tests/) | tests du cœur et des vues | MIT |
 | [`locale/`](../locale/) | les textes affichés, communs à tous les hôtes, en français et en anglais | MIT |
@@ -139,6 +140,9 @@ ctest --test-dir build
 ```
 
 L'option `-DKBVE_WARNINGS_AS_ERRORS=ON` traite les avertissements en erreurs, comme l'intégration continue.
+
+Le plugin VST3 se construit avec l'option `-DKBVE_BUILD_VST3=ON` (CMake 3.25 ou plus récent, configuration
+Release) : voir [vst3/README.md](../vst3/README.md).
 
 Le filtre OBS se construit à part : voir [obs/README.md](../obs/README.md). Son banc de test se compile avec l'option
 `-DKBVE_BUILD_OBS_HARNESS=ON` (voir [obs/tests/harness](../obs/tests/harness)).
