@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <vector>
 
 #include "kbve/Module.h"
@@ -31,9 +32,15 @@ struct DelayParams {
 class Delay final : public Module {
 public:
     const char* id() const noexcept override { return "delay"; }
+    static constexpr double kMinTimeMs = 20.0;
     static constexpr double kMaxTimeMs = 2000.0;
 
     void setParams(const DelayParams& params) noexcept;
+
+    /// Temps entre deux répétitions, en secondes (le réglage ramené à 20..2000 ms).
+    static double periodSeconds(const DelayParams& params) noexcept {
+        return std::clamp(params.timeMs, kMinTimeMs, kMaxTimeMs) * 0.001;
+    }
 
     void prepare(const ProcessSpec& spec) override;
     void reset() noexcept override;

@@ -35,7 +35,7 @@ void DeEsser::prepare(const ProcessSpec& spec) {
 
 void DeEsser::reset() noexcept {
     frequency_.snap(params_.frequencyHz);
-    detector_.design(Biquad::Type::HighPass, sampleRate_, frequency_.current(), kQ);
+    designDetector(detector_, sampleRate_, frequency_.current());
     detector_.reset();
     for (Biquad& b : shelves_) b.reset();
     blockPeak_ = 0.0;
@@ -68,7 +68,7 @@ void DeEsser::controlStep() noexcept {
     if (frequency_.current() != frequency_.target()) {
         // Fréquence qui glisse : détection et étagères suivent, tranche par tranche ; arrivée exacte sur la cible.
         frequency_.nextSettled();
-        detector_.design(Biquad::Type::HighPass, sampleRate_, frequency_.current(), kQ);
+        designDetector(detector_, sampleRate_, frequency_.current());
         redesign = true;
     }
     const double target = reductionFor(20.0 * std::log10(blockPeak_ + 1e-12), params_);

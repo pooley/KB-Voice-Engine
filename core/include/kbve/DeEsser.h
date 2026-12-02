@@ -44,6 +44,10 @@ public:
     void reset() noexcept override;
     void process(float* const* channels, int numChannels, int numFrames) noexcept override;
 
+    /// Passe-haut de détection de la bande des sifflantes, à la fréquence donnée (les vues mesurent la même bande).
+    static void designDetector(Biquad& filter, double sampleRate, double frequencyHz) noexcept {
+        filter.design(Biquad::Type::HighPass, sampleRate, frequencyHz, kDetectorQ);
+    }
     /// Réduction statique (dB, ≥ 0) pour une crête de la bande des sifflantes (dB).
     static double reductionFor(double bandPeakDb, const DeEsserParams& params) noexcept;
     /// Réduction appliquée en ce moment (dB, ≥ 0).

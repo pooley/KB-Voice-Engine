@@ -36,7 +36,7 @@ void EchoView::compute(int which, const EngineParams& params) {
     Delay delay;
     delay.setParams(params.delay);
     delay.prepare({sampleRate_, kBlock, 1});
-    const double period = std::clamp(params.delay.timeMs, 20.0, Delay::kMaxTimeMs) * 0.001;
+    const double period = Delay::periodSeconds(params.delay);
     const auto step = static_cast<std::size_t>(std::lround(period * sampleRate_));
     const std::size_t total = static_cast<std::size_t>(kComputeSeconds * sampleRate_) + step;
     std::vector<float> x(total, 0.0f);

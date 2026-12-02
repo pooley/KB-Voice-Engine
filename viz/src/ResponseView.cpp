@@ -4,6 +4,7 @@
 #include "Draw.h"
 #include "Format.h"
 #include "kbve/Parameters.h"
+#include "kbve/Resonator.h"
 #include "kbve/viz/ModuleViews.h"
 
 namespace kbve::viz {
@@ -20,12 +21,9 @@ double toDb(double power) {
     return 10.0 * std::log10(power + 1e-20);
 }
 
-/// Durée pendant laquelle les résonances sonnent (ms, jusqu'à -60 dB).
+/// Durée pendant laquelle les résonances sonnent (ms, jusqu'à -60 dB) : la formule du module.
 double ringMsOf(const EngineParams& p) {
-    const ResonatorParams& r = p.resonator;
-    if (!p.resonatorEnabled || r.feedback <= 0.001 || r.frequencyHz <= 0.0) return 0.0;
-    const double period = r.oddHarmonics ? 1.0 / (2.0 * r.frequencyHz) : 1.0 / r.frequencyHz;  // tour de boucle
-    return 1000.0 * period * std::log(1000.0) / -std::log(std::min(r.feedback, 0.999));
+    return p.resonatorEnabled ? 1000.0 * Resonator::ringSeconds(p.resonator) : 0.0;
 }
 
 /// Repère d'une fréquence de coupure : trait vertical discret et petit triangle sur l'axe.

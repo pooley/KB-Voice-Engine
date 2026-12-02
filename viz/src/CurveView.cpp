@@ -3,6 +3,7 @@
 
 #include "Draw.h"
 #include "Format.h"
+#include "kbve/Saturator.h"
 #include "kbve/viz/ModuleViews.h"
 
 namespace kbve::viz {
@@ -15,13 +16,7 @@ constexpr double kNoKnee = 1e9;
 }  // namespace
 
 double CurveView::shape(const EngineParams& p, double x) noexcept {
-    if (!p.saturatorEnabled) return x;
-    const SaturatorParams& s = p.saturator;
-    const double drive = std::pow(10.0, std::clamp(s.driveDb, 0.0, 36.0) / 20.0);
-    const double bias = 0.5 * std::clamp(s.asymmetry, 0.0, 1.0);
-    const double mix = std::clamp(s.mix, 0.0, 1.0);
-    const double wet = std::pow(10.0, s.outputDb / 20.0) * (std::tanh(drive * x + bias) - std::tanh(bias));
-    return (1.0 - mix) * x + mix * wet;
+    return p.saturatorEnabled ? Saturator::transfer(p.saturator, x) : x;  // la courbe même du module
 }
 
 double CurveView::knee(int side) const noexcept {

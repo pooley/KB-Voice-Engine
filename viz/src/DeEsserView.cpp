@@ -59,7 +59,7 @@ void DeEsserView::refresh(const ShadowChain& chain) {
                 voiced[i] = 10.0 * std::log10(sum / static_cast<double>(step_) + 1e-20) > ShadowChain::kVoiceDb;
             }
         Biquad band;
-        band.design(Biquad::Type::HighPass, sampleRate_, hz, DeEsser::kDetectorQ);
+        DeEsser::designDetector(band, sampleRate_, hz);
         for (std::size_t i = 0; i < count; ++i) {
             float peak = 0.0f;
             for (std::size_t j = 0; j < static_cast<std::size_t>(step_); ++j)

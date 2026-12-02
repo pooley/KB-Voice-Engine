@@ -84,6 +84,11 @@ réglages d'ensemble : intensité (mélange avec la voix d'origine) et volume.
 Les vues (`viz/`) ne connaissent pas Qt : elles dessinent sur une surface abstraite (`Canvas.h`), et chaque hôte
 fournit la sienne. Le panneau d'OBS la dessine avec Qt ; le plugin VST3 reprendra les mêmes vues.
 
+Quand une vue dessine une formule d'un module (la courbe de la saturation, la porteuse du modulateur en anneau, les
+niveaux du bitcrusher, la durée des résonances, le temps de l'écho, la bande des sifflantes du de-esser), elle appelle
+la fonction publique du module, celle que le moteur utilise lui-même : rien n'est recopié, la vue ne peut pas
+s'écarter du son.
+
 La chaîne d'ombre (`ShadowChain.h`) garde les dernières secondes de la voix d'entrée et les passe dans deux copies du
 moteur : l'une avec les valeurs enregistrées du preset, l'autre avec le réglage en cours. Le signal est gardé après
 chaque module : une vue montre ce qui entre dans son module et ce qui en sort, calculé par le code même du moteur.

@@ -21,7 +21,7 @@ double onePole(double hz, double sampleRate) {
 
 void Delay::setParams(const DelayParams& params) noexcept {
     params_ = params;
-    time_.setTarget(std::clamp(params.timeMs, 20.0, kMaxTimeMs) * 0.001 * sampleRate_);
+    time_.setTarget(periodSeconds(params) * sampleRate_);
     feedback_.setTarget(std::clamp(params.feedback, 0.0, kMaxFeedback));
     mix_.setTarget(std::clamp(params.mix, 0.0, 1.0));
     pingPong_.setTarget(params.pingPong ? 1.0 : 0.0);

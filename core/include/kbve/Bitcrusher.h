@@ -1,4 +1,5 @@
 #pragma once
+#include <cmath>
 #include <limits>
 #include <vector>
 
@@ -22,6 +23,11 @@ class Bitcrusher final : public Module {
 public:
     const char* id() const noexcept override { return "bitcrusher"; }
     void setParams(const BitcrusherParams& params) noexcept;
+
+    /// Écart entre deux niveaux de quantification, sur [-1, 1], pour une résolution en bits.
+    static double quantizationStep(double bits) noexcept { return std::exp2(1.0 - bits); }
+    /// Nombre de niveaux de quantification sur [-1, 1] pour une résolution en bits.
+    static double levelCount(double bits) noexcept { return std::exp2(bits); }
 
     void prepare(const ProcessSpec& spec) override;
     void reset() noexcept override;

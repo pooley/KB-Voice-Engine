@@ -3,12 +3,13 @@
 
 #include "Draw.h"
 #include "Format.h"
+#include "kbve/Bitcrusher.h"
+#include "kbve/RingModulator.h"
 #include "kbve/viz/ModuleViews.h"
 
 namespace kbve::viz {
 
 namespace {
-constexpr double kTwoPi = 6.28318530717958647692;
 constexpr double kPhraseSeconds = 2.5;  // la fenêtre parcourt en boucle les dernières secondes de voix
 
 /// Plus grande valeur absolue, au moins `floor` (pas d'échelle démesurée sur un silence).
@@ -36,8 +37,7 @@ void ScopeView::prepare(double sampleRate) {
 
 double ScopeView::carrier(int which, double phaseCycles) const noexcept {
     const RingModulatorParams& r = (which == 0 ? initial() : current()).ringModulator;
-    const double s = std::sin(kTwoPi * phaseCycles);
-    return r.bias + (1.0 - std::fabs(r.rectify)) * s + r.rectify * std::fabs(s);
+    return RingModulator::carrier(phaseCycles, r.bias, r.rectify);  // la porteuse même du module
 }
 
 void ScopeView::refresh(const ShadowChain& chain) {
@@ -107,7 +107,8 @@ std::vector<Metric> ScopeView::metrics(const ViewLabels& l) const {
 
 std::string ScopeView::description(const ViewLabels& l) const {
     if (kind_ == Kind::RingModulator) return current().ringModulator.trackRatio > 0.0 ? l.ringTrackText : l.ringFixedText;
-    return format::fill(l.crushText, format::number(std::round(std::exp2(current().bitcrusher.bits)), 0, false, l.decimal));
+    return format::fill(l.crushText,
+                        format::number(std::round(Bitcrusher::levelCount(current().bitcrusher.bits)), 0, false, l.decimal));
 }
 
 float ScopeView::leftMargin(Canvas& c, const ViewLabels& l) const {
@@ -178,7 +179,7 @@ void ScopeView::drawPlot(Canvas& c, float left, float top, float right, float bo
     const float mid = 0.5f * (top + plotBottom), half = 0.5f * (plotBottom - top);
     c.line({left, mid}, {right, mid}, t.grid, 1.0f);
     if (moduleOn("bitcrusher")) {
-        const double step = std::exp2(1.0 - current().bitcrusher.bits);
+        const double step = Bitcrusher::quantizationStep(current().bitcrusher.bits);
         if (2.0 * scale / step <= 40.0)
             for (double v = step; v < scale; v += step)
                 for (double s : {v, -v}) {

@@ -34,6 +34,16 @@ public:
     /// Nouveaux réglages, rejoints en douceur (fil audio, entre deux process()).
     void setParams(const ResonatorParams& params) noexcept;
 
+    /// Durée d'un tour de boucle, en échantillons : une période de `frequencyHz`, une demi-période en harmoniques
+    /// impaires (la boucle est alors inversée). Avec sampleRate = 1, en secondes.
+    static double loopSamples(double frequencyHz, bool oddHarmonics, double sampleRate) noexcept {
+        const double period = sampleRate / frequencyHz;
+        return oddHarmonics ? 0.5 * period : period;
+    }
+    /// Durée pendant laquelle les résonances sonnent, en secondes : jusqu'à ce qu'elles soient descendues de 60 dB.
+    /// 0 sans résonance (renvoi ou fréquence nuls).
+    static double ringSeconds(const ResonatorParams& params) noexcept;
+
     void prepare(const ProcessSpec& spec) override;
     void reset() noexcept override;
     void process(float* const* channels, int numChannels, int numFrames) noexcept override;

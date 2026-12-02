@@ -7,7 +7,6 @@
 namespace kbve {
 
 namespace {
-constexpr double kTwoPi = 6.283185307179586476925286766559;
 constexpr double kSmoothingSeconds = 0.02;  // transition des réglages : 20 ms, sans clic
 constexpr double kHighPassHz = 15.0;        // passe-haut de sortie (Butterworth, ordre 2)
 constexpr double kButterworthQ = 0.70710678118654752440;
@@ -63,14 +62,12 @@ void RingModulator::process(float* const* channels, int numChannels, int numFram
         const double rectify = rectify_.next();
         const double quarterSpread = 0.25 * spread_.next();  // en cycles : spread × 90°
         const auto mix = static_cast<float>(mix_.nextSettled());
-        const double sineGain = 1.0 - std::abs(rectify);
         for (int c = 0; c < nch; ++c) {
             // Mono : pas de déphasage. Sinon canaux pairs (L) en avance, impairs (R) en retard.
             const double offset = nch == 1 ? 0.0 : (c % 2 == 0 ? quarterSpread : -quarterSpread);
-            const double s = std::sin(kTwoPi * (phase_ + offset));
-            const double carrier = bias + sineGain * s + rectify * std::abs(s);
+            const double wave = carrier(phase_ + offset, bias, rectify);
             const float x = channels[c][i];
-            const float wet = highPasses_[static_cast<std::size_t>(c)].process(static_cast<float>(x * carrier));
+            const float wet = highPasses_[static_cast<std::size_t>(c)].process(static_cast<float>(x * wave));
             channels[c][i] = x + mix * (wet - x);
         }
         phase_ += increment;

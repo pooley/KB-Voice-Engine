@@ -11,6 +11,13 @@ constexpr double kSmoothingSeconds = 0.02;  // transition des réglages : 20 ms,
 constexpr double kMinDelay = 2.0;           // l'interpolation lit jusqu'à 1 pas en avant du retard entier
 }  // namespace
 
+double Resonator::ringSeconds(const ResonatorParams& params) noexcept {
+    if (params.feedback <= 0.001 || params.frequencyHz <= 0.0) return 0.0;
+    // Chaque tour de boucle multiplie les résonances par le renvoi : -60 dB après ln(1000) / -ln(renvoi) tours.
+    const double loop = loopSamples(params.frequencyHz, params.oddHarmonics, 1.0);
+    return loop * std::log(1000.0) / -std::log(std::min(params.feedback, 0.999));
+}
+
 void Resonator::setParams(const ResonatorParams& params) noexcept {
     params_ = params;
     frequency_.setTarget(std::max(kMinFrequencyHz, params.frequencyHz));
@@ -49,8 +56,7 @@ void Resonator::process(float* const* channels, int numChannels, int numFrames) 
             if (dry_.target() == 1.0 && wet_.target() == 0.0) continue;  // coupé : la voix telle quelle
             restart();
         }
-        const double period = sampleRate_ / frequency_.next();
-        const double delay = std::clamp(odd ? 0.5 * period : period, kMinDelay, maxDelay_);
+        const double delay = std::clamp(loopSamples(frequency_.next(), odd, sampleRate_), kMinDelay, maxDelay_);
         const auto feedback = static_cast<float>(odd ? -feedback_.next() : feedback_.next());
         const auto dry = static_cast<float>(dry_.nextSettled());
         const auto wet = static_cast<float>(wet_.nextSettled());

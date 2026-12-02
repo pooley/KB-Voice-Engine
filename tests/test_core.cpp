@@ -2103,6 +2103,109 @@ void testSwitchesWithoutClick() {
                                static_cast<int>(0.1 * kRate));
 }
 
+void testModuleFormulas() {
+    // Formules des modules, publiques pour les vues (qui les appellent au lieu de les recopier) : elles décrivent ce
+    // que le module fait vraiment.
+    const auto near = [](double a, double b, double tolerance) { return std::fabs(a - b) <= tolerance; };
+
+    // Saturation : la courbe. Repères, puis le module sur une sinusoïde : même niveau que la courbe appliquée.
+    kbve::SaturatorParams sat;
+    sat.driveDb = 0.0;
+    sat.asymmetry = 0.0;
+    sat.outputDb = 0.0;
+    sat.mix = 1.0;
+    CHECK(near(kbve::Saturator::transfer(sat, 0.5), std::tanh(0.5), 1e-12));
+    sat.asymmetry = 1.0;
+    CHECK(kbve::Saturator::transfer(sat, 0.0) == 0.0);  // centrée : le silence reste un silence
+    sat.mix = 0.0;
+    CHECK(kbve::Saturator::transfer(sat, 0.3) == 0.3);
+    CHECK(near(kbve::Saturator::driveGain(20.0), 10.0, 1e-12) && kbve::Saturator::driveGain(99.0) == kbve::Saturator::driveGain(36.0));
+    sat.driveDb = 12.0;
+    sat.asymmetry = 0.0;
+    sat.mix = 1.0;
+    {
+        const int frames = 8192;
+        const Signal in = sine(1, frames, 1000.0, 0.5);
+        const Signal out = renderSwitch<kbve::Saturator>(sat, sat, -1, in, 512);
+        double curve = 0.0, module = 0.0;
+        for (int i = frames / 2; i < frames; ++i) {
+            const double y = kbve::Saturator::transfer(sat, in[0][static_cast<std::size_t>(i)]);
+            curve += y * y;
+            module += static_cast<double>(out[0][static_cast<std::size_t>(i)]) * out[0][static_cast<std::size_t>(i)];
+        }
+        CHECK(near(10.0 * std::log10(module / curve), 0.0, 0.2));
+    }
+
+    // Modulateur en anneau : la porteuse, sinus pur, redressé ou décalé.
+    CHECK(near(kbve::RingModulator::carrier(0.25, 0.0, 0.0), 1.0, 1e-12));
+    CHECK(near(kbve::RingModulator::carrier(0.75, 0.0, 0.0), -1.0, 1e-12));
+    CHECK(near(kbve::RingModulator::carrier(0.75, 0.0, 1.0), 1.0, 1e-12));   // redressé : toujours positif
+    CHECK(near(kbve::RingModulator::carrier(0.25, 0.0, -1.0), -1.0, 1e-12)); // inversé : toujours négatif
+    CHECK(near(kbve::RingModulator::carrier(0.0, 0.5, 0.0), 0.5, 1e-12));    // biais : décalage
+
+    // Bitcrusher : sans maintien (cadence au moins égale à celle du son), chaque sortie tombe sur un niveau.
+    CHECK(kbve::Bitcrusher::quantizationStep(1.0) == 1.0 && kbve::Bitcrusher::levelCount(3.0) == 8.0);
+    {
+        kbve::BitcrusherParams crush;
+        crush.rateHz = 2.0 * kRate;
+        crush.bits = 3.0;
+        const double step = kbve::Bitcrusher::quantizationStep(crush.bits);
+        const Signal out = renderSwitch<kbve::Bitcrusher>(crush, crush, -1, sine(1, 2048, 440.0, 0.8), 512);
+        bool onLevels = true;
+        for (std::size_t i = 1; i < out[0].size(); ++i) {
+            const double k = out[0][i] / step;
+            onLevels = onLevels && near(k, std::round(k), 1e-6);
+        }
+        CHECK(onLevels);
+    }
+
+    // Résonateur : une impulsion sonne aussi longtemps que la formule le dit (jusqu'à -60 dB), à un tour de boucle
+    // près ; en harmoniques impaires, la boucle est deux fois plus courte. 441 Hz : une boucle d'un nombre entier
+    // d'échantillons (100 ou 50), que l'interpolation du retard n'adoucit pas d'un tour à l'autre.
+    for (bool odd : {false, true}) {
+        kbve::ResonatorParams res;
+        res.frequencyHz = 441.0;
+        res.oddHarmonics = odd;
+        res.feedback = 0.9;
+        res.dry = 0.0;
+        res.wet = 1.0;
+        const double ring = kbve::Resonator::ringSeconds(res);
+        const double loop = kbve::Resonator::loopSamples(res.frequencyHz, odd, 1.0);
+        CHECK(near(loop * kRate, odd ? 50.0 : 100.0, 1e-9));
+        Signal impulse(1, std::vector<float>(static_cast<std::size_t>(kRate), 0.0f));
+        impulse[0][0] = 1.0f;
+        const Signal out = renderSwitch<kbve::Resonator>(res, res, -1, impulse, 512);
+        double peak = 0.0;
+        for (float v : out[0]) peak = std::max(peak, static_cast<double>(std::fabs(v)));
+        std::size_t last = 0;
+        for (std::size_t i = 0; i < out[0].size(); ++i)
+            if (std::fabs(out[0][i]) >= 1e-3 * peak) last = i;
+        const bool rings = near(static_cast<double>(last) / kRate, ring, 1.5 * loop);
+        CHECK(rings);
+        if (!rings) std::fprintf(stderr, "   (résonance : %.4f s mesurées, %.4f s par la formule)\n", static_cast<double>(last) / kRate, ring);
+    }
+    kbve::ResonatorParams silent;
+    silent.feedback = 0.0;
+    CHECK(kbve::Resonator::ringSeconds(silent) == 0.0);
+
+    // Écho : la première répétition arrive après le temps de la formule (ramené à 20..2000 ms).
+    kbve::DelayParams echo;
+    echo.timeMs = 5.0;
+    CHECK(near(kbve::Delay::periodSeconds(echo), 0.02, 1e-15));
+    echo.timeMs = 9000.0;
+    CHECK(near(kbve::Delay::periodSeconds(echo), 2.0, 1e-15));
+    echo.timeMs = 100.0;
+    echo.feedback = 0.0;
+    echo.mix = 1.0;
+    {
+        Signal impulse(1, std::vector<float>(static_cast<std::size_t>(0.2 * kRate), 0.0f));
+        impulse[0][0] = 1.0f;
+        const Signal out = renderSwitch<kbve::Delay>(echo, echo, -1, impulse, 512);
+        const auto first = std::max_element(out[0].begin() + 1, out[0].end()) - out[0].begin();
+        CHECK(first == std::lround(kbve::Delay::periodSeconds(echo) * kRate));
+    }
+}
+
 struct Golden {
     const char* id;
     int rate;
@@ -2182,6 +2285,7 @@ int main(int argc, char** argv) {
     testMultichannel();
     testRestingModules();
     testSwitchesWithoutClick();
+    testModuleFormulas();
     testGoldenPresets(printGolden);
     if (g_failures == 0) std::printf("Tous les tests passent (%d vérifications).\n", g_checks);
     else std::fprintf(stderr, "%d échec(s) sur %d vérifications.\n", g_failures, g_checks);

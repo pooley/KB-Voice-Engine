@@ -26,10 +26,26 @@ double antialiasedTanh(double u1, double u0) {
 }
 }  // namespace
 
+double Saturator::driveGain(double driveDb) noexcept {
+    return std::pow(10.0, std::clamp(driveDb, 0.0, 36.0) / 20.0);
+}
+
+double Saturator::biasFor(double asymmetry) noexcept {
+    return 0.5 * std::clamp(asymmetry, 0.0, 1.0);
+}
+
+double Saturator::transfer(const SaturatorParams& params, double x) noexcept {
+    const double drive = driveGain(params.driveDb);
+    const double bias = biasFor(params.asymmetry);
+    const double mix = std::clamp(params.mix, 0.0, 1.0);
+    const double wet = std::pow(10.0, params.outputDb / 20.0) * (std::tanh(drive * x + bias) - std::tanh(bias));
+    return (1.0 - mix) * x + mix * wet;
+}
+
 void Saturator::setParams(const SaturatorParams& params) noexcept {
     params_ = params;
-    drive_.setTarget(std::pow(10.0, std::clamp(params.driveDb, 0.0, 36.0) / 20.0));
-    bias_.setTarget(0.5 * std::clamp(params.asymmetry, 0.0, 1.0));
+    drive_.setTarget(driveGain(params.driveDb));
+    bias_.setTarget(biasFor(params.asymmetry));
     mix_.setTarget(std::clamp(params.mix, 0.0, 1.0));
     output_.setTarget(std::pow(10.0, params.outputDb / 20.0));
 }

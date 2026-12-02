@@ -47,7 +47,7 @@ void Bitcrusher::process(float* const* channels, int numChannels, int numFrames)
         const double bits = bits_.next();
         if (bits != stepBits_) {  // pas de quantification sur [-1, 1], recalculé quand la résolution bouge
             stepBits_ = bits;
-            step_ = std::exp2(1.0 - bits);
+            step_ = quantizationStep(bits);
         }
         const double step = step_;
         const auto mix = static_cast<float>(mix_.nextSettled());

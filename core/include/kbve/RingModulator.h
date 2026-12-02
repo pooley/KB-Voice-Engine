@@ -1,4 +1,5 @@
 #pragma once
+#include <cmath>
 #include <vector>
 
 #include "kbve/Module.h"
@@ -40,6 +41,13 @@ public:
     const char* id() const noexcept override { return "ringmod"; }
     /// Nouveaux réglages, rejoints en douceur (fil audio, entre deux process()).
     void setParams(const RingModulatorParams& params) noexcept;
+
+    /// Porteuse à la phase `phaseCycles` (en cycles) : un sinus, plus le biais, redressé selon `rectify` (-1..1 ;
+    /// 1 : redressé, sinus toujours positif ; -1 : toujours négatif). C'est ce que le module multiplie avec la voix.
+    static double carrier(double phaseCycles, double bias, double rectify) noexcept {
+        const double s = std::sin(6.28318530717958647692 * phaseCycles);
+        return bias + (1.0 - std::abs(rectify)) * s + rectify * std::abs(s);
+    }
 
     /// Bus de hauteur : fondamentale de la voix (Hz, 0 = non voisée) pour chaque échantillon du bloc
     /// traité. Fourni par le moteur ; nullptr = porteuse fixe.
