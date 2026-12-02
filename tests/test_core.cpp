@@ -1468,20 +1468,45 @@ void testSampleRates() {
         CHECK_NEAR(best, 200.0 * std::exp2(4.0 / 12.0), 1.5);
     }
     // Chaque preset sort au même niveau à 44,1 et à 48 kHz (les presets sont réglés à 44,1 kHz, OBS tourne à 48), à
-    // 0,5 dB près. Écart connu : Alien, −1,1 dB à 48 kHz, dû au module de hauteur (formants décalés de −5 demi-tons et
-    // intonation amplifiée ; sans le module de hauteur, l'écart est nul) — à corriger avec le module de hauteur. Sa
-    // tolérance est plus large, pour qu'une aggravation se voie quand même.
+    // 0,5 dB près. Exception : Mur-E, dont la porteuse suit la voix au multiple 1. Le modulateur multiplie alors la voix
+    // par une porteuse de même fréquence, et le niveau dépend de leur phase relative : il varie de 0,7 dB selon
+    // l'instant où la voix commence, à une même fréquence d'échantillonnage (mesuré, avant comme après le correctif des
+    // marques de période). Sa tolérance couvre cette variation, et une aggravation se verrait quand même.
     bool sameLevels = true;
     for (const auto& p : kbve::presets::factoryPresets()) {
         const double a = levelDb(renderAt(p.make(), goldenSignal(44100.0, 66150), 441, 44100.0));
         const double b = levelDb(renderAt(p.make(), goldenSignal(48000.0, 72000), 480, 48000.0));
-        const double tolerance = std::strcmp(p.id, "alien") == 0 ? 1.5 : 0.5;
+        const double tolerance = std::strcmp(p.id, "mur_e") == 0 ? 1.0 : 0.5;
         if (std::fabs(a - b) > tolerance) {
             sameLevels = false;
             std::fprintf(stderr, "   (niveau de %s : %.2f dB à 44,1 kHz, %.2f dB à 48 kHz)\n", p.id, a, b);
         }
     }
     CHECK(sameLevels);
+}
+
+void testPitchOnsetLevel() {
+    // Formants descendus : un grain ne lit que 2 × (rapport des formants) périodes de la voix, et son niveau dépend de
+    // l'endroit du cycle où tombent les marques. La première marque d'un son voisé tombe sur la crête de la voix
+    // filtrée, toujours au même endroit du cycle : le niveau ne dépend plus de l'instant où la voix commence. Avant le
+    // correctif, à −12 demi-tons, il variait de 13 dB selon cet instant (5 dB à −5, le réglage d'Alien).
+    for (double formants : {-12.0, -5.0}) {
+        double lo = 1e9, hi = -1e9;
+        for (int ms = 0; ms <= 6; ++ms) {
+            kbve::Pitch pitch;
+            kbve::PitchParams p;
+            p.formantFollow = 0.0;
+            p.formantShiftSemitones = formants;
+            pitch.setParams(p);
+            Signal x = harmonicTone(1, static_cast<int>(1.5 * kRate), 150.0, 0.3);
+            x[0].insert(x[0].begin(), static_cast<std::size_t>(kRate * ms / 1000.0), 0.0f);
+            const double l = levelDb(render([&](kbve::Chain& c) { c.add(pitch); }, x, 512));
+            lo = std::min(lo, l);
+            hi = std::max(hi, l);
+        }
+        CHECK(hi - lo < 0.1);
+        if (hi - lo >= 0.1) std::fprintf(stderr, "   (formants %+.0f dt : niveau de %.2f à %.2f dB selon l'instant du début)\n", formants, lo, hi);
+    }
 }
 
 void testMultichannel() {
@@ -1676,6 +1701,7 @@ int main(int argc, char** argv) {
     testContinuity();
     testRegistry();
     testSampleRates();
+    testPitchOnsetLevel();
     testMultichannel();
     testRestingModules();
     testGoldenPresets(printGolden);

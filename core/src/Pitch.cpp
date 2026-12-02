@@ -219,9 +219,19 @@ void Pitch::placeMarks() noexcept {
                     nextPrediction_ = m + spacing;
                     continue;
                 }
-            } else {  // début de son voisé : crête de la voix filtrée autour de l'instant prévu
+            } else {
+                // Début de son voisé : crête de la voix filtrée sur une période entière (depuis une demi-période
+                // avant l'instant prévu, après la marque précédente), et non sur une fenêtre étroite autour de
+                // l'instant prévu. La marque tombe ainsi toujours au même endroit du cycle, quel que soit l'instant
+                // où la voix commence ; les suivantes la suivent en phase. Sinon, quand les formants descendent (un
+                // grain lit moins de deux périodes de la voix), le niveau dépendait de cet instant : jusqu'à 5 dB
+                // d'une phrase à l'autre pour des formants descendus de 5 demi-tons.
+                const double from = last != nullptr ? std::max(p - 0.5 * period, last->time + 1.0) : p - 0.5 * period;
+                const long long a = std::max(0LL, static_cast<long long>(std::ceil(from)));
+                const long long b = std::min(a + static_cast<long long>(std::floor(period)) - 1,
+                                             static_cast<long long>(std::floor(newest - 2.0)));
                 float best = -std::numeric_limits<float>::infinity();
-                for (long long k = k0; k <= k1; ++k) {
+                for (long long k = a; k <= b; ++k) {
                     const float v = signalAt(k);
                     if (v > best) {
                         best = v;
@@ -230,9 +240,9 @@ void Pitch::placeMarks() noexcept {
                 }
             }
         }
-        if (markCount_ > 0) {  // marques toujours croissantes, au moins une demi-période d'écart
+        if (markCount_ > 0) {  // marques toujours croissantes ; une demi-période d'écart au moins entre marques voisées
             const Mark& last = marks_[(markCount_ - 1) % kMarkSize];
-            m = std::max(m, last.time + 0.5 * period);
+            m = std::max(m, last.time + (last.voiced && pp.voiced ? 0.5 * period : 1.0));
         }
         marks_[markCount_ % kMarkSize] = Mark{m, period, pp.voiced};
         ++markCount_;

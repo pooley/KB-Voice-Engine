@@ -24,9 +24,10 @@ struct PitchParams {
 
 /// Hauteur : détection, correction, transposition à formants réglables.
 ///
-/// La transposition est pitch-synchrone (PSOLA). Des marques sont posées une fois par période de la voix :
-/// chacune là où la voix filtrée ressemble le plus à celle de la marque précédente, pour que les grains
-/// successifs restent en phase. Chaque grain de deux périodes est un fondu des deux marques qui encadrent
+/// La transposition est pitch-synchrone (PSOLA). Des marques sont posées une fois par période de la voix : la
+/// première d'un son voisé sur la crête de la voix filtrée (toujours au même endroit du cycle, quel que soit
+/// l'instant où la voix commence), les suivantes là où la voix filtrée ressemble le plus à celle de la marque
+/// précédente, pour que les grains successifs restent en phase. Chaque grain de deux périodes est un fondu des deux marques qui encadrent
 /// son instant (la voix évolue sans marches, donc sans les raies parasites des grains répétés), privé de
 /// sa moyenne (pas de grave parasite), et recopié au rythme de la nouvelle période. Lu plus vite ou plus lentement, le grain déplace en plus les
 /// formants : formantFollow = 1 les fait suivre la hauteur (comme une lecture accélérée), 0 les garde en place.

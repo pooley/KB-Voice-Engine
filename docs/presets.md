@@ -37,7 +37,7 @@ deviendront justes. Vous en avez amélioré une, ou réglé la vôtre ? Envoyez
 | Preset | Ce qu'on entend |
 |---|---|
 | **KlubBot Original** | La voix de KlubBot : synthétique, métallique et chantante. |
-| **KlubBot Clear** | La voix de KlubBot, plus claire, plus présente et plus chantante. |
+| **KlubBot Clear** | La voix de KlubBot, plus claire et plus présente. |
 | **Assistante douce** | Une assistante numérique, douce, lisse et un peu chantante. |
 | **Roger Roger** | Un fantassin robot à la voix fine, droite et hachée. |
 | **Centurion de chrome** | Un guerrier mécanique, grave, monocorde et bourdonnant. |

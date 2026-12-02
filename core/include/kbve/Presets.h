@@ -101,9 +101,10 @@ inline EngineParams klubbotOriginal() {
     return e;
 }
 
-/// KlubBot Clear : la voix de KlubBot, plus claire, plus présente et plus chantante. Réglée à l'oreille dans OBS à
-/// partir de KlubBot Original : intonation amplifiée, porteuse pure, résonance un peu plus marquée, et un filtre
-/// de bande large qui relève la présence et surtout les aigus (brillance), au même niveau que les autres voix.
+/// KlubBot Clear : la voix de KlubBot, plus claire et plus présente. Réglée à l'oreille dans OBS à partir de KlubBot
+/// Original : porteuse pure, résonance un peu plus marquée, et un filtre de bande large qui relève la présence et
+/// surtout les aigus (brillance), au même niveau que les autres voix. L'intonation reste celle d'Original (1) : celle
+/// qui était amplifiée (1,5) a été ramenée à l'oreille, dans OBS, en décembre 2026.
 inline EngineParams klubbotClear() {
     EngineParams e = klubbotOriginal();
     e.pitchEnabled = true;
@@ -119,7 +120,7 @@ inline EngineParams klubbotClear() {
     e.pitch.correction.snapMaxSemitones = 2.65;
     e.pitch.correction.smoothingMs = 50.0;
     e.pitch.correction.monotoneMidi = -1;
-    e.pitch.correction.intonation = 1.5;
+    e.pitch.correction.intonation = 1.0;
     e.pitch.correction.syllableGapMs = 0.0;
     e.compressorEnabled = true;
     e.compressor.amount = 1.0;

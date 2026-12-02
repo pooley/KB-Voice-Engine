@@ -307,6 +307,12 @@ Problème connu : Alien sort environ 1,1 dB plus bas à 48 kHz qu'à 44,1 kHz. 
   fenêtre sortie de la couche OBS (réglages grisés, « modifié », réglages rapides, presets personnels au format
   `.kbvoice`) ; lissage des réglages qui claquent quand on les bascule ; noms des presets d'usine traduisibles.
 
+- **Son, déjà corrigé pour cette version** :
+  - quand les formants descendent (Alien, Géant, Démon), le niveau ne dépend plus de l'instant où la voix commence :
+    il variait jusqu'à 5 dB d'une phrase à l'autre. La première marque de période d'un son voisé tombe désormais
+    sur la crête de la voix, toujours au même endroit du cycle. L'écart d'Alien entre 44,1 et 48 kHz disparaît ;
+  - KlubBot Clear garde l'intonation de KlubBot Original (1 au lieu de 1,5), retouchée à l'oreille dans OBS.
+
 - **Pourquoi** : utiliser le moteur dans n'importe quel logiciel audio. Un hôte VST3 compense la latence que le
   plugin lui déclare, ce qu'OBS ne fait pas.
 - **Déjà prêt** :
