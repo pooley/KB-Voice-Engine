@@ -14,6 +14,7 @@
 #include "Ids.h"
 #include "Parameters.h"
 #include "Processor.h"
+#include "Programs.h"
 #include "Texts.h"
 #include "kbve/ParameterValues.h"
 #include "kbve/Presets.h"
@@ -148,6 +149,8 @@ Signal renderEngine(const Signal& input, const std::vector<Point>& points) {
         while (next < points.size() && points[next].at <= position) {
             const Point& p = points[next++];
             if (p.id == kbve::vst3::kBypassId) bypass = p.value >= 0.5;
+            else if (p.id == kbve::vst3::kProgramId)
+                values = kbve::presets::factoryPresets()[static_cast<std::size_t>(kbve::vst3::presetIndex(p.value))].make();
             else if (p.id == kbve::kQuickPitch.number) quick.pitch = kbve::quickFromNormalized(kbve::kQuickPitch, p.value);
             else if (p.id == kbve::kQuickIntensity.number) quick.intensity = kbve::quickFromNormalized(kbve::kQuickIntensity, p.value);
             else if (p.id == kbve::kQuickVolume.number) quick.volume = kbve::quickFromNormalized(kbve::kQuickVolume, p.value);
@@ -181,17 +184,19 @@ void testParameters() {
     IPtr<kbve::vst3::Controller> controller = owned(new kbve::vst3::Controller);
     CHECK(controller->initialize(nullptr) == kResultOk);
     const int32 count = controller->getParameterCount();
-    CHECK(count == 1 + 3 + static_cast<int32>(kbve::parameters().size()) - 1);
+    CHECK(count == 1 + 3 + static_cast<int32>(kbve::parameters().size()) - 1 + 1);
     std::set<ParamID> ids;
     bool titled = true;
     for (int32 k = 0; k < count; ++k) {
         ParameterInfo info{};
         controller->getParameterInfo(k, info);
         ids.insert(info.id);
-        titled = titled && info.title[0] != 0 && (info.flags & ParameterInfo::kCanAutomate) != 0;
+        const bool automatable = (info.flags & ParameterInfo::kCanAutomate) != 0;
+        titled = titled && info.title[0] != 0 && automatable == (info.id != kbve::vst3::kProgramId);
     }
     CHECK(static_cast<int32>(ids.size()) == count && titled);
     CHECK(ids.count(kbve::vst3::kBypassId) == 1 && ids.count(1) == 1 && ids.count(2) == 1 && ids.count(3) == 1);
+    CHECK(ids.count(kbve::vst3::kProgramId) == 1);
     CHECK(ids.count(kbve::findParameter("correction.notes")->number) == 0);
 
     const kbve::vst3::Texts& texts = kbve::vst3::Texts::instance();
@@ -243,6 +248,8 @@ void testRendering() {
         {static_cast<int>(0.3 * kRate), kbve::vst3::kBypassId, 1.0},
         {static_cast<int>(0.9 * kRate), kbve::vst3::kBypassId, 0.0},
         {static_cast<int>(0.9 * kRate) + 33, kbve::kQuickIntensity.number, kbve::quickToNormalized(kbve::kQuickIntensity, 60.0)},
+        {static_cast<int>(1.0 * kRate) + 5, kbve::vst3::kProgramId, kbve::vst3::presetNormalized(kbve::vst3::presetIndexOf("geant"))},
+        {static_cast<int>(1.1 * kRate) + 250, kbve::findParameter("ringmod.mix")->number, normalizedOf("ringmod.mix", 0.5)},
     };
     for (int channels : {2, 1}) {
         const Signal input = voice(channels, frames);
@@ -297,8 +304,10 @@ void testState() {
 
     // Le plugin écrit son état après une automatisation ; un autre plugin le relit et sonne pareil ; le contrôleur en
     // reprend les valeurs (contournement compris).
+    const int geant = kbve::vst3::presetIndexOf("geant");
     const std::vector<Point> points = {
-        {700, kbve::findParameter("pitch.shift")->number, normalizedOf("pitch.shift", -3.5)},
+        {300, kbve::vst3::kProgramId, kbve::vst3::presetNormalized(geant)},
+        {700, kbve::findParameter("pitch.shift")->number, normalizedOf("pitch.shift", -3.5)},  // retouché après le preset
         {900, kbve::kQuickVolume.number, kbve::quickToNormalized(kbve::kQuickVolume, -4.5)},
         {1500, kbve::vst3::kBypassId, 1.0},
     };
@@ -307,6 +316,10 @@ void testState() {
     kbve::vst3::PluginState written;
     CHECK(kbve::vst3::readState(saved, written));
     CHECK(written.bypass && written.quick.volume == -4.5 && written.values.pitch.shiftSemitones == -3.5);
+    CHECK(written.program == geant && saved.find("program geant\n") != std::string::npos);
+    kbve::EngineParams retouched = kbve::presets::geant();
+    retouched.pitch.shiftSemitones = -3.5;
+    CHECK(kbve::sameParameters(written.values, retouched));  // le preset, puis la retouche
 
     IPtr<kbve::vst3::Processor> reloaded = owned(new kbve::vst3::Processor);
     reloaded->initialize(nullptr);
@@ -321,6 +334,43 @@ void testState() {
     CHECK(controller->getParamNormalized(kbve::vst3::kBypassId) == 1.0);
     CHECK(controller->getParamNormalized(kbve::findParameter("pitch.shift")->number) == normalizedOf("pitch.shift", -3.5));
     CHECK(controller->getParamNormalized(kbve::kQuickVolume.number) == kbve::quickToNormalized(kbve::kQuickVolume, -4.5));
+    CHECK(controller->getParamNormalized(kbve::vst3::kProgramId) == kbve::vst3::presetNormalized(geant));
+    controller->terminate();
+    // Un état dont le preset n'existe plus : relu, preset affiché le premier, réglages intacts.
+    std::string gone = saved;
+    gone.replace(gone.find("program geant"), std::strlen("program geant"), "program disparu");
+    kbve::vst3::PluginState g;
+    CHECK(kbve::vst3::readState(gone, g) && g.program == 0 && kbve::sameParameters(g.values, retouched));
+}
+
+void testPrograms() {
+    // Presets d'usine en liste de programmes : les trente, noms traduits ; en choisir un donne ses valeurs aux réglages
+    // vus par l'hôte (réglages rapides et contournement intacts).
+    IPtr<kbve::vst3::Controller> controller = owned(new kbve::vst3::Controller);
+    controller->initialize(nullptr);
+    CHECK(controller->getProgramListCount() == 1);
+    ProgramListInfo list{};
+    CHECK(controller->getProgramListInfo(0, list) == kResultOk && list.id == kbve::vst3::kProgramListId);
+    CHECK(list.programCount == static_cast<int32>(kbve::presets::factoryPresets().size()) && list.programCount == 30);
+    const int geant = kbve::vst3::presetIndexOf("geant");
+    String128 name{};
+    CHECK(controller->getProgramName(kbve::vst3::kProgramListId, geant, name) == kResultOk);
+    CHECK(StringConvert::convert(name) == kbve::vst3::Texts::instance().get("Preset.Name.geant", ""));
+    UnitInfo unit{};
+    CHECK(controller->getUnitCount() == 1 && controller->getUnitInfo(0, unit) == kResultOk && unit.programListId == kbve::vst3::kProgramListId);
+
+    controller->setParamNormalized(kbve::kQuickVolume.number, kbve::quickToNormalized(kbve::kQuickVolume, -6.0));
+    CHECK(controller->setParamNormalized(kbve::vst3::kProgramId, kbve::vst3::presetNormalized(geant)) == kResultOk);
+    const kbve::EngineParams g = kbve::presets::geant();
+    bool all = true;
+    for (const kbve::Parameter& p : kbve::parameters())
+        if (kbve::isAutomatable(p)) all = all && controller->getParamNormalized(p.number) == kbve::toNormalized(p, p.get(g));
+    CHECK(all);
+    CHECK(controller->getParamNormalized(kbve::kQuickVolume.number) == kbve::quickToNormalized(kbve::kQuickVolume, -6.0));
+    // Position ↔ preset : chacun fait l'aller-retour.
+    bool roundTrip = true;
+    for (int k = 0; k < kbve::vst3::presetCount(); ++k) roundTrip = roundTrip && kbve::vst3::presetIndex(kbve::vst3::presetNormalized(k)) == k;
+    CHECK(roundTrip);
     controller->terminate();
 }
 
@@ -346,6 +396,7 @@ int main() {
     testParameters();
     testRendering();
     testState();
+    testPrograms();
     testLatency();
     if (g_failures == 0) std::printf("Tous les tests du plugin passent (%d vérifications).\n", g_checks);
     else std::fprintf(stderr, "%d échec(s) sur %d vérifications.\n", g_failures, g_checks);

@@ -6,6 +6,7 @@
 #include <type_traits>
 
 #include "Ids.h"
+#include "Programs.h"
 #include "kbve/ParameterValues.h"
 #include "pluginterfaces/vst/ivstparameterchanges.h"
 
@@ -29,6 +30,7 @@ void unlock(std::atomic<bool>& lock) noexcept { lock.store(false, std::memory_or
 
 Processor::Processor() {
     setControllerClass(kControllerUID);
+    (void)kbve::presets::factoryPresets();  // liste construite ici, jamais dans le fil audio
     for (const kbve::Parameter& p : kbve::parameters())
         if (kbve::isAutomatable(p) && p.number < kMaxNumber) byNumber_[p.number] = &p;
     snapshot_ = current_;
@@ -127,6 +129,9 @@ void Processor::applyChange(const Change& change) noexcept {
     const ParamValue v = change.value;
     if (id == kBypassId) {
         current_.bypass = v >= 0.5;
+    } else if (id == kProgramId) {  // un preset d'usine : tous les réglages du moteur prennent ses valeurs
+        current_.program = presetIndex(v);
+        current_.values = kbve::presets::factoryPresets()[static_cast<std::size_t>(current_.program)].make();
     } else if (id == kbve::kQuickIntensity.number) {
         current_.quick.intensity = kbve::quickFromNormalized(kbve::kQuickIntensity, v);
     } else if (id == kbve::kQuickPitch.number) {

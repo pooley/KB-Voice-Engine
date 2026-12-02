@@ -4,6 +4,9 @@
 #include <cstdint>
 #include <cstdlib>
 
+#include <algorithm>
+
+#include "Programs.h"
 #include "kbve/ParameterValues.h"
 #include "kbve/PresetFile.h"
 
@@ -37,6 +40,9 @@ std::string writeState(const PluginState& state) {
     out += std::string(kbve::kQuickIntensity.id) + " " + tenths(state.quick.intensity) + "\n";
     out += std::string(kbve::kQuickPitch.id) + " " + tenths(state.quick.pitch) + "\n";
     out += std::string(kbve::kQuickVolume.id) + " " + tenths(state.quick.volume) + "\n";
+    const auto& presets = kbve::presets::factoryPresets();
+    if (state.program >= 0 && state.program < static_cast<int>(presets.size()))
+        out += std::string("program ") + presets[static_cast<std::size_t>(state.program)].id + "\n";
     out += "\n";
     out += kbve::presetfile::write({kbve::NamedPreset{"KB Voice Engine", state.values}});
     return out;
@@ -69,6 +75,7 @@ bool readState(std::string_view text, PluginState& state) {
         else if (key == kbve::kQuickIntensity.id) read.quick.intensity = quickValue(kbve::kQuickIntensity, value);
         else if (key == kbve::kQuickPitch.id) read.quick.pitch = quickValue(kbve::kQuickPitch, value);
         else if (key == kbve::kQuickVolume.id) read.quick.volume = quickValue(kbve::kQuickVolume, value);
+        else if (key == "program") read.program = std::max(0, presetIndexOf(std::string(value).c_str()));  // disparu : le premier
     }
     if (first || header) return false;  // ni en-tête, ni document
     const kbve::presetfile::ReadResult r = kbve::presetfile::read(text, kbve::presets::klubbotOriginal());

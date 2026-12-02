@@ -12,8 +12,10 @@ static const Steinberg::FUID kControllerUID(0x19FDF218, 0xC3844934, 0x8E6D3733, 
 
 // Numéros des réglages vus par l'hôte, fixés eux aussi (un projet enregistre ses automatisations par numéro). Ceux du
 // moteur sont dans sa table (Parameters.h, à partir de 100) ; de 1 à 99, ceux de l'hôte : les réglages rapides
-// (1 à 3, QuickSettings.h) et le contournement.
+// (1 à 3, QuickSettings.h), le contournement et le choix d'un preset d'usine (liste de programmes de l'hôte).
 inline constexpr Steinberg::Vst::ParamID kBypassId = 90;
+inline constexpr Steinberg::Vst::ParamID kProgramId = 91;
+inline constexpr Steinberg::Vst::ProgramListID kProgramListId = 91;
 
 }  // namespace kbve::vst3
 

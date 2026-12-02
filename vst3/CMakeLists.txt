@@ -70,6 +70,7 @@ add_library(kbve_vst3_impl STATIC
   src/Ids.h
   src/Parameters.h
   src/Processor.h
+  src/Programs.h
   src/State.h
   src/Texts.h
   "${_kbve_texts}"

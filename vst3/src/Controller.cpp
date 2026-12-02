@@ -2,8 +2,10 @@
 
 #include "Ids.h"
 #include "Parameters.h"
+#include "Programs.h"
 #include "State.h"
 #include "Texts.h"
+#include "public.sdk/source/vst/utility/stringconvert.h"
 
 namespace kbve::vst3 {
 
@@ -11,7 +13,7 @@ using namespace Steinberg;
 using namespace Steinberg::Vst;
 
 tresult PLUGIN_API Controller::initialize(FUnknown* context) {
-    const tresult result = EditController::initialize(context);
+    const tresult result = EditControllerEx1::initialize(context);
     if (result != kResultOk) return result;
     const Texts& texts = Texts::instance();
     parameters.addParameter(STR16("Bypass"), nullptr, 1, 0.0, ParameterInfo::kCanAutomate | ParameterInfo::kIsBypass,
@@ -20,20 +22,48 @@ tresult PLUGIN_API Controller::initialize(FUnknown* context) {
         parameters.addParameter(new QuickParameter(*range, texts));
     for (const kbve::Parameter& p : kbve::parameters())
         if (kbve::isAutomatable(p)) parameters.addParameter(new EngineParameter(p, texts));
+
+    // Presets d'usine : la liste de programmes de l'unité racine, noms traduits ; son réglage n'est pas automatisable.
+    addUnit(new Unit(STR16("Root"), kRootUnitId, kNoParentUnitId, kProgramListId));
+    auto* list = new ProgramList(STR16("Preset"), kProgramListId, kRootUnitId);
+    for (const kbve::presets::FactoryPreset& p : kbve::presets::factoryPresets()) {
+        std::u16string name = StringConvert::convert(texts.get(std::string("Preset.Name.") + p.id, p.name));
+        list->addProgram(name.data());
+    }
+    addProgramList(list);
+    Steinberg::Vst::Parameter* program = list->getParameter();
+    program->getInfo().flags &= ~ParameterInfo::kCanAutomate;
+    parameters.addParameter(program);
     return kResultOk;
 }
 
+tresult PLUGIN_API Controller::setParamNormalized(ParamID tag, ParamValue value) {
+    const tresult result = EditControllerEx1::setParamNormalized(tag, value);
+    if (result == kResultOk && tag == kProgramId) {
+        // Un preset d'usine choisi : tous les réglages du moteur prennent ses valeurs (le traitement fait de même, à
+        // l'échantillon où le changement lui arrive) ; réglages rapides et contournement ne bougent pas.
+        const kbve::EngineParams e = kbve::presets::factoryPresets()[static_cast<std::size_t>(presetIndex(value))].make();
+        for (const kbve::Parameter& p : kbve::parameters())
+            if (kbve::isAutomatable(p)) EditControllerEx1::setParamNormalized(p.number, kbve::toNormalized(p, p.get(e)));
+        if (componentHandler != nullptr) componentHandler->restartComponent(kParamValuesChanged);
+    }
+    return result;
+}
+
 tresult PLUGIN_API Controller::setComponentState(IBStream* stream) {
-    // L'état du traitement (projet, preset de l'hôte) : les réglages vus par l'hôte prennent ses valeurs.
+    // L'état du traitement (projet, preset de l'hôte) : les réglages vus par l'hôte prennent ses valeurs. Le preset
+    // d'usine affiché est posé sans recopier ses valeurs : celles de l'état font foi.
     std::string text;
     PluginState s;
     if (!readStream(stream, text) || !readState(text, s)) return kResultFalse;
-    setParamNormalized(kBypassId, s.bypass ? 1.0 : 0.0);
-    setParamNormalized(kbve::kQuickIntensity.number, kbve::quickToNormalized(kbve::kQuickIntensity, s.quick.intensity));
-    setParamNormalized(kbve::kQuickPitch.number, kbve::quickToNormalized(kbve::kQuickPitch, s.quick.pitch));
-    setParamNormalized(kbve::kQuickVolume.number, kbve::quickToNormalized(kbve::kQuickVolume, s.quick.volume));
+    EditControllerEx1::setParamNormalized(kProgramId, presetNormalized(s.program));
+    EditControllerEx1::setParamNormalized(kBypassId, s.bypass ? 1.0 : 0.0);
+    EditControllerEx1::setParamNormalized(kbve::kQuickIntensity.number,
+                                          kbve::quickToNormalized(kbve::kQuickIntensity, s.quick.intensity));
+    EditControllerEx1::setParamNormalized(kbve::kQuickPitch.number, kbve::quickToNormalized(kbve::kQuickPitch, s.quick.pitch));
+    EditControllerEx1::setParamNormalized(kbve::kQuickVolume.number, kbve::quickToNormalized(kbve::kQuickVolume, s.quick.volume));
     for (const kbve::Parameter& p : kbve::parameters())
-        if (kbve::isAutomatable(p)) setParamNormalized(p.number, kbve::toNormalized(p, p.get(s.values)));
+        if (kbve::isAutomatable(p)) EditControllerEx1::setParamNormalized(p.number, kbve::toNormalized(p, p.get(s.values)));
     return kResultOk;
 }
 

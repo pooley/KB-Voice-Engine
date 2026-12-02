@@ -1,7 +1,7 @@
 # Plugin VST3
 
 Le moteur de KB Voice Engine en plugin VST3, pour les logiciels audio (Audacity 4 par exemple). En construction pour
-la version 0.3.0 : pas encore d'interface (le logiciel audio affiche ses propres curseurs) ni de liste de presets.
+la version 0.3.0 : pas encore d'interface (le logiciel audio affiche ses propres curseurs).
 
 ## Ce que l'hôte voit
 
@@ -10,9 +10,12 @@ la version 0.3.0 : pas encore d'interface (le logiciel audio affiche ses propre
   la langue du système, français ou anglais), valeur affichée avec son unité, saisie au clavier.
 - Les trois réglages rapides : intensité, décalage de hauteur, volume.
 - Le contournement (bypass) : un fondu vers la voix d'origine, retardée de la latence, sans clic.
+- Les 30 presets d'usine, dans la liste de presets (programmes) du logiciel audio, noms traduits : en choisir un
+  donne ses valeurs à tous les réglages du moteur (réglages rapides et contournement inchangés).
 - Chaque changement s'applique à l'échantillon près, même au milieu d'un bloc.
-- L'état enregistré dans le projet : les valeurs exactes des réglages (un document `.kbvoice`), les réglages rapides
-  et le contournement.
+- L'état enregistré dans le projet : les valeurs exactes des réglages (un document `.kbvoice`), les réglages
+  rapides, le contournement et le dernier preset d'usine choisi (par son identifiant ; les retouches faites depuis
+  sont gardées).
 
 ## Construire (Windows)
 
