@@ -10,8 +10,11 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <limits>
+#include <optional>
 #include <tuple>
 #include <vector>
 
@@ -29,7 +32,10 @@
 #include "kbve/Pitch.h"
 #include "kbve/PitchCorrector.h"
 #include "kbve/Modules.h"
+#include "kbve/EditHistory.h"
 #include "kbve/ParameterValues.h"
+#include "kbve/PresetLibrary.h"
+#include "kbve/QuickSettings.h"
 #include "kbve/Parameters.h"
 #include "kbve/PresetFile.h"
 #include "kbve/Presets.h"
@@ -1314,6 +1320,138 @@ void testContinuity() {
     CHECK(kbve::presets::findPreset(kbve::presets::kDefaultPresetId) != nullptr);
 }
 
+void testHostLogic() {
+    // Règles de la fenêtre, communes à tous les hôtes. Réglage sans effet : il dépend des autres réglages.
+    kbve::EngineParams e = kbve::presets::klubbotOriginal();
+    const auto active = [&e](const char* id) { return kbve::parameterActive(*kbve::findParameter(id), e); };
+    e.ringModulator.trackRatio = 1.0;
+    CHECK(!active("ringmod.frequency") && active("ringmod.track"));
+    e.ringModulator.trackRatio = 0.0;
+    CHECK(active("ringmod.frequency"));
+    e.compressor.ratio = 1.0;
+    CHECK(!active("compressor.threshold") && !active("compressor.attack") && !active("compressor.release"));
+    e.compressor.ratio = 4.0;
+    CHECK(active("compressor.threshold"));
+    e.bandFilter.peakDb = 0.0;
+    e.bandFilter.shelfDb = 0.0;
+    CHECK(!active("band.peakHz") && !active("band.peakQ") && !active("band.shelfHz"));
+    e.pitch.correction.monotoneMidi = 57;
+    CHECK(!active("correction.intonation") && !active("correction.notes") && !active("correction.snapMax"));
+    e.pitch.correction.monotoneMidi = -1;
+    e.pitch.correction.amount = 0.0;
+    CHECK(active("correction.intonation") && !active("correction.notes") && !active("correction.syllableGap"));
+
+    // Réglages rapides : neutres, ils ne changent rien ; un décalage de hauteur sur un preset sans module de hauteur
+    // l'allume en simple transposition ; valeurs hors plage ramenées, valeurs non finies neutres.
+    const kbve::EngineParams original = kbve::presets::klubbotOriginal();
+    const kbve::EngineParams neutral = kbve::withQuickSettings(original, kbve::QuickSettings{});
+    CHECK(kbve::sameParameters(neutral, original) && neutral.master.mix == 1.0 && neutral.master.outputDb == 0.0);
+    kbve::EngineParams noPitch = original;
+    noPitch.pitchEnabled = false;
+    kbve::QuickSettings q;
+    q.pitch = 3.0;
+    q.intensity = 40.0;
+    q.volume = 30.0;
+    const kbve::EngineParams shifted = kbve::withQuickSettings(noPitch, q);
+    CHECK(shifted.pitchEnabled && !shifted.pitch.correctionEnabled && shifted.pitch.shiftSemitones == 3.0 &&
+          shifted.pitch.formantFollow == 0.0);
+    CHECK(shifted.master.mix == 0.4 && shifted.master.outputDb == kbve::kQuickVolume.max);
+    CHECK(kbve::withQuickSettings(original, q).pitch.shiftSemitones == original.pitch.shiftSemitones + 3.0);
+    q.intensity = std::numeric_limits<double>::quiet_NaN();
+    q.pitch = std::numeric_limits<double>::infinity();
+    const kbve::EngineParams guarded = kbve::withQuickSettings(original, q);
+    CHECK(guarded.master.mix == 1.0 && guarded.pitch.shiftSemitones == original.pitch.shiftSemitones);
+    CHECK(kbve::kQuickIntensity.number == 1 && kbve::kQuickPitch.number == 2 && kbve::kQuickVolume.number == 3);
+    CHECK(kbve::findParameterByNumber(kbve::kQuickVolume.number) == nullptr);  // numéros réservés aux hôtes
+
+    // Annuler / rétablir : un geste sans effet n'est pas gardé ; un nouveau geste oublie ce qu'on pouvait rétablir ;
+    // la capacité fait oublier les plus anciens.
+    kbve::EditHistory<int> history(3);
+    history.commit("rien", 1, 1);
+    CHECK(!history.canUndo());
+    history.commit("a", 1, 2);
+    history.commit("b", 2, 3);
+    CHECK(history.undoLabel() == "b" && history.redoLabel().empty());
+    CHECK(history.undo() == std::optional<int>(2) && history.redoLabel() == "b");
+    CHECK(history.redo() == std::optional<int>(3));
+    CHECK(history.undo() == std::optional<int>(2) && history.undo() == std::optional<int>(1) && !history.undo());
+    CHECK(history.canRedo());
+    history.commit("c", 1, 5);
+    CHECK(!history.canRedo() && history.undoLabel() == "c");
+    history.commit("d", 5, 6);
+    history.commit("e", 6, 7);
+    history.commit("f", 7, 8);  // capacité 3 : « c » est oublié
+    CHECK(history.undo() == std::optional<int>(7) && history.undo() == std::optional<int>(6) &&
+          history.undo() == std::optional<int>(5) && !history.canUndo());
+
+    // A/B : la première fois, B reçoit une copie de A ; chaque emplacement garde son état ; « A → B » copie.
+    kbve::ABSlots<int> ab;
+    CHECK(ab.current() == kbve::ABSlots<int>::Slot::A);
+    CHECK(ab.switchTo(kbve::ABSlots<int>::Slot::B, 10) == 10);  // B : copie de A
+    CHECK(ab.switchTo(kbve::ABSlots<int>::Slot::A, 20) == 10);  // B réglé à 20, retour à A (10)
+    CHECK(ab.switchTo(kbve::ABSlots<int>::Slot::B, 11) == 20);  // A réglé à 11, B retrouvé
+    ab.copyToOther(20);
+    CHECK(ab.switchTo(kbve::ABSlots<int>::Slot::A, 21) == 20);  // A avait reçu la copie de B
+    CHECK(ab.switchTo(kbve::ABSlots<int>::Slot::A, 22) == 22);  // déjà affiché : rien ne change
+    ab.reset();
+    CHECK(ab.current() == kbve::ABSlots<int>::Slot::A && ab.switchTo(kbve::ABSlots<int>::Slot::B, 30) == 30);
+}
+
+void testPresetLibrary() {
+    // Bibliothèque de presets personnels : un fichier .kbvoice par preset, dans un dossier d'essai effacé ensuite.
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "kbve-test-bibliotheque";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    const kbve::PresetLibrary lib(dir / "Presets");
+    CHECK(lib.list(kbve::EngineParams{}).empty());  // dossier absent : liste vide
+
+    kbve::EngineParams robot = kbve::presets::klubbotOriginal();
+    robot.pitch.shiftSemitones = 3.25;
+    std::string error;
+    CHECK(lib.save("Mon robot", robot, &error));  // crée le dossier
+    CHECK(fs::exists(dir / "Presets" / "Mon robot.kbvoice"));
+    auto all = lib.list(kbve::EngineParams{});
+    CHECK(all.size() == 1 && all[0].name == "Mon robot" && all[0].params.pitch.shiftSemitones == 3.25);
+    CHECK(kbve::sameParameters(all[0].params, robot));  // valeurs exactes, relues du fichier
+
+    // Même nom (majuscules confondues) : remplacé ; nom libre : « (2) ».
+    robot.pitch.shiftSemitones = 5.0;
+    CHECK(lib.save("mon robot", robot));
+    all = lib.list(kbve::EngineParams{});
+    CHECK(all.size() == 1 && all[0].params.pitch.shiftSemitones == 5.0 && all[0].name == "mon robot");
+    CHECK(lib.uniqueName("Mon Robot") == "Mon Robot (2)" && lib.uniqueName("Autre") == "Autre");
+
+    // Caractères interdits dans un nom de fichier : remplacés ; deux noms qui donnent le même fichier : tous deux gardés.
+    CHECK(kbve::PresetLibrary::fileNameFor("a/b:c?") == "a_b_c_.kbvoice");
+    CHECK(kbve::PresetLibrary::fileNameFor("con") == "_con.kbvoice" && kbve::PresetLibrary::fileNameFor("COM1.x") == "_COM1.x.kbvoice");
+    CHECK(kbve::PresetLibrary::fileNameFor("  .  ") == "preset.kbvoice" && kbve::PresetLibrary::fileNameFor(".cache") == "_.cache.kbvoice");
+    CHECK(kbve::PresetLibrary::fileNameFor("Voix d'Été") == "Voix d'Été.kbvoice");
+    CHECK(lib.save("a/b", robot) && lib.save("a_b", robot));
+    CHECK(lib.list(kbve::EngineParams{}).size() == 3);
+    CHECK(lib.save("Voix d'Été", robot));
+    CHECK(fs::exists(dir / "Presets" / fs::u8path("Voix d'Été.kbvoice")));
+
+    // Renommer : le fichier suit ; nom pris : refusé ; seule la casse change : un seul fichier.
+    CHECK(lib.rename("a/b", "Ancien a/b", &error));
+    CHECK(!lib.rename("Ancien a/b", "a_b", &error) && !lib.rename("Inconnu", "X"));
+    CHECK(lib.rename("mon robot", "Mon Robot"));
+    all = lib.list(kbve::EngineParams{});
+    CHECK(all.size() == 4);
+    bool renamed = false;
+    for (const auto& e : all) renamed = renamed || (e.name == "Mon Robot" && e.params.pitch.shiftSemitones == 5.0);
+    CHECK(renamed);
+
+    // Fichier abîmé : ignoré et compté ; supprimer.
+    { std::ofstream(dir / "Presets" / "abime.kbvoice") << "{ pas du json"; }
+    std::size_t skipped = 0;
+    CHECK(lib.list(kbve::EngineParams{}, &skipped).size() == 4 && skipped == 1);
+    CHECK(lib.remove("a_b") && !lib.remove("a_b"));
+    CHECK(lib.list(kbve::EngineParams{}).size() == 3);
+    CHECK(!lib.save("   ", robot, &error) && !error.empty());
+    fs::remove_all(dir, ec);
+}
+
 void testParameterValues() {
     // Positions normalisées (curseurs, automatisation) : bornes exactes, course croissante, aller-retour sans dérive
     // sur toutes les valeurs des presets d'usine, pas exacts pour les interrupteurs et les entiers.
@@ -1872,6 +2010,8 @@ int main(int argc, char** argv) {
     testRegistry();
     testParameterNumbers();
     testParameterValues();
+    testHostLogic();
+    testPresetLibrary();
     testSampleRates();
     testPitchOnsetLevel();
     testMultichannel();

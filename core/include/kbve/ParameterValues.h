@@ -75,6 +75,23 @@ inline double fromNormalizedKeeping(const Parameter& p, double normalized, doubl
     return toNormalized(p, current) == normalized ? std::clamp(current, p.min, p.max) : fromNormalized(p, normalized);
 }
 
+/// Réglage qui agit sur le son avec les autres réglages actuels ; sinon une interface le grise et dit pourquoi
+/// (textes « sans effet » des traductions). Règle commune à tous les hôtes.
+inline bool parameterActive(const Parameter& p, const EngineParams& e) {
+    const CorrectionParams& c = e.pitch.correction;
+    const bool monotone = c.monotoneMidi >= 0;
+    const auto is = [&p](const char* id) { return std::strcmp(p.id, id) == 0; };
+    if (is("ringmod.frequency")) return e.ringModulator.trackRatio <= 0.0;  // porteuse suiveuse : elle suit la voix
+    if (is("band.peakHz") || is("band.peakQ")) return e.bandFilter.peakDb != 0.0;
+    if (is("band.shelfHz")) return e.bandFilter.shelfDb != 0.0;
+    if (is("compressor.threshold") || is("compressor.attack") || is("compressor.release"))
+        return e.compressor.ratio > 1.0;  // taux de 1 : pas de compression classique
+    if (is("correction.intonation")) return !monotone;
+    if (is("correction.notes") || is("correction.snapMin") || is("correction.snapMax") || is("correction.syllableGap"))
+        return !monotone && c.amount > 0.0;
+    return true;
+}
+
 /// Langue du texte d'une valeur : séparateur décimal (virgule en français), unités (« dt » ou « st » pour les
 /// demi-tons), mots (« oui » ou « on », « fixe » ou « fixed »), noms de notes (« La3 » ou « A3 »).
 enum class Language { French, English };

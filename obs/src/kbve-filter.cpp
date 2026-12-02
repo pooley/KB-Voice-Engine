@@ -55,9 +55,11 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <vector>
 
 #include "kbve/Engine.h"
+#include "kbve/ParameterValues.h"
 #include "kbve/Parameters.h"
 #include "kbve/PresetFile.h"
 #include "kbve/Presets.h"
+#include "kbve/QuickSettings.h"
 #include "kbve/util/StreamContinuity.h"
 #include "plugin-support.h"
 
@@ -68,10 +70,11 @@ constexpr const char *kSettingLoadedPreset = "loaded_preset";  // preset dont le
 constexpr const char *kSettingNewName = "preset_name";         // nom du preset à créer
 constexpr const char *kSettingOpenModule = "open_module";      // module déplié dans la fenêtre ("" = aucun)
 constexpr const char *kSettingAdvanced = "advanced";           // mode avancé : modules et presets personnels
-// Réglages rapides, par-dessus le preset (ils n'en font pas partie et restent quand on change de preset).
-constexpr const char *kQuickIntensity = "quick.intensity"; // part de l'effet, en %
-constexpr const char *kQuickPitch = "quick.pitch";         // décalage de hauteur, en demi-tons
-constexpr const char *kQuickVolume = "quick.volume";       // volume de sortie, en dB
+// Réglages rapides, par-dessus le preset (ils n'en font pas partie et restent quand on change de preset) : leurs
+// identifiants, plages et valeurs neutres viennent du cœur (kbve/QuickSettings.h), communs à tous les hôtes.
+constexpr const char *kQuickIntensity = kbve::kQuickIntensity.id; // part de l'effet, en %
+constexpr const char *kQuickPitch = kbve::kQuickPitch.id;         // décalage de hauteur, en demi-tons
+constexpr const char *kQuickVolume = kbve::kQuickVolume.id;       // volume de sortie, en dB
 constexpr const char *kOpenPrefix = "open.";                   // bouton « Régler / Replier » : « open.<module> »
 constexpr const char *kNotesId = "correction.notes";
 constexpr const char *kMonotoneId = "correction.monotone";
@@ -186,45 +189,20 @@ kbve::EngineParams readParams(obs_data_t *settings)
 	return e;
 }
 
-/// Réglages envoyés au moteur : ceux du preset (éventuellement retouchés), plus les réglages rapides.
-kbve::EngineParams withQuickSettings(kbve::EngineParams e, obs_data_t *settings)
+/// Réglages rapides lus dans les réglages OBS.
+kbve::QuickSettings quickSettings(obs_data_t *settings)
 {
-	const double shift = obs_data_get_double(settings, kQuickPitch);
-	if (std::fabs(shift) > 1e-9) {
-		if (!e.pitchEnabled) { // preset sans module de hauteur : il ne fait que transposer, formants gardés
-			e.pitchEnabled = true;
-			e.pitch.correctionEnabled = false;
-			e.pitch.mix = 1.0;
-			e.pitch.shiftSemitones = 0.0;
-			e.pitch.formantFollow = 0.0;
-			e.pitch.formantShiftSemitones = 0.0;
-		}
-		e.pitch.shiftSemitones = std::clamp(e.pitch.shiftSemitones + shift, -24.0, 24.0);
-	}
-	e.master.mix = std::clamp(obs_data_get_double(settings, kQuickIntensity) / 100.0, 0.0, 1.0);
-	e.master.outputDb = obs_data_get_double(settings, kQuickVolume);
-	return e;
+	kbve::QuickSettings q;
+	q.intensity = obs_data_get_double(settings, kQuickIntensity);
+	q.pitch = obs_data_get_double(settings, kQuickPitch);
+	q.volume = obs_data_get_double(settings, kQuickVolume);
+	return q;
 }
 
-/// Réglage qui agit sur le son avec les autres réglages actuels ; sinon il est grisé (et sa bulle dit pourquoi).
-bool parameterActive(const char *id, const kbve::EngineParams &e)
+/// Réglages envoyés au moteur : ceux du preset (éventuellement retouchés), plus les réglages rapides (règle du cœur).
+kbve::EngineParams withQuickSettings(kbve::EngineParams e, obs_data_t *settings)
 {
-	const kbve::CorrectionParams &c = e.pitch.correction;
-	const bool monotone = c.monotoneMidi >= 0;
-	const auto is = [id](const char *other) { return std::strcmp(id, other) == 0; };
-	if (is("ringmod.frequency"))
-		return e.ringModulator.trackRatio <= 0.0;  // porteuse suiveuse : elle suit la voix
-	if (is("band.peakHz") || is("band.peakQ"))
-		return e.bandFilter.peakDb != 0.0;
-	if (is("band.shelfHz"))
-		return e.bandFilter.shelfDb != 0.0;
-	if (is("compressor.threshold") || is("compressor.attack") || is("compressor.release"))
-		return e.compressor.ratio > 1.0;  // taux de 1 : pas de compression classique
-	if (is("correction.intonation"))
-		return !monotone;
-	if (is(kNotesId) || is("correction.snapMin") || is("correction.snapMax") || is("correction.syllableGap"))
-		return !monotone && c.amount > 0.0;
-	return true;
+	return kbve::withQuickSettings(std::move(e), quickSettings(settings));
 }
 
 /// Empreinte de ce qui rend des réglages actifs ou inactifs (tous les réglages de la table) : la fenêtre est
@@ -234,7 +212,7 @@ std::vector<bool> activity(const kbve::EngineParams &e)
 	std::vector<bool> active;
 	active.reserve(kbve::parameters().size());
 	for (const kbve::Parameter &p : kbve::parameters())
-		active.push_back(parameterActive(p.id, e));
+		active.push_back(kbve::parameterActive(p, e));
 	return active;
 }
 
@@ -626,7 +604,7 @@ struct VoiceEngineFilter {
 	std::string referenceId;              ///< preset chargé
 	kbve::EngineParams reference;         ///< ses valeurs au chargement (« modifié » = réglages qui en diffèrent)
 	kbve::EngineParams lastParams;        ///< réglages à la dernière mise à jour (retouches perdues par « Défauts »)
-	std::vector<bool> activity;           ///< réglages actifs au dernier changement (voir parameterActive)
+	std::vector<bool> activity;           ///< réglages actifs au dernier changement (voir kbve::parameterActive)
 	std::atomic<bool> modified{false};    ///< réglages retouchés depuis
 	std::atomic<bool> deleteArmed{false}; ///< premier clic sur « Supprimer » fait : le suivant confirme
 	std::atomic<std::uint64_t> redrawAt{0}; ///< instant (ns) du redessin demandé ; 0 = aucun
@@ -937,9 +915,9 @@ void filterDefaults(obs_data_t *settings)
 	obs_data_set_default_string(settings, kSettingNewName, "");
 	obs_data_set_default_string(settings, kSettingOpenModule, "");
 	obs_data_set_default_bool(settings, kSettingAdvanced, false);
-	obs_data_set_default_double(settings, kQuickIntensity, 100.0);
-	obs_data_set_default_double(settings, kQuickPitch, 0.0);
-	obs_data_set_default_double(settings, kQuickVolume, 0.0);
+	obs_data_set_default_double(settings, kQuickIntensity, kbve::kQuickIntensity.neutral);
+	obs_data_set_default_double(settings, kQuickPitch, kbve::kQuickPitch.neutral);
+	obs_data_set_default_double(settings, kQuickVolume, kbve::kQuickVolume.neutral);
 	writeParams(settings, kbve::presets::findPreset(kbve::presets::kDefaultPresetId)->make(), true);
 }
 
@@ -1242,14 +1220,17 @@ void addPresetFrame(obs_properties_t *props, VoiceEngineFilter *f, bool advanced
 void addQuickFrame(obs_properties_t *props)
 {
 	obs_properties_t *frame = obs_properties_create();
+	const kbve::QuickRange &intensity = kbve::kQuickIntensity, &pitch = kbve::kQuickPitch, &volume = kbve::kQuickVolume;
 	obs_property_t *p = obs_properties_add_float_slider(frame, kQuickIntensity, obs_module_text("Quick.Intensity"),
-							    0.0, 100.0, 1.0);
+							    intensity.min, intensity.max, intensity.step);
 	obs_property_float_set_suffix(p, obs_module_text("Unit.Percent"));
 	obs_property_set_long_description(p, obs_module_text("Quick.Intensity.Help"));
-	p = obs_properties_add_float_slider(frame, kQuickPitch, obs_module_text("Quick.Pitch"), -12.0, 12.0, 0.5);
+	p = obs_properties_add_float_slider(frame, kQuickPitch, obs_module_text("Quick.Pitch"), pitch.min, pitch.max,
+					    pitch.step);
 	obs_property_float_set_suffix(p, obs_module_text("Unit.Semitones"));
 	obs_property_set_long_description(p, obs_module_text("Quick.Pitch.Help"));
-	p = obs_properties_add_float_slider(frame, kQuickVolume, obs_module_text("Quick.Volume"), -24.0, 12.0, 0.5);
+	p = obs_properties_add_float_slider(frame, kQuickVolume, obs_module_text("Quick.Volume"), volume.min, volume.max,
+					    volume.step);
 	obs_property_float_set_suffix(p, " dB");
 	obs_property_set_long_description(p, obs_module_text("Quick.Volume.Help"));
 	obs_properties_add_group(props, "quick_frame", obs_module_text("Quick.Frame"), OBS_GROUP_NORMAL, frame);
@@ -1400,7 +1381,7 @@ obs_properties_t *filterProperties(void *data)
 		}
 		if (!group || !expanded)
 			continue;
-		const bool active = parameterActive(p.id, current);
+		const bool active = kbve::parameterActive(p, current);
 		if (std::strcmp(p.id, kNotesId) == 0) {
 			for (int k = 0; k < 12; ++k)
 				describe(obs_properties_add_bool(group, noteKey(k).c_str(),

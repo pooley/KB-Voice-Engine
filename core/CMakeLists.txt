@@ -14,6 +14,7 @@ add_library(kbve_core STATIC
   src/PitchCorrector.cpp
   src/PitchDetector.cpp
   src/PresetFile.cpp
+  src/PresetLibrary.cpp
   src/RingModulator.cpp
   src/Resonator.cpp
   src/Reverb.cpp
