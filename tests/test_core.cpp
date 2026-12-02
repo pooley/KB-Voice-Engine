@@ -29,6 +29,7 @@
 #include "kbve/Pitch.h"
 #include "kbve/PitchCorrector.h"
 #include "kbve/Modules.h"
+#include "kbve/ParameterValues.h"
 #include "kbve/Parameters.h"
 #include "kbve/PresetFile.h"
 #include "kbve/Presets.h"
@@ -1313,6 +1314,129 @@ void testContinuity() {
     CHECK(kbve::presets::findPreset(kbve::presets::kDefaultPresetId) != nullptr);
 }
 
+void testParameterValues() {
+    // Positions normalisées (curseurs, automatisation) : bornes exactes, course croissante, aller-retour sans dérive
+    // sur toutes les valeurs des presets d'usine, pas exacts pour les interrupteurs et les entiers.
+    bool bounds = true, monotonic = true, roundTrip = true, keeping = true, steps = true;
+    for (const auto& p : kbve::parameters()) {
+        if (kbve::toNormalized(p, p.min) != 0.0 || kbve::toNormalized(p, p.max) != 1.0 ||
+            kbve::fromNormalized(p, 0.0) != p.min || kbve::fromNormalized(p, 1.0) != p.max) {
+            bounds = false;
+            std::fprintf(stderr, "   (bornes de %s)\n", p.id);
+        }
+        double previous = -std::numeric_limits<double>::infinity();
+        for (int k = 0; k <= 400; ++k) {
+            const double v = kbve::fromNormalized(p, k / 400.0);
+            if (v < previous) monotonic = false;
+            previous = v;
+        }
+        const bool stepped = kbve::scaleOf(p) == kbve::Scale::Steps;
+        for (const auto& preset : kbve::presets::factoryPresets()) {
+            const double v = p.get(preset.make());
+            const double n = kbve::toNormalized(p, v);
+            const double back = kbve::fromNormalized(p, n);
+            if (stepped ? back != v : std::fabs(back - v) > 1e-9 * std::max(1.0, std::fabs(v))) {
+                roundTrip = false;
+                std::fprintf(stderr, "   (aller-retour de %s : %.17g -> %.17g)\n", p.id, v, back);
+            }
+            if (kbve::fromNormalizedKeeping(p, n, v) != v) keeping = false;
+        }
+        if (stepped && kbve::stepCount(p) <= 4095)
+            for (int k = 0; k <= kbve::stepCount(p); ++k) {
+                const double v = p.min + k;
+                if (kbve::fromNormalized(p, kbve::toNormalized(p, v)) != v) steps = false;
+            }
+    }
+    CHECK(bounds);
+    CHECK(monotonic);
+    CHECK(roundTrip);
+    CHECK(keeping);
+    CHECK(steps);
+    const kbve::Parameter& frequency = *kbve::findParameter("ringmod.frequency");
+    CHECK(kbve::scaleOf(frequency) == kbve::Scale::Logarithmic);
+    CHECK_NEAR(kbve::toNormalized(frequency, std::sqrt(frequency.min * frequency.max)), 0.5, 1e-12);
+    CHECK(kbve::scaleOf(*kbve::findParameter("compressor.ratio")) == kbve::Scale::Logarithmic);
+    CHECK(kbve::scaleOf(*kbve::findParameter("pitch.shift")) == kbve::Scale::Linear);
+    CHECK(kbve::stepCount(*kbve::findParameter("pitch.enabled")) == 1);
+    CHECK(kbve::fromNormalized(*kbve::findParameter("pitch.enabled"), 0.6) == 1.0);
+    CHECK(kbve::fromNormalized(frequency, std::numeric_limits<double>::quiet_NaN()) == frequency.min);
+    CHECK(!kbve::isAutomatable(*kbve::findParameter("correction.notes")));
+    CHECK(kbve::isAutomatable(*kbve::findParameter("correction.monotone")));
+    CHECK(kbve::defaultValue(*kbve::findParameter("pitch.shift")) == kbve::presets::klubbotOriginal().pitch.shiftSemitones);
+
+    // Texte d'une valeur, en français et en anglais (espace insécable avant l'unité, signe moins typographique).
+#define NB "\xC2\xA0"
+#define MINUS "\xE2\x88\x92"
+    struct Case {
+        const char* id;
+        double value;
+        const char* fr;
+        const char* en;
+    };
+    const Case cases[] = {
+        {"pitch.shift", 4.44, "+4,4" NB "dt", "+4.4" NB "st"},
+        {"pitch.shift", -2.5, MINUS "2,5" NB "dt", MINUS "2.5" NB "st"},
+        {"ringmod.frequency", 70.0, "70" NB "Hz", "70" NB "Hz"},
+        {"resonator.frequency", 119.587, "120" NB "Hz", "120" NB "Hz"},
+        {"filter.frequency", 54.35, "54,4" NB "Hz", "54.4" NB "Hz"},
+        {"band.peakHz", 3301.8, "3,3" NB "kHz", "3.3" NB "kHz"},
+        {"band.high", 15000.0, "15" NB "kHz", "15" NB "kHz"},
+        {"band.outputDb", -0.6, MINUS "0,6" NB "dB", MINUS "0.6" NB "dB"},
+        {"band.outputDb", 0.0, "0,0" NB "dB", "0.0" NB "dB"},
+        {"pitch.outputDb", 2.4, "+2,4" NB "dB", "+2.4" NB "dB"},
+        {"ringmod.mix", 1.0, "100" NB "%", "100" NB "%"},
+        {"ringmod.spread", 0.3, "27\xC2\xB0", "27\xC2\xB0"},
+        {"ringmod.rectify", -0.02, MINUS "2" NB "%", MINUS "2" NB "%"},
+        {"compressor.ratio", 4.0, "4,0" NB ":" NB "1", "4.0:1"},
+        {"correction.monotone", -1.0, "désactivé", "off"},
+        {"correction.monotone", 57.0, "La3", "A3"},
+        {"correction.notes", 2116.0, "3" NB "notes", "3" NB "notes"},
+        {"pitch.enabled", 1.0, "oui", "on"},
+        {"reverb.decay", 1.5, "1,50" NB "s", "1.50" NB "s"},
+        {"delay.time", 350.0, "350" NB "ms", "350" NB "ms"},
+        {"ringmod.track", 0.0, "fixe", "fixed"},
+        {"ringmod.track", 1.5, "\xC3\x97" NB "1,50", "\xC3\x97" NB "1.50"},
+        {"band.peakQ", 2.02, "Q" NB "2,02", "Q" NB "2.02"},
+        {"bitcrusher.bits", 8.0, "8" NB "bits", "8" NB "bits"},
+    };
+    bool texts = true;
+    for (const Case& c : cases) {
+        const kbve::Parameter& p = *kbve::findParameter(c.id);
+        const std::string fr = kbve::formatValue(p, c.value, kbve::Language::French);
+        const std::string en = kbve::formatValue(p, c.value, kbve::Language::English);
+        if (fr != c.fr || en != c.en) {
+            texts = false;
+            std::fprintf(stderr, "   (texte de %s = %g : « %s », « %s »)\n", c.id, c.value, fr.c_str(), en.c_str());
+        }
+    }
+    CHECK(texts);
+
+    // Saisie : virgule ou point, « k », unités, signe moins typographique, mots et noms de notes.
+    auto parse = [](const char* id, const char* text) { return kbve::parseValue(*kbve::findParameter(id), text); };
+    CHECK_NEAR(parse("ringmod.frequency", "1,2 kHz"), 1200.0, 1e-9);
+    CHECK_NEAR(parse("ringmod.frequency", "70"), 70.0, 0.0);
+    CHECK_NEAR(parse("band.outputDb", MINUS "3,5" NB "dB"), -3.5, 0.0);
+    CHECK_NEAR(parse("pitch.shift", "+4,44 dt"), 4.44, 0.0);
+    CHECK_NEAR(parse("ringmod.mix", "75 %"), 0.75, 0.0);
+    CHECK_NEAR(parse("ringmod.spread", "27\xC2\xB0"), 0.3, 1e-12);
+    CHECK_NEAR(parse("ringmod.rectify", "-2 %"), -0.02, 1e-15);
+    CHECK_NEAR(parse("compressor.ratio", "4:1"), 4.0, 0.0);
+    CHECK_NEAR(parse("band.peakQ", "Q 2,02"), 2.02, 0.0);
+    CHECK_NEAR(parse("ringmod.track", "\xC3\x97 1,5"), 1.5, 0.0);
+    CHECK(parse("ringmod.track", "Fixe") == 0.0);
+    CHECK(parse("pitch.enabled", "Oui") == 1.0 && parse("pitch.enabled", "off") == 0.0);
+    CHECK(parse("correction.monotone", "Désactivé") == -1.0);
+    CHECK(parse("correction.monotone", "La3") == 57.0 && parse("correction.monotone", "A3") == 57.0);
+    CHECK(parse("correction.monotone", "sol#2") == 44.0 && parse("correction.monotone", "57") == 57.0);
+    CHECK(std::isnan(parse("pitch.shift", "abc")) && std::isnan(parse("pitch.enabled", "peut-être")));
+    CHECK(std::isnan(parse("pitch.shift", "")));
+    // Une valeur affichée puis saisie telle quelle revient à la valeur affichée.
+    CHECK_NEAR(parse("band.peakHz", kbve::formatValue(*kbve::findParameter("band.peakHz"), 3301.8, kbve::Language::French).c_str()),
+               3300.0, 1e-9);
+#undef NB
+#undef MINUS
+}
+
 void testParameterNumbers() {
     // Numéros figés (tests/parameter_ids.inc) : un hôte VST3 enregistre l'automatisation par numéro. Chaque réglage
     // garde le sien, aucun n'est réutilisé, 1 à 99 restent aux réglages propres aux hôtes. Un réglage ajouté doit
@@ -1747,6 +1871,7 @@ int main(int argc, char** argv) {
     testContinuity();
     testRegistry();
     testParameterNumbers();
+    testParameterValues();
     testSampleRates();
     testPitchOnsetLevel();
     testMultichannel();

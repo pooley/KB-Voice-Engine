@@ -9,6 +9,7 @@ add_library(kbve_core STATIC
   src/Delay.cpp
   src/Engine.cpp
   src/Filter.cpp
+  src/ParameterValues.cpp
   src/Pitch.cpp
   src/PitchCorrector.cpp
   src/PitchDetector.cpp
