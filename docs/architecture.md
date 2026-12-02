@@ -6,58 +6,58 @@ Pour qui veut lire le code, le compiler ou y contribuer. Pour utiliser le filtre
 ## Vue d'ensemble
 
 Le son se trouve entièrement dans un cœur C++ portable, sans dépendance. Chaque logiciel hôte n'a qu'une couche mince
-autour de ce cœur : le filtre OBS aujourd'hui, le plugin VST3 demain.
+autour de ce cœur : le filtre OBS aujourd'hui, le plugin VST3 demain.
 
 | Dossier | Contenu | Licence |
 |---|---|---|
-| [`core/`](../core/) | le moteur : les onze modules, la chaîne, la table des réglages, les presets d'usine, le format `.kbvoice`, les files de mesures | MIT |
+| [`core/`](../core/) | le moteur : les onze modules, la chaîne, la table des réglages, les presets d'usine, le format `.kbvoice`, les files de mesures | MIT |
 | [`viz/`](../viz/) | les vues des modules, dessinées sur une surface abstraite (chaque hôte fournit la sienne), et la chaîne d'ombre qui les alimente | MIT |
-| [`obs/`](../obs/) | le filtre OBS : fenêtre des réglages, presets personnels, panneau d'affichage (Qt) | GPL v2 ou ultérieure |
-| [`cli/`](../cli/) | `kbve-render` : traite un fichier WAV avec le moteur | MIT |
+| [`obs/`](../obs/) | le filtre OBS : fenêtre des réglages, presets personnels, panneau d'affichage (Qt) | GPL v2 ou ultérieure |
+| [`cli/`](../cli/) | `kbve-render` : traite un fichier WAV avec le moteur | MIT |
 | [`tests/`](../tests/) | tests du cœur et des vues | MIT |
 
-Points d'entrée dans `core/include/kbve/` :
+Points d'entrée dans `core/include/kbve/` :
 
-- `Module.h` : l'interface commune des modules (`prepare`, `reset`, `process`, latence).
-- `Modules.h` : le registre des modules, dans l'ordre de la chaîne. C'est la seule liste : le moteur, les vues, le
+- `Module.h` : l'interface commune des modules (`prepare`, `reset`, `process`, latence).
+- `Modules.h` : le registre des modules, dans l'ordre de la chaîne. C'est la seule liste : le moteur, les vues, le
   panneau d'OBS et la CLI en dérivent.
-- `Engine.h` : le moteur complet, tel qu'un hôte l'utilise.
-- `Parameters.h` : les 73 réglages, avec leur identifiant, leur plage et leur valeur par défaut. Le son d'un preset
+- `Engine.h` : le moteur complet, tel qu'un hôte l'utilise.
+- `Parameters.h` : les 73 réglages, avec leur identifiant, leur plage et leur valeur par défaut. Le son d'un preset
   tient entièrement dans ces réglages.
-- `Presets.h` : les 30 presets d'usine.
-- `PresetFile.h` : le format des fichiers `.kbvoice`, versionné et vérifié à l'import.
-- `Telemetry.h` : les files de mesures vers les vues.
+- `Presets.h` : les 30 presets d'usine.
+- `PresetFile.h` : le format des fichiers `.kbvoice`, versionné et vérifié à l'import.
+- `Telemetry.h` : les files de mesures vers les vues.
 
 ## La chaîne
 
-Onze modules, toujours dans le même ordre : hauteur (et sa correction), compresseur, coupe-bas, modulateur en
+Onze modules, toujours dans le même ordre : hauteur (et sa correction), compresseur, coupe-bas, modulateur en
 anneau, résonateur, saturation, bitcrusher, filtre de bande, de-esser, écho, réverbération. Viennent ensuite les
-réglages d'ensemble : intensité (mélange avec la voix d'origine) et volume.
+réglages d'ensemble : intensité (mélange avec la voix d'origine) et volume.
 
-- **Latence** : 1049 échantillons à 44,1 kHz (23,79 ms), 1141 à 48 kHz (23,77 ms). Ce sont deux périodes de 85 Hz
+- **Latence** : 1049 échantillons à 44,1 kHz (23,79 ms), 1141 à 48 kHz (23,77 ms). Ce sont deux périodes de 85 Hz
   pour l'analyse de hauteur, plus 8 échantillons pour le compresseur. Elle est la même quels que soient le preset et
-  les modules actifs. La voix d'origine est retardée d'autant : le mélange de l'intensité ne crée pas d'effet de
+  les modules actifs. La voix d'origine est retardée d'autant : le mélange de l'intensité ne crée pas d'effet de
   phase.
-- **Module coupé** : il l'est par ses propres réglages (dosage à zéro, filtre ouvert), donc sans clic, et sa latence
+- **Module coupé** : il l'est par ses propres réglages (dosage à zéro, filtre ouvert), donc sans clic, et sa latence
   ne change pas. Une fois son dosage posé à zéro, il ne calcule plus. La hauteur garde seulement son analyse, dont la
   vue Hauteur et la porteuse suiveuse du modulateur ont besoin. Rallumé, un module repart de son état de départ sous
-  la montée du dosage. Coupe-bas, compresseur et de-esser coupés continuent de tourner : ils coûtent peu, et le
+  la montée du dosage. Coupe-bas, compresseur et de-esser coupés continuent de tourner : ils coûtent peu, et le
   coupe-bas ouvert reste un passe-haut à 1 Hz qui retire le continu.
-- **Porteuse suiveuse** : le module de hauteur publie la fondamentale de la voix sur un bus que lit le modulateur en
+- **Porteuse suiveuse** : le module de hauteur publie la fondamentale de la voix sur un bus que lit le modulateur en
   anneau.
 
 ## Règles du temps réel
 
-- Aucune allocation, aucun verrou, aucune entrée-sortie dans le traitement : utilisable en temps réel dans n'importe
+- Aucune allocation, aucun verrou, aucune entrée-sortie dans le traitement : utilisable en temps réel dans n'importe
   quel hôte.
 - La sortie ne dépend pas de la façon dont l'hôte découpe l'audio en blocs, et un même départ donne toujours le même
   rendu. Les tests le vérifient au bit près.
-- Les réglages changent sans clic (lissage échantillon par échantillon). Quelques bascules font exception : le
+- Les réglages changent sans clic (lissage échantillon par échantillon). Quelques bascules font exception : le
   filtre de bande raide, le ping-pong de l'écho, la fréquence du de-esser. Leur lissage est prévu avant le VST3.
-- L'entrée est assainie : un échantillon NaN devient 0, une valeur démesurée est ramenée à ±1e6. Si une sortie
+- L'entrée est assainie : un échantillon NaN devient 0, une valeur démesurée est ramenée à ±1e6. Si une sortie
   devenait malgré tout non finie, le moteur se remet à zéro (compté par `Engine::faults()`, signalé dans le journal
   d'OBS). Un réglage non fini est ignoré.
-- Les mesures destinées aux vues passent par une file sans verrou : le traitement n'attend jamais l'affichage, et le
+- Les mesures destinées aux vues passent par une file sans verrou : le traitement n'attend jamais l'affichage, et le
   son est le même avec ou sans panneau (vérifié au bit près).
 - Le coût d'un bloc (vue Latence et CPU) se mesure par deux lectures d'une horloge monotone, au début et à la fin du
   traitement, seulement si l'hôte le demande.
@@ -66,40 +66,40 @@ réglages d'ensemble : intensité (mélange avec la voix d'origine) et volume.
 
 ## Les vues
 
-Les vues (`viz/`) ne connaissent pas Qt : elles dessinent sur une surface abstraite (`Canvas.h`), et chaque hôte
-fournit la sienne. Le panneau d'OBS la dessine avec Qt ; le plugin VST3 reprendra les mêmes vues.
+Les vues (`viz/`) ne connaissent pas Qt : elles dessinent sur une surface abstraite (`Canvas.h`), et chaque hôte
+fournit la sienne. Le panneau d'OBS la dessine avec Qt ; le plugin VST3 reprendra les mêmes vues.
 
 La chaîne d'ombre (`ShadowChain.h`) garde les dernières secondes de la voix d'entrée et les passe dans deux copies du
-moteur : l'une avec les valeurs enregistrées du preset, l'autre avec le réglage en cours. Le signal est gardé après
-chaque module : une vue montre ce qui entre dans son module et ce qui en sort, calculé par le code même du moteur.
+moteur : l'une avec les valeurs enregistrées du preset, l'autre avec le réglage en cours. Le signal est gardé après
+chaque module : une vue montre ce qui entre dans son module et ce qui en sort, calculé par le code même du moteur.
 Dans OBS, ces recalculs tournent dans un fil de travail, pour ne jamais figer l'interface. Le résultat est le même,
 au bit près, que s'ils étaient faits sur place.
 
 ## Tests
 
-- **Cœur et vues** : `ctest` lance les deux programmes de test. Ils vérifient notamment :
-  - l'indépendance au découpage en blocs (de 1 à 4096 échantillons) ;
-  - la remise à zéro reproductible ;
-  - les mesures sans effet sur le son ;
-  - le moteur à 48 kHz et en 6 canaux ;
-  - les entrées invalides ;
-  - les modules coupés puis rallumés en pleine voix ;
+- **Cœur et vues** : `ctest` lance les deux programmes de test. Ils vérifient notamment :
+  - l'indépendance au découpage en blocs (de 1 à 4096 échantillons) ;
+  - la remise à zéro reproductible ;
+  - les mesures sans effet sur le son ;
+  - le moteur à 48 kHz et en 6 canaux ;
+  - les entrées invalides ;
+  - les modules coupés puis rallumés en pleine voix ;
   - les vues et la chaîne d'ombre.
-- **Empreintes du son** : `tests/golden_presets.inc` garde une empreinte de la sortie des 30 presets d'usine, à
+- **Empreintes du son** : `tests/golden_presets.inc` garde une empreinte de la sortie des 30 presets d'usine, à
   44,1 et 48 kHz. Toute correction ou optimisation doit les laisser intactes. Elles dépendent de la bibliothèque
   mathématique et ne sont donc vérifiées qu'avec MSVC x64. On ne les régénère (`kbve_tests --print-golden`) que pour
   un changement de son voulu.
-- **Banc du filtre OBS** : [obs/tests/harness](../obs/tests/harness) charge le filtre compilé dans le moteur d'OBS,
+- **Banc du filtre OBS** : [obs/tests/harness](../obs/tests/harness) charge le filtre compilé dans le moteur d'OBS,
   sans interface. Il rejoue les gestes de la fenêtre des réglages et vérifie l'état après chacun. Il sert aussi à
   vérifier chaque zip de version.
-- **Intégration continue** : [.github/workflows/ci.yml](../.github/workflows/ci.yml) compile et teste le cœur, les
+- **Intégration continue** : [.github/workflows/ci.yml](../.github/workflows/ci.yml) compile et teste le cœur, les
   vues et la CLI sous Windows, Linux et macOS à chaque push, avertissements traités en erreurs.
 
 Les fichiers audio de test restent hors du dépôt (voir [.gitignore](../.gitignore)).
 
 ## Construire
 
-Windows, avec Visual Studio 2022 Build Tools et CMake :
+Windows, avec Visual Studio 2022 Build Tools et CMake :
 
 ```
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64
@@ -107,7 +107,7 @@ cmake --build build --config Release
 ctest --test-dir build -C Release
 ```
 
-Linux et macOS, avec GCC ou Clang et CMake :
+Linux et macOS, avec GCC ou Clang et CMake :
 
 ```
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -117,5 +117,5 @@ ctest --test-dir build
 
 L'option `-DKBVE_WARNINGS_AS_ERRORS=ON` traite les avertissements en erreurs, comme l'intégration continue.
 
-Le filtre OBS se construit à part : voir [obs/README.md](../obs/README.md). Son banc de test se compile avec l'option
+Le filtre OBS se construit à part : voir [obs/README.md](../obs/README.md). Son banc de test se compile avec l'option
 `-DKBVE_BUILD_OBS_HARNESS=ON` (voir [obs/tests/harness](../obs/tests/harness)).

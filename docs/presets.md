@@ -1,13 +1,13 @@
 # Les presets
 
 KB Voice Engine propose 30 presets d'usine, rangés par famille comme dans la liste du filtre dans OBS. Les voix
-créatives sortent toutes au même niveau : changer de preset ne fait pas sauter le volume. Les voix de la famille
+créatives sortent toutes au même niveau : changer de preset ne fait pas sauter le volume. Les voix de la famille
 Voix et parole, elles, gardent le niveau de la voix d'origine.
 
 Chaque preset est un point de départ. Dans OBS, le mode avancé donne accès à tous les réglages du moteur, et vos
 propres réglages s'enregistrent comme presets personnels. Un preset s'exporte dans un fichier `.kbvoice`, à garder,
 à partager ou à importer sur une autre machine. Les effets qu'allume chaque preset sont listés dans
-[effets.md](effets.md), à la rubrique « Utilisé par » de chaque effet.
+[effets.md](effets.md), à la rubrique « Utilisé par » de chaque effet.
 
 - [Voix et parole](#voix-et-parole)
 - [Robots](#robots)
@@ -20,23 +20,23 @@ propres réglages s'enregistrent comme presets personnels. Un preset s'exporte d
 
 | Preset | Ce qu'on entend |
 |---|---|
-| **Clean Speech** | Votre voix telle quelle, nettoyée pour la diffusion : grondements coupés, pointes tenues, sifflantes adoucies. |
+| **Clean Speech** | Votre voix telle quelle, nettoyée pour la diffusion : grondements coupés, pointes tenues, sifflantes adoucies. |
 | **Warm Voice** | Une voix plus chaleureuse et ronde, avec une légère saturation harmonique et une présence maîtrisée. |
 | **Broadcast** | Une voix plus dense, stable et présente, comme à l'antenne. |
-| **Soft Spoken** | Une voix douce et discrète, qui garde ses nuances ; aigus jamais agressifs. |
+| **Soft Spoken** | Une voix douce et discrète, qui garde ses nuances ; aigus jamais agressifs. |
 | **Clear & Present** | Une voix claire et présente, qui ressort du jeu et des autres sons. |
 
-Je ne prétends pas détenir la recette universelle d'une bonne voix : ces cinq voix sont une **base collaborative
+Je ne prétends pas détenir la recette universelle d'une bonne voix : ces cinq voix sont une **base collaborative
 d'amélioration sonore**. Chacune a sa signature (la netteté, la chaleur, la densité, la douceur, la présence), mais
 elles ont été réglées sur une voix de synthèse, et c'est avec vos micros, vos voix et vos oreilles qu'elles
-deviendront justes. Vous en avez amélioré une, ou réglé la vôtre ? Envoyez-la (voir
-[Vos retours](../README.md#vos-retours)) : je peux l'intégrer, ou faire évoluer les presets actuels.
+deviendront justes. Vous en avez amélioré une, ou réglé la vôtre ? Envoyez-la (voir
+[Vos retours](../README.md#vos-retours)) : je peux l'intégrer, ou faire évoluer les presets actuels.
 
 ## Robots
 
 | Preset | Ce qu'on entend |
 |---|---|
-| **KlubBot Original** | La voix de KlubBot : synthétique, métallique et chantante. |
+| **KlubBot Original** | La voix de KlubBot : synthétique, métallique et chantante. |
 | **KlubBot Clear** | La voix de KlubBot, plus claire, plus présente et plus chantante. |
 | **Assistante douce** | Une assistante numérique, douce, lisse et un peu chantante. |
 | **Roger Roger** | Un fantassin robot à la voix fine, droite et hachée. |
