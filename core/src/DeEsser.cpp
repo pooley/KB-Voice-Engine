@@ -8,6 +8,7 @@ namespace kbve {
 namespace {
 constexpr double kQ = DeEsser::kDetectorQ;
 constexpr double kRedesignDb = 0.01;  // écart de réduction au-delà duquel les étagères sont recalculées
+constexpr double kFrequencySmoothingSeconds = 0.02;  // la fréquence glisse vers sa nouvelle valeur : pas de clic
 
 double smoothingCoefficient(double ms, double rate) {
     return std::exp(-1.0 / (std::max(ms, 1e-3) * 1e-3 * rate));
@@ -15,14 +16,10 @@ double smoothingCoefficient(double ms, double rate) {
 }  // namespace
 
 void DeEsser::setParams(const DeEsserParams& params) noexcept {
-    const double previousHz = params_.frequencyHz;
     params_.frequencyHz = std::clamp(params.frequencyHz, 2000.0, 12000.0);
     params_.thresholdDb = std::clamp(params.thresholdDb, -60.0, 0.0);
     params_.rangeDb = std::clamp(params.rangeDb, 0.0, 24.0);
-    if (params_.frequencyHz != previousHz) {
-        detector_.design(Biquad::Type::HighPass, sampleRate_, params_.frequencyHz, kQ);
-        designShelves();
-    }
+    frequency_.setTarget(params_.frequencyHz);  // rejointe tranche par tranche (controlStep)
 }
 
 void DeEsser::prepare(const ProcessSpec& spec) {
@@ -32,11 +29,13 @@ void DeEsser::prepare(const ProcessSpec& spec) {
     const double rate = sampleRate_ / kBlock;  // cadence de la détection et du lissage
     attack_ = smoothingCoefficient(kAttackMs, rate);
     release_ = smoothingCoefficient(kReleaseMs, rate);
-    detector_.design(Biquad::Type::HighPass, sampleRate_, params_.frequencyHz, kQ);
+    frequency_.prepare(rate, kFrequencySmoothingSeconds);
     reset();
 }
 
 void DeEsser::reset() noexcept {
+    frequency_.snap(params_.frequencyHz);
+    detector_.design(Biquad::Type::HighPass, sampleRate_, frequency_.current(), kQ);
     detector_.reset();
     for (Biquad& b : shelves_) b.reset();
     blockPeak_ = 0.0;
@@ -61,18 +60,26 @@ double DeEsser::reductionFor(double bandPeakDb, const DeEsserParams& params) noe
 }
 
 void DeEsser::designShelves() noexcept {
-    for (Biquad& b : shelves_) b.design(Biquad::Type::HighShelf, sampleRate_, params_.frequencyHz, kQ, -designed_);
+    for (Biquad& b : shelves_) b.design(Biquad::Type::HighShelf, sampleRate_, frequency_.current(), kQ, -designed_);
 }
 
 void DeEsser::controlStep() noexcept {
+    bool redesign = false;
+    if (frequency_.current() != frequency_.target()) {
+        // Fréquence qui glisse : détection et étagères suivent, tranche par tranche ; arrivée exacte sur la cible.
+        frequency_.nextSettled();
+        detector_.design(Biquad::Type::HighPass, sampleRate_, frequency_.current(), kQ);
+        redesign = true;
+    }
     const double target = reductionFor(20.0 * std::log10(blockPeak_ + 1e-12), params_);
     blockPeak_ = 0.0;
     reduction_ = target + (reduction_ - target) * (target > reduction_ ? attack_ : release_);
     if (target == 0.0 && reduction_ < 1e-4) reduction_ = 0.0;  // retour fini : sortie de nouveau identique à l'entrée
     if (std::fabs(reduction_ - designed_) > kRedesignDb || (reduction_ == 0.0 && designed_ != 0.0)) {
         designed_ = reduction_;
-        designShelves();
+        redesign = true;
     }
+    if (redesign) designShelves();
 }
 
 void DeEsser::process(float* const* channels, int numChannels, int numFrames) noexcept {

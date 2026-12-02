@@ -65,8 +65,10 @@ réglages d'ensemble : intensité (mélange avec la voix d'origine) et volume.
   quel hôte.
 - La sortie ne dépend pas de la façon dont l'hôte découpe l'audio en blocs, et un même départ donne toujours le même
   rendu. Les tests le vérifient au bit près.
-- Les réglages changent sans clic (lissage échantillon par échantillon). Quelques bascules font exception : le
-  filtre de bande raide, le ping-pong de l'écho, la fréquence du de-esser. Leur lissage est prévu avant le VST3.
+- Les réglages changent sans clic (lissage échantillon par échantillon). Les bascules qui changent le trajet du
+  calcul passent en fondu de 20 ms : la pente du filtre de bande (les deux pentes tournent en permanence), le
+  ping-pong de l'écho (ce qui entre dans les lignes passe d'un trajet à l'autre) ; la fréquence du de-esser glisse.
+  Réglage tenu, le son est celui du réglage seul, au bit près.
 - L'entrée est assainie : un échantillon NaN devient 0, une valeur démesurée est ramenée à ±1e6. Si une sortie
   devenait malgré tout non finie, le moteur se remet à zéro (compté par `Engine::faults()`, signalé dans le journal
   d'OBS). Un réglage non fini est ignoré.

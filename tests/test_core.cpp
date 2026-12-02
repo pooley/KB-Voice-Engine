@@ -2018,6 +2018,91 @@ void testRestingModules() {
     CHECK(same);
 }
 
+/// Rendu d'un module seul, ses réglages passant de `a` à `b` à l'échantillon `at` (une limite de bloc ; -1 : jamais).
+template <typename M, typename P>
+Signal renderSwitch(const P& a, const P& b, int at, Signal s, int block) {
+    M module;
+    module.setParams(a);
+    module.prepare({kRate, block, static_cast<int>(s.size())});
+    std::vector<float*> p(s.size());
+    const int frames = static_cast<int>(s[0].size());
+    for (int start = 0; start < frames; start += block) {
+        if (start == at) module.setParams(b);
+        for (std::size_t c = 0; c < s.size(); ++c) p[c] = s[c].data() + start;
+        module.process(p.data(), static_cast<int>(s.size()), std::min(block, frames - start));
+    }
+    return s;
+}
+
+/// Plus forte courbure (différence seconde) sur [from, to), tous canaux : un clic y fait un pic.
+double largestCurvature(const Signal& s, int from, int to) {
+    double largest = 0.0;
+    for (const auto& ch : s)
+        for (int i = std::max(2, from); i < to; ++i) {
+            const auto k = static_cast<std::size_t>(i);
+            largest = std::max(largest, std::fabs(static_cast<double>(ch[k]) - 2.0 * ch[k - 1] + ch[k - 2]));
+        }
+    return largest;
+}
+
+/// Sinusoïde qui s'installe en douceur (montée en cosinus de 50 ms) : pas d'attaque franche dans les rendus.
+Signal softSine(int channels, int frames, double freq, double amplitude) {
+    Signal s = sine(channels, frames, freq, amplitude);
+    const int ramp = static_cast<int>(0.05 * kRate);
+    for (auto& ch : s)
+        for (int i = 0; i < std::min(ramp, frames); ++i)
+            ch[static_cast<std::size_t>(i)] *= static_cast<float>(0.5 - 0.5 * std::cos(kPi * i / ramp));
+    return s;
+}
+
+/// Une bascule de réglage, dans les deux sens, en pleine voix : le rendu ne dépend pas du découpage, et la courbure
+/// du signal dans les `window` échantillons qui suivent ne dépasse pas celle des deux réglages tenus sur la même durée.
+template <typename M, typename P>
+void checkSwitch(const char* what, const P& a, const P& b, const Signal& input, int window) {
+    const int at = 2 * 4096;  // limite de bloc pour tous les découpages essayés
+    const double steady = std::max(largestCurvature(renderSwitch<M>(a, a, -1, input, 512), at, at + window),
+                                   largestCurvature(renderSwitch<M>(b, b, -1, input, 512), at, at + window));
+    for (const auto& [from, to] : {std::pair<P, P>{a, b}, std::pair<P, P>{b, a}}) {
+        const Signal switched = renderSwitch<M>(from, to, at, input, 4096);
+        for (int block : {1, 64, 512}) CHECK(identical(renderSwitch<M>(from, to, at, input, block), switched));
+        const double during = largestCurvature(switched, at, at + window);
+        const bool smooth = during <= 1.1 * steady;
+        CHECK(smooth);
+        if (!smooth) std::fprintf(stderr, "   (clic à la bascule : %s, courbure %.4f, réglages tenus %.4f)\n", what, during, steady);
+    }
+}
+
+void testSwitchesWithoutClick() {
+    // Les bascules qui changent la structure du calcul passent d'un son à l'autre en fondu, sans clic : filtre de
+    // bande raide ou non, écho ping-pong ou non, fréquence du de-esser (lissée). Réglages tenus : son inchangé (voir
+    // les empreintes des presets).
+    const int frames = 2 * 4096 + static_cast<int>(0.6 * kRate);
+    kbve::BandFilterParams gentle;
+    gentle.steep = false;
+    kbve::BandFilterParams steep;
+    steep.steep = true;
+    checkSwitch<kbve::BandFilter>("filtre de bande raide", gentle, steep, softSine(2, frames, 1000.0, 0.3),
+                                  static_cast<int>(0.1 * kRate));
+
+    kbve::DelayParams stereo;
+    stereo.timeMs = 100.0;
+    stereo.feedback = 0.5;
+    stereo.mix = 0.5;
+    kbve::DelayParams pingPong = stereo;
+    pingPong.pingPong = true;
+    checkSwitch<kbve::Delay>("écho ping-pong", stereo, pingPong, softSine(2, frames, 220.0, 0.3),
+                             static_cast<int>(0.5 * kRate));  // plusieurs répétitions après la bascule
+
+    kbve::DeEsserParams low;
+    low.frequencyHz = 2000.0;
+    low.thresholdDb = -50.0;
+    low.rangeDb = 12.0;  // réduction pleine dans les deux réglages : les étagères agissent sur la voix
+    kbve::DeEsserParams high = low;
+    high.frequencyHz = 6000.0;
+    checkSwitch<kbve::DeEsser>("fréquence du de-esser", low, high, softSine(2, frames, 2500.0, 0.3),
+                               static_cast<int>(0.1 * kRate));
+}
+
 struct Golden {
     const char* id;
     int rate;
@@ -2096,6 +2181,7 @@ int main(int argc, char** argv) {
     testPitchOnsetLevel();
     testMultichannel();
     testRestingModules();
+    testSwitchesWithoutClick();
     testGoldenPresets(printGolden);
     if (g_failures == 0) std::printf("Tous les tests passent (%d vérifications).\n", g_checks);
     else std::fprintf(stderr, "%d échec(s) sur %d vérifications.\n", g_failures, g_checks);

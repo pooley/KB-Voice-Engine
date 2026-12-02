@@ -23,7 +23,9 @@ struct DelayParams {
 ///   l'écho (comme une bande qui ralentit), sans clic.
 /// - Dans la boucle, un passe-bas (couleur des répétitions) et un passe-haut fixe à 100 Hz (le grave ne s'accumule
 ///   pas). Répétitions renvoyées au plus à 95 % : l'écho s'éteint toujours.
-/// - Ping-pong : la voix (canaux mélangés) entre à gauche, chaque répétition passe de l'autre côté.
+/// - Ping-pong : la voix (canaux mélangés) entre à gauche, chaque répétition passe de l'autre côté. L'allumer ou
+///   l'éteindre fait passer en 20 ms ce qui entre dans les lignes d'un trajet à l'autre : pas de clic, et les
+///   répétitions déjà en route continuent.
 /// - Sortie : la voix, plus les répétitions à leur niveau. Niveau nul : la voix passe telle quelle, au bit près.
 /// - Sans latence ; un silence reste un silence.
 class Delay final : public Module {
@@ -51,6 +53,7 @@ private:
     DelayParams params_;
     double sampleRate_ = 44100.0;
     SmoothedValue time_, feedback_, mix_, tone_;
+    SmoothedValue pingPong_;  ///< 1 : ping-pong ; 0 : écho par canal ; entre les deux, le fondu d'une bascule
     float highCoeff_ = 0.0f;
     std::vector<FractionalDelay> lines_;
     std::vector<Loop> loops_;

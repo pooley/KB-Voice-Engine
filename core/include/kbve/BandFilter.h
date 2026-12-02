@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <vector>
 
 #include "kbve/Filter.h"
@@ -26,6 +27,10 @@ struct BandFilterParams {
 /// une voix d'origine sombre). Passe-haut, passe-bas (Butterworth, un ou deux étages chacun), cloche et
 /// étagère : ce sont des modules Filtre, donc lissés et sans clic. Linéaire, sans
 /// latence ; à dosage nul, la sortie est exactement l'entrée.
+///
+/// Les deux pentes (12 et 24 dB par octave) ont chacune leurs filtres, qui tournent en permanence : passer de l'une
+/// à l'autre est un fondu de 20 ms entre deux signaux déjà établis, sans clic. Pente tenue, la sortie est celle de
+/// cette pente seule, au bit près.
 class BandFilter final : public Module {
 public:
     const char* id() const noexcept override { return "band"; }
@@ -39,13 +44,21 @@ private:
     /// Coupé (dosage à zéro, lissage terminé), le module laisse passer la voix sans calculer. Il repart de
     /// son état de départ quand on le rallume, sous la montée du dosage (restart : tout sauf le dosage).
     void restart() noexcept;
+    std::array<Filter*, 8> filters() noexcept {
+        return {&highPass1_, &highPass2_, &lowPass1_, &lowPass2_, &gentleHighPass_, &gentleLowPass_, &peak_, &shelf_};
+    }
     BandFilterParams params_;
-    Filter highPass1_, highPass2_, lowPass1_, lowPass2_, peak_, shelf_;
+    Filter highPass1_, highPass2_, lowPass1_, lowPass2_;  ///< pente de 24 dB par octave (deux étages)
+    Filter gentleHighPass_, gentleLowPass_;               ///< pente de 12 dB par octave
+    Filter peak_, shelf_;
     SmoothedValue mix_, output_;
+    SmoothedValue steep_;  ///< 1 : pente de 24 dB ; 0 : de 12 dB ; entre les deux, le fondu d'une bascule
     int channels_ = 1;
     int maxBlock_ = 512;
     std::vector<float> dry_;         ///< copie du bloc d'entrée, canal par canal
     std::vector<float*> dryPointers_;
+    std::vector<float> gentle_;      ///< le bloc filtré par la pente de 12 dB, canal par canal
+    std::vector<float*> gentlePointers_;
 };
 
 }  // namespace kbve

@@ -3,6 +3,7 @@
 
 #include "kbve/Module.h"
 #include "kbve/util/Biquad.h"
+#include "kbve/util/SmoothedValue.h"
 
 namespace kbve {
 
@@ -23,6 +24,8 @@ struct DeEsserParams {
 ///   dépasser la réduction maximale ; attaque de 1 ms, retour de 60 ms, en dB.
 /// - Traitement : une étagère d'aigus à la même fréquence, dont le gain suit la réduction (recalculée à chaque
 ///   tranche) ; même gain sur tous les canaux. Le grave et le médium ne bougent pas.
+/// - Changer la fréquence la fait glisser (20 ms) : détection et étagères sont recalculées à chaque tranche le
+///   temps du trajet, sans clic.
 /// - Sans latence. Tant que rien n'est réduit, la sortie est exactement l'entrée (au bit près) ; les filtres
 ///   tournent quand même, pour reprendre sans clic.
 class DeEsser final : public Module {
@@ -53,6 +56,7 @@ private:
     DeEsserParams params_;
     double sampleRate_ = 44100.0;
     int channels_ = 1;
+    SmoothedValue frequency_;      ///< fréquence en place (Hz), lissée à la cadence des tranches
     Biquad detector_;
     std::vector<Biquad> shelves_;  ///< un par canal
     double attack_ = 0.0, release_ = 0.0;
