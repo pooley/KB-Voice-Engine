@@ -28,9 +28,17 @@ void unlock(std::atomic<bool>& lock) noexcept { lock.store(false, std::memory_or
 
 }  // namespace
 
-Processor::Processor() {
+Processor::Processor()
+    : exchange_(this, [](DataExchangeHandler::Config& config, const ProcessSetup&) {
+          config.blockSize = sizeof(MeasureBlock);
+          config.numBlocks = 32;  // plus de 0,7 s de voix à 44,1 kHz : l'interface a de la marge
+          config.alignment = 32;
+          config.userContextID = 0;
+          return true;
+      }) {
     setControllerClass(kControllerUID);
     (void)kbve::presets::factoryPresets();  // liste construite ici, jamais dans le fil audio
+    measures_.attach(engine_);
     for (const kbve::Parameter& p : kbve::parameters())
         if (kbve::isAutomatable(p) && p.number < kMaxNumber) byNumber_[p.number] = &p;
     snapshot_ = current_;
@@ -71,7 +79,11 @@ tresult PLUGIN_API Processor::setActive(TBool state) {
         channels_ = std::clamp(SpeakerArr::getChannelCount(arrangement), 1, 2);
         engine_.setParams(effective());
         engine_.prepare({processSetup.sampleRate, std::max(1, static_cast<int>(processSetup.maxSamplesPerBlock)), channels_});
+        measures_.reset();
+        exchange_.onActivate(processSetup);
     } else {
+        exchange_.onDeactivate();
+        measures_.reset();
         // Fil audio arrêté : la copie lue par l'hôte reçoit les derniers réglages, quitte à attendre une lecture.
         lock(snapshotLock_);
         snapshot_ = current_;
@@ -79,6 +91,17 @@ tresult PLUGIN_API Processor::setActive(TBool state) {
         unlock(snapshotLock_);
     }
     return AudioEffect::setActive(state);
+}
+
+tresult PLUGIN_API Processor::connect(IConnectionPoint* other) {
+    const tresult result = AudioEffect::connect(other);
+    exchange_.onConnect(other, getHostContext());
+    return result;
+}
+
+tresult PLUGIN_API Processor::disconnect(IConnectionPoint* other) {
+    exchange_.onDisconnect(other);
+    return AudioEffect::disconnect(other);
 }
 
 tresult PLUGIN_API Processor::setProcessing(TBool state) {
@@ -221,6 +244,16 @@ tresult PLUGIN_API Processor::process(ProcessData& data) {
         position = end;
     }
     if (snapshotStale_) publishState();
+    // Mesures du bloc vers le contrôleur (l'interface) : sans bloc libre, elles sont jetées.
+    measures_.flush(
+        processSetup.sampleRate, engine_.faults(),
+        [this](std::uint32_t& size) -> void* {
+            const DataExchangeBlock block = exchange_.getCurrentOrNewBlock();
+            if (block.blockID == InvalidDataExchangeBlockID) return nullptr;
+            size = block.size;
+            return block.data;
+        },
+        [this] { exchange_.sendCurrentBlock(); });
     return kResultOk;
 }
 

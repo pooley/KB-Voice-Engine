@@ -17,6 +17,13 @@ la version 0.3.0 : pas encore d'interface (le logiciel audio affiche ses propre
   rapides, le contournement et le dernier preset d'usine choisi (par son identifiant ; les retouches faites depuis
   sont gardées).
 
+## Mesures
+
+Le moteur mesure la voix d'entrée (canaux mélangés), la hauteur, les niveaux (gauche et droite) et le coût du
+traitement. Ces mesures passent du traitement au contrôleur par l'échange de données du SDK (ou ses messages, chez un
+hôte qui ne l'a pas), par blocs de taille fixe, sans allocation ni attente dans le fil audio : l'interface (à venir)
+en tirera ses vues, comme le panneau d'OBS. Sans interface ouverte, elles sont jetées au fur et à mesure.
+
 ## Construire (Windows)
 
 ```

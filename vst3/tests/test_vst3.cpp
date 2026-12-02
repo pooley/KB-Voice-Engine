@@ -5,6 +5,7 @@
 #include <clocale>
 #include <cmath>
 #include <cstdio>
+#include <memory>
 #include <cstring>
 #include <set>
 #include <string>
@@ -12,6 +13,7 @@
 
 #include "Controller.h"
 #include "Ids.h"
+#include "Measures.h"
 #include "Parameters.h"
 #include "Processor.h"
 #include "Programs.h"
@@ -374,6 +376,98 @@ void testPrograms() {
     controller->terminate();
 }
 
+void testMeasures() {
+    // Mesures vers l'interface : la voix d'entrée, la hauteur, les niveaux et le coût arrivent de l'autre côté tels que
+    // le moteur les a mesurés, bloc après bloc (échange simulé : des blocs de mémoire, transmis dans l'ordre). Sans
+    // échange, rien ne s'accumule. Un bloc qui n'en est pas un est refusé.
+    const int frames = 44100;
+    const Signal input = voice(2, frames);
+    // Files de 300 Ko chacune : sur le tas (la pile d'un programme Windows fait 1 Mo).
+    kbve::Engine reference;
+    const auto refQueues = std::make_unique<kbve::vst3::MeasurePacker>();  // ses files, lues directement
+    kbve::AudioTelemetry& refVoice = refQueues->voice;
+    kbve::PitchTelemetry& refPitch = refQueues->pitch;
+    kbve::LevelTelemetry& refLevels = refQueues->levels;
+    refQueues->attach(reference);
+    kbve::Engine engine;
+    const auto packerPtr = std::make_unique<kbve::vst3::MeasurePacker>();
+    kbve::vst3::MeasurePacker& packer = *packerPtr;
+    packer.attach(engine);
+    const auto receiverPtr = std::make_unique<kbve::vst3::MeasureReceiver>();
+    kbve::vst3::MeasureReceiver& receiver = *receiverPtr;
+    std::vector<kbve::vst3::MeasureBlock> pool(4);
+    std::size_t sent = 0;
+    const auto acquire = [&](std::uint32_t& size) -> void* {
+        size = sizeof(kbve::vst3::MeasureBlock);
+        return &pool[sent % pool.size()];
+    };
+    const auto send = [&] { CHECK(receiver.receive(&pool[sent++ % pool.size()], sizeof(kbve::vst3::MeasureBlock))); };
+    for (kbve::Engine* e : {&reference, &engine}) {
+        e->setParams(kbve::presets::klubbotOriginal());
+        e->prepare({kRate, kBlock, 2});
+    }
+    Signal a = input, b = input;
+    for (int start = 0; start < frames; start += kBlock) {
+        const int n = std::min(kBlock, frames - start);
+        float* pa[2] = {a[0].data() + start, a[1].data() + start};
+        float* pb[2] = {b[0].data() + start, b[1].data() + start};
+        reference.process(pa, 2, n);
+        engine.process(pb, 2, n);
+        packer.flush(kRate, engine.faults(), acquire, send);
+    }
+    CHECK(identical(a, b));  // mesurer ne change pas le son
+    CHECK(sent > 10 && receiver.sampleRate.load() == kRate && receiver.faults.load() == 0);
+    // Voix : la même suite d'échantillons (le dernier bloc, pas encore plein, n'est pas envoyé).
+    std::vector<float> expected(70000), got(70000);
+    const std::size_t ne = refVoice.pop(expected.data(), expected.size()), ng = receiver.voice.pop(got.data(), got.size());
+    CHECK(ne == static_cast<std::size_t>(frames) && ng > ne - kbve::vst3::MeasureBlock::kSendAt && ng <= ne);
+    CHECK(std::memcmp(expected.data(), got.data(), ng * sizeof(float)) == 0);
+    // Hauteur : les mêmes estimations, dans l'ordre.
+    std::vector<kbve::PitchFrame> refFrames;
+    kbve::PitchFrame p;
+    while (refPitch.pop(p)) refFrames.push_back(p);
+    std::size_t k = 0;
+    bool samePitch = !refFrames.empty();
+    while (receiver.pitch.pop(p)) {
+        samePitch = samePitch && k < refFrames.size() && p.time == refFrames[k].time && p.voiced == refFrames[k].voiced &&
+                    p.midi == refFrames[k].midi && p.offset == refFrames[k].offset;
+        ++k;
+    }
+    CHECK(samePitch && k > 0);
+    // Niveaux et coût : cumuls des mesures du moteur (crêtes exactes, sommes à l'arrondi près).
+    kbve::LevelFrame refTotal, total, f;
+    while (refLevels.pop(f)) kbve::vst3::mergeLevels(refTotal, f);
+    while (receiver.levels.pop(f)) kbve::vst3::mergeLevels(total, f);
+    CHECK(total.outputPeak == refTotal.outputPeak && total.inputSidePeak == refTotal.inputSidePeak);
+    CHECK(total.frames > 0 && total.frames <= refTotal.frames && total.samples == 2 * total.frames);
+    kbve::LoadFrame load;
+    int loadFrames = 0;
+    while (receiver.load.pop(load)) loadFrames += load.frames;
+    CHECK(loadFrames == total.frames && load.seconds >= 0.0f);
+
+    // Sans échange (hôte sans connexion, interface fermée) : les files sont vidées à chaque bloc, rien ne déborde.
+    kbve::Engine lone;
+    const auto alonePtr = std::make_unique<kbve::vst3::MeasurePacker>();
+    kbve::vst3::MeasurePacker& alone = *alonePtr;
+    alone.attach(lone);
+    lone.setParams(kbve::presets::klubbotOriginal());
+    lone.prepare({kRate, kBlock, 2});
+    bool drained = true;
+    Signal c = voice(2, 3 * frames);  // plus que la capacité des files
+    for (int start = 0; start + kBlock <= 3 * frames; start += kBlock) {
+        float* pc[2] = {c[0].data() + start, c[1].data() + start};
+        lone.process(pc, 2, kBlock);
+        alone.flush(kRate, 0, [](std::uint32_t&) -> void* { return nullptr; }, [] {});
+        float probe = 0.0f;
+        drained = drained && alone.voice.pop(&probe, 1) == 0;
+    }
+    CHECK(drained);
+
+    kbve::vst3::MeasureBlock bad;
+    bad.version = 99;
+    CHECK(!receiver.receive(&bad, sizeof bad) && !receiver.receive(&bad, 16) && !receiver.receive(nullptr, sizeof bad));
+}
+
 void testLatency() {
     // Latence déclarée à l'hôte : celle du moteur, à la fréquence choisie.
     for (double rate : {44100.0, 48000.0}) {
@@ -397,6 +491,7 @@ int main() {
     testRendering();
     testState();
     testPrograms();
+    testMeasures();
     testLatency();
     if (g_failures == 0) std::printf("Tous les tests du plugin passent (%d vérifications).\n", g_checks);
     else std::fprintf(stderr, "%d échec(s) sur %d vérifications.\n", g_failures, g_checks);

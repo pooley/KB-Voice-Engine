@@ -50,6 +50,24 @@ tresult PLUGIN_API Controller::setParamNormalized(ParamID tag, ParamValue value)
     return result;
 }
 
+tresult PLUGIN_API Controller::notify(IMessage* message) {
+    // Chez un hôte sans échange de données, les blocs de mesures arrivent en messages.
+    if (exchange_.onMessage(message)) return kResultTrue;
+    return EditControllerEx1::notify(message);
+}
+
+void PLUGIN_API Controller::queueOpened(DataExchangeUserContextID /*userContextID*/, uint32 /*blockSize*/,
+                                        TBool& dispatchOnBackgroundThread) {
+    dispatchOnBackgroundThread = true;  // les mesures ne passent pas par le fil de l'interface
+}
+
+void PLUGIN_API Controller::queueClosed(DataExchangeUserContextID /*userContextID*/) {}
+
+void PLUGIN_API Controller::onDataExchangeBlocksReceived(DataExchangeUserContextID /*userContextID*/, uint32 numBlocks,
+                                                         DataExchangeBlock* blocks, TBool /*onBackgroundThread*/) {
+    for (uint32 k = 0; k < numBlocks; ++k) measures_->receive(blocks[k].data, blocks[k].size);
+}
+
 tresult PLUGIN_API Controller::setComponentState(IBStream* stream) {
     // L'état du traitement (projet, preset de l'hôte) : les réglages vus par l'hôte prennent ses valeurs. Le preset
     // d'usine affiché est posé sans recopier ses valeurs : celles de l'état font foi.

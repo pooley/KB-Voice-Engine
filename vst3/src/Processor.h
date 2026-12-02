@@ -2,7 +2,9 @@
 #include <array>
 #include <atomic>
 
+#include "Measures.h"
 #include "State.h"
+#include "public.sdk/source/vst/utility/dataexchange.h"
 #include "kbve/Engine.h"
 #include "kbve/Parameters.h"
 #include "public.sdk/source/vst/vstaudioeffect.h"
@@ -19,6 +21,8 @@ namespace kbve::vst3 {
 /// - État (projet, preset de l'hôte) : State.h. L'hôte le lit et l'écrit depuis son fil à lui, pendant que le son
 ///   tourne : un état reçu est remis au fil audio au début d'un bloc, et l'état lu est une copie que le fil audio met
 ///   à jour quand il le peut. Le fil audio n'attend jamais : rien n'est alloué, verrouillé ni attendu dans process().
+/// - Mesures pour l'interface (voix d'entrée, hauteur, niveaux, coût) : Measures.h, envoyées au contrôleur par
+///   l'échange de données du SDK. Sans effet sur le son.
 class Processor final : public Steinberg::Vst::AudioEffect {
 public:
     Processor();
@@ -32,6 +36,8 @@ public:
                                                      Steinberg::int32 numOuts) override;
     Steinberg::tresult PLUGIN_API canProcessSampleSize(Steinberg::int32 symbolicSampleSize) override;
     Steinberg::tresult PLUGIN_API setActive(Steinberg::TBool state) override;
+    Steinberg::tresult PLUGIN_API connect(Steinberg::Vst::IConnectionPoint* other) override;
+    Steinberg::tresult PLUGIN_API disconnect(Steinberg::Vst::IConnectionPoint* other) override;
     Steinberg::tresult PLUGIN_API setProcessing(Steinberg::TBool state) override;
     Steinberg::uint32 PLUGIN_API getLatencySamples() override;
     Steinberg::uint32 PLUGIN_API getTailSamples() override;
@@ -61,6 +67,8 @@ private:
     void publishState() noexcept;
 
     kbve::Engine engine_;
+    MeasurePacker measures_;
+    Steinberg::Vst::DataExchangeHandler exchange_;
     PluginState current_;   ///< réglages en cours : fil audio (fil de l'hôte quand le traitement est arrêté)
     PluginState snapshot_;  ///< copie lue par getState, sous snapshotLock_
     PluginState pending_;   ///< état reçu par setState, pas encore pris par le fil audio, sous pendingLock_

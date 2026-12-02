@@ -68,6 +68,7 @@ add_library(kbve_vst3_impl STATIC
   ${KBVE_VST3_SOURCES}
   src/Controller.h
   src/Ids.h
+  src/Measures.h
   src/Parameters.h
   src/Processor.h
   src/Programs.h
