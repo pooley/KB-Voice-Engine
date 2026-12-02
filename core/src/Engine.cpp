@@ -204,17 +204,30 @@ const char* Engine::stageModule(int stage) noexcept {
     return stage >= 0 && stage < kStages ? kModules[stage].id : "";
 }
 
-void Engine::measure(const float* const* channels, int numChannels, int numFrames, float& peak, float& squares) noexcept {
+void Engine::measure(const float* const* channels, int numChannels, int numFrames, float& peak, float& squares,
+                     std::array<float, 2>& sidePeak, std::array<float, 2>& sideSquares) noexcept {
     float p = 0.0f;
     double sum = 0.0;
-    for (int c = 0; c < numChannels; ++c)
+    float channelPeak[2] = {0.0f, 0.0f};
+    double channelSum[2] = {0.0, 0.0};
+    for (int c = 0; c < numChannels; ++c) {
+        const bool side = c < 2;  // paire avant : canal 0 à gauche, canal 1 à droite
         for (int i = 0; i < numFrames; ++i) {
             const float v = channels[c][i];
+            const double square = static_cast<double>(v) * v;
             p = std::max(p, std::fabs(v));
-            sum += static_cast<double>(v) * v;
+            sum += square;
+            if (side) {
+                channelPeak[c] = std::max(channelPeak[c], std::fabs(v));
+                channelSum[c] += square;
+            }
         }
+    }
     peak = p;
     squares = static_cast<float>(sum);
+    const int right = numChannels >= 2 ? 1 : 0;  // mono : les deux côtés sont le même canal
+    sidePeak = {channelPeak[0], channelPeak[right]};
+    sideSquares = {static_cast<float>(channelSum[0]), static_cast<float>(channelSum[right])};
 }
 
 void Engine::tapInput(const float* const* channels, int numChannels, int numFrames) noexcept {

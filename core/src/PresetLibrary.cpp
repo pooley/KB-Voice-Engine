@@ -1,10 +1,9 @@
 #include "kbve/PresetLibrary.h"
 
 #include <algorithm>
-#include <fstream>
-#include <iterator>
 #include <system_error>
 
+#include "FileIO.h"
 #include "kbve/PresetFile.h"
 
 namespace kbve {
@@ -15,9 +14,9 @@ namespace {
 
 constexpr const char* kExtension = ".kbvoice";
 
-// Chemins en UTF-8 : sous Windows, un std::string passé à std::filesystem serait lu dans la page de code locale.
-fs::path pathOf(const std::string& utf8) { return fs::u8path(utf8); }
-std::string utf8Of(const fs::path& p) { return p.u8string(); }
+using fileio::pathOf;
+using fileio::utf8Of;
+using fileio::writeAtomically;
 
 std::string lower(std::string_view s) {
     std::string out(s);
@@ -34,44 +33,7 @@ void fail(std::string* error, std::string message) {
 }
 
 bool readText(const fs::path& file, std::string& text) {
-    std::error_code ec;
-    const auto size = fs::file_size(file, ec);
-    if (ec || size > presetfile::kMaxBytes) return false;
-    std::ifstream in(file, std::ios::binary);
-    if (!in) return false;
-    text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-    return !in.bad();
-}
-
-/// Écrit `text` dans un fichier temporaire, puis le renomme en `file` (remplacé s'il existe).
-bool writeAtomically(const fs::path& file, const std::string& text, std::string* error) {
-    fs::path temporary = file;
-    temporary += ".tmp";
-    {
-        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-        if (!out) {
-            fail(error, "impossible de créer " + utf8Of(temporary));
-            return false;
-        }
-        out.write(text.data(), static_cast<std::streamsize>(text.size()));
-        out.flush();
-        if (!out) {
-            out.close();
-            std::error_code ignored;
-            fs::remove(temporary, ignored);
-            fail(error, "écriture impossible : " + utf8Of(temporary));
-            return false;
-        }
-    }
-    std::error_code ec;
-    fs::rename(temporary, file, ec);
-    if (ec) {
-        std::error_code ignored;
-        fs::remove(temporary, ignored);
-        fail(error, ec.message());
-        return false;
-    }
-    return true;
+    return fileio::readText(file, presetfile::kMaxBytes, text);
 }
 
 }  // namespace

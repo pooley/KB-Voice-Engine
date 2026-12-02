@@ -34,7 +34,10 @@ Points d'entrée dans `core/include/kbve/` :
 - `Presets.h` : les 30 presets d'usine.
 - `PresetFile.h` : le format des fichiers `.kbvoice`, versionné et vérifié à l'import.
 - `PresetLibrary.h` : la bibliothèque de presets personnels, un fichier `.kbvoice` par preset.
-- `Telemetry.h` : les files de mesures vers les vues.
+- `Preferences.h` : les préférences d'affichage d'un hôte (thème du panneau du module, bulles d'aide), dans un fichier
+  de l'ordinateur, hors des presets et du projet.
+- `Telemetry.h` : les files de mesures vers les vues (niveaux de tous les canaux et de chaque côté, gauche et
+  droite, pour les vu-mètres).
 
 Les textes affichés (libellés et aides des réglages, noms et descriptions des presets, textes des vues) sont dans
 `locale/`, un fichier par langue, communs à tous les hôtes : OBS les lit à côté de ses propres textes

@@ -85,15 +85,25 @@ private:
 /// Voix d'entrée du moteur (canaux mélangés), pour les vues qui la retraitent : environ 1,5 s à 44,1 kHz.
 using AudioTelemetry = SampleQueue<65536>;
 
-/// Niveaux d'un bloc traité, tous canaux : à l'entrée du moteur (avant toute la chaîne) et à sa sortie (après tout,
-/// réglages d'ensemble compris). Crête échantillon (valeur absolue la plus grande ; pas de « true peak », qui
-/// demanderait un suréchantillonnage) et somme des carrés, pour un vu-mètre.
+/// Niveaux d'un bloc traité : à l'entrée du moteur (avant toute la chaîne) et à sa sortie (après tout, réglages
+/// d'ensemble compris). Crête échantillon (valeur absolue la plus grande ; pas de « true peak », qui demanderait un
+/// suréchantillonnage) et somme des carrés (moyenne = somme / nombre), pour un vu-mètre.
+///
+/// - Tous canaux ensemble : inputPeak, inputSquares, outputPeak, outputSquares, sur `samples` échantillons.
+/// - Par côté, pour des vu-mètres gauche / droite ([0] gauche = canal 0, [1] droite = canal 1), sur `frames`
+///   échantillons chacun. En mono, les deux côtés sont le même canal ; au-delà de deux canaux (5.1, 7.1), la paire
+///   avant seule.
 struct LevelFrame {
     float inputPeak = 0.0f;
     float inputSquares = 0.0f;
     float outputPeak = 0.0f;
     float outputSquares = 0.0f;
     int samples = 0;  ///< échantillons comptés (images × canaux)
+    std::array<float, 2> inputSidePeak{};
+    std::array<float, 2> inputSideSquares{};
+    std::array<float, 2> outputSidePeak{};
+    std::array<float, 2> outputSideSquares{};
+    int frames = 0;  ///< images du bloc (échantillons comptés par côté)
 };
 
 /// Niveaux des derniers blocs (environ 10 s de blocs de 10 ms).

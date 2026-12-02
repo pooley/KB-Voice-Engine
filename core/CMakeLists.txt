@@ -8,11 +8,13 @@ add_library(kbve_core STATIC
   src/DeEsser.cpp
   src/Delay.cpp
   src/Engine.cpp
+  src/FileIO.cpp
   src/Filter.cpp
   src/ParameterValues.cpp
   src/Pitch.cpp
   src/PitchCorrector.cpp
   src/PitchDetector.cpp
+  src/Preferences.cpp
   src/PresetFile.cpp
   src/PresetLibrary.cpp
   src/RingModulator.cpp

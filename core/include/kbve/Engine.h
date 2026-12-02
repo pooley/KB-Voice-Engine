@@ -44,11 +44,15 @@ public:
         sanitize(channels, numChannels, numFrames);
         if (inputTelemetry_ != nullptr) tapInput(channels, numChannels, numFrames);
         LevelFrame level;
-        if (levelTelemetry_ != nullptr) measure(channels, numChannels, numFrames, level.inputPeak, level.inputSquares);
+        if (levelTelemetry_ != nullptr)
+            measure(channels, numChannels, numFrames, level.inputPeak, level.inputSquares, level.inputSidePeak,
+                    level.inputSideSquares);
         run(channels, numChannels, numFrames, nullptr);
         if (levelTelemetry_ != nullptr) {
-            measure(channels, numChannels, numFrames, level.outputPeak, level.outputSquares);
+            measure(channels, numChannels, numFrames, level.outputPeak, level.outputSquares, level.outputSidePeak,
+                    level.outputSideSquares);
             level.samples = numChannels * numFrames;
+            level.frames = numFrames;
             levelTelemetry_->push(level);
         }
         if (loadTelemetry_ != nullptr) loadTelemetry_->push({static_cast<float>(loadClock_() - started), numFrames});
@@ -102,8 +106,9 @@ public:
 
 private:
     void tapInput(const float* const* channels, int numChannels, int numFrames) noexcept;
-    /// Crête et somme des carrés d'un bloc, tous canaux (lecture seule).
-    static void measure(const float* const* channels, int numChannels, int numFrames, float& peak, float& squares) noexcept;
+    /// Crête et somme des carrés d'un bloc, tous canaux puis par côté (voir LevelFrame ; lecture seule).
+    static void measure(const float* const* channels, int numChannels, int numFrames, float& peak, float& squares,
+                        std::array<float, 2>& sidePeak, std::array<float, 2>& sideSquares) noexcept;
     /// La chaîne, puis le mélange avec la voix d'origine et le volume (MasterParams). La voix d'origine est
     /// toujours gardée (retardée de la latence de la chaîne) : passer d'un dosage à l'autre ne fait pas de clic.
     /// Dosage complet et volume à 0 dB : la sortie de la chaîne passe telle quelle.

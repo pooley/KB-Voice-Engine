@@ -36,6 +36,7 @@
 #include "kbve/Modules.h"
 #include "kbve/EditHistory.h"
 #include "kbve/ParameterValues.h"
+#include "kbve/Preferences.h"
 #include "kbve/PresetLibrary.h"
 #include "kbve/QuickSettings.h"
 #include "kbve/Parameters.h"
@@ -1076,6 +1077,56 @@ void testLoadTelemetry() {
     CHECK(realLoad.pop(f) && f.frames == 441 && f.seconds >= 0.0f && std::isfinite(f.seconds));
 }
 
+/// Crête et somme des carrés d'un canal, sur [start, start + n).
+std::pair<float, double> channelLevel(const std::vector<float>& x, std::size_t start, std::size_t n) {
+    float peak = 0.0f;
+    double sum = 0.0;
+    for (std::size_t i = start; i < start + n; ++i) {
+        peak = std::max(peak, std::fabs(x[i]));
+        sum += static_cast<double>(x[i]) * x[i];
+    }
+    return {peak, sum};
+}
+
+void testLevelsPerSide() {
+    // Niveaux par côté, pour les vu-mètres gauche / droite : canal 0 à gauche, canal 1 à droite (mono : le même
+    // canal des deux côtés ; 5.1 : la paire avant seule), à l'entrée et à la sortie ; sans effet sur le son.
+    for (int channels : {1, 2, 6}) {
+        const kbve::EngineParams params = kbve::presets::rogerRoger();
+        Signal input = testSignal(channels, 2048);
+        for (std::size_t c = 1; c < input.size(); ++c)
+            for (float& v : input[c]) v *= 0.5f / static_cast<float>(c);  // des côtés de niveaux différents
+        const Signal expected = renderEngine(params, input, 512);
+        kbve::Engine engine;
+        kbve::LevelTelemetry levels;
+        engine.setParams(params);
+        engine.prepare({kRate, 512, channels});
+        engine.setLevelTelemetry(&levels);
+        Signal s = input;
+        std::vector<float*> p(input.size());
+        bool exact = true;
+        for (std::size_t start = 0; start < 2048; start += 512) {
+            for (std::size_t c = 0; c < s.size(); ++c) p[c] = s[c].data() + start;
+            engine.process(p.data(), channels, 512);
+            kbve::LevelFrame level;
+            exact = exact && levels.pop(level) && level.frames == 512 && level.samples == 512 * channels;
+            for (int side = 0; side < 2; ++side) {
+                const auto c = static_cast<std::size_t>(channels == 1 ? 0 : side);
+                const auto in = channelLevel(input[c], start, 512), out = channelLevel(s[c], start, 512);
+                const auto k = static_cast<std::size_t>(side);
+                exact = exact && level.inputSidePeak[k] == in.first && level.inputSideSquares[k] == static_cast<float>(in.second) &&
+                        level.outputSidePeak[k] == out.first && level.outputSideSquares[k] == static_cast<float>(out.second);
+            }
+            float allPeak = 0.0f;  // tous canaux : comme avant
+            for (std::size_t c = 0; c < s.size(); ++c) allPeak = std::max(allPeak, channelLevel(s[c], start, 512).first);
+            exact = exact && level.outputPeak == allPeak;
+        }
+        CHECK(exact);
+        CHECK(identical(s, expected));
+        if (!exact) std::fprintf(stderr, "   (niveaux par côté, %d canaux)\n", channels);
+    }
+}
+
 void testPresetFile() {
     namespace pf = kbve::presetfile;
     const kbve::EngineParams base = kbve::presets::klubbotOriginal();
@@ -1528,6 +1579,47 @@ void testPresetLibrary() {
     CHECK(lib.remove("a_b") && !lib.remove("a_b"));
     CHECK(lib.list(kbve::EngineParams{}).size() == 3);
     CHECK(!lib.save("   ", robot, &error) && !error.empty());
+    fs::remove_all(dir, ec);
+}
+
+void testPreferences() {
+    // Préférences d'affichage : thème du panneau du module (clair par défaut), bulles d'aide (oui par défaut), dans
+    // un fichier lisible, relu tel quel ; lecture tolérante d'un fichier retouché à la main ou plus récent.
+    using kbve::DisplayPreferences;
+    namespace prefs = kbve::preferences;
+    const DisplayPreferences defaults;
+    CHECK(defaults.moduleTheme == DisplayPreferences::Theme::Light && defaults.tooltips);
+    for (auto theme : {DisplayPreferences::Theme::Light, DisplayPreferences::Theme::Dark})
+        for (bool tips : {true, false}) {
+            DisplayPreferences p;
+            p.moduleTheme = theme;
+            p.tooltips = tips;
+            CHECK(prefs::read(prefs::write(p)) == p);
+        }
+    DisplayPreferences dark;
+    dark.moduleTheme = DisplayPreferences::Theme::Dark;
+    dark.tooltips = false;
+    CHECK(prefs::write(dark).find("version=1\ntheme=dark\ntooltips=off\n") != std::string::npos);
+    CHECK(prefs::read("") == defaults);
+    // Marque d'ordre d'octets, fins de ligne Windows, espaces, majuscules, commentaires, clé inconnue, valeur illisible.
+    DisplayPreferences darkWithTips;
+    darkWithTips.moduleTheme = DisplayPreferences::Theme::Dark;
+    CHECK(prefs::read("\xEF\xBB\xBF; essai\r\n  Theme = DARK \r\nzoom=2\r\ntooltips=peut-etre\r\n") == darkWithTips);
+    CHECK(prefs::read("theme=sepia\ntooltips=no").moduleTheme == DisplayPreferences::Theme::Light);
+    CHECK(!prefs::read("tooltips=0").tooltips && prefs::read("tooltips=yes").tooltips);
+
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "kbve-test-preferences";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    const fs::path file = dir / "Configuration" / "preferences.ini";
+    DisplayPreferences loaded = dark;
+    CHECK(!prefs::load(file, loaded) && loaded == defaults);  // absent : valeurs par défaut
+    std::string error;
+    CHECK(prefs::save(file, dark, &error));  // crée le dossier
+    CHECK(fs::exists(file) && !fs::exists(dir / "Configuration" / "preferences.ini.tmp"));
+    CHECK(prefs::load(file, loaded) && loaded == dark);
+    CHECK(prefs::save(file, defaults) && prefs::load(file, loaded) && loaded == defaults);  // remplacé
     fs::remove_all(dir, ec);
 }
 
@@ -2271,6 +2363,7 @@ int main(int argc, char** argv) {
     testCleanSpeech();
     testVoiceFamily();
     testLoadTelemetry();
+    testLevelsPerSide();
     testPresetFile();
     testRobustness();
     testContinuity();
@@ -2280,6 +2373,7 @@ int main(int argc, char** argv) {
     testHostLogic();
     testLocaleFiles();
     testPresetLibrary();
+    testPreferences();
     testSampleRates();
     testPitchOnsetLevel();
     testMultichannel();

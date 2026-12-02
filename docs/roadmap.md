@@ -306,6 +306,10 @@ Problème connu : Alien sort environ 1,1 dB plus bas à 48 kHz qu'à 44,1 kHz. 
   automatisations par numéro) et table d'alias pour les renommages ; version des réglages enregistrés ; logique de la
   fenêtre sortie de la couche OBS (réglages grisés, « modifié », réglages rapides, presets personnels au format
   `.kbvoice`) ; lissage des réglages qui claquent quand on les bascule ; noms des presets d'usine traduisibles.
+  Fait (jalon 2) : les numéros fixes et les alias, les valeurs normalisées et le texte des réglages, la logique de
+  la fenêtre (réglages grisés, réglages rapides, annuler / rétablir, comparaison A/B, bibliothèque de presets), les
+  textes traduits communs (`locale/`, noms des modules en anglais), les bascules sans clic, les formules des modules
+  appelées par les vues, les niveaux gauche / droite et les préférences d'affichage.
 
 - **Son, déjà corrigé pour cette version** :
   - quand les formants descendent (Alien, Géant, Démon), le niveau ne dépend plus de l'instant où la voix commence :
