@@ -1,7 +1,18 @@
 # Plugin VST3
 
 Le moteur de KB Voice Engine en plugin VST3, pour les logiciels audio (Audacity 4 par exemple). En construction pour
-la version 0.3.0 : pour l'instant, le preset KlubBot Original, sans réglages ni interface.
+la version 0.3.0 : pas encore d'interface (le logiciel audio affiche ses propres curseurs) ni de liste de presets.
+
+## Ce que l'hôte voit
+
+- Les réglages du moteur (tous sauf les notes permises de la correction, qu'éditera l'interface), avec leurs numéros
+  fixes : un projet retrouve ses automatisations. Titre « Module · Réglage » (nom du module en anglais, réglage dans
+  la langue du système, français ou anglais), valeur affichée avec son unité, saisie au clavier.
+- Les trois réglages rapides : intensité, décalage de hauteur, volume.
+- Le contournement (bypass) : un fondu vers la voix d'origine, retardée de la latence, sans clic.
+- Chaque changement s'applique à l'échantillon près, même au milieu d'un bloc.
+- L'état enregistré dans le projet : les valeurs exactes des réglages (un document `.kbvoice`), les réglages rapides
+  et le contournement.
 
 ## Construire (Windows)
 
@@ -17,7 +28,9 @@ ctest --test-dir build/vst3 -C Release
 - Le plugin est le dossier `build/vst3/VST3/Release/KB Voice Engine.vst3`. Pour l'essayer, le copier dans
   `C:\Program Files\Common Files\VST3` (la compilation ne l'y installe pas : il faudrait les droits
   d'administrateur).
-- Après chaque compilation, le `validator` du SDK vérifie le plugin ; `ctest` le relance.
+- Après chaque compilation, le `validator` du SDK vérifie le plugin ; `ctest` le relance, ainsi que les tests du
+  plugin (`tests/test_vst3.cpp`) : réglages vus par l'hôte, rendu identique au moteur seul au bit près
+  (automatisation au milieu d'un bloc, contournement, mono et stéréo), état relu tel quel.
 
 ## Identité
 

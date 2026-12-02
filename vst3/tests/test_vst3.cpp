@@ -1,0 +1,353 @@
+// Tests du plugin VST3 de KB Voice Engine, sans hôte : le contrôleur et le traitement sont créés directement.
+// - Réglages vus par l'hôte : numéros, titres, valeurs par défaut, texte et saisie (ceux du cœur).
+// - Rendu : le plugin sonne exactement comme le moteur seul, au bit près, réglages changés à l'échantillon près
+//   (automatisation au milieu d'un bloc), contournement compris ; mono et stéréo.
+#include <clocale>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "Controller.h"
+#include "Ids.h"
+#include "Parameters.h"
+#include "Processor.h"
+#include "Texts.h"
+#include "kbve/ParameterValues.h"
+#include "kbve/Presets.h"
+#include "State.h"
+#include "kbve/PresetFile.h"
+#include "public.sdk/source/common/memorystream.h"
+#include "public.sdk/source/vst/hosting/parameterchanges.h"
+#include "public.sdk/source/vst/utility/stringconvert.h"
+
+namespace {
+
+using namespace Steinberg;
+using namespace Steinberg::Vst;
+
+int g_failures = 0;
+int g_checks = 0;
+
+#define CHECK(cond)                                                                    \
+    do {                                                                               \
+        ++g_checks;                                                                    \
+        if (!(cond)) {                                                                 \
+            ++g_failures;                                                              \
+            std::fprintf(stderr, "ÉCHEC %s:%d : %s\n", __FILE__, __LINE__, #cond);     \
+        }                                                                              \
+    } while (0)
+
+constexpr double kRate = 44100.0;
+constexpr int kBlock = 512;
+
+using Signal = std::vector<std::vector<float>>;
+
+/// Voix synthétique : fondamentale qui glisse, harmoniques, syllabes ; canaux légèrement différents.
+Signal voice(int channels, int frames) {
+    Signal s(static_cast<std::size_t>(channels), std::vector<float>(static_cast<std::size_t>(frames)));
+    double phase = 0.0;
+    for (int i = 0; i < frames; ++i) {
+        const double t = i / kRate;
+        phase += 2.0 * 3.14159265358979323846 * (130.0 + 60.0 * std::sin(2.0 * 3.14159265358979323846 * 0.7 * t)) / kRate;
+        double v = 0.0;
+        for (int k = 1; k <= 5; ++k) v += std::sin(k * phase) / k;
+        v *= 0.25 * (0.6 + 0.4 * std::sin(2.0 * 3.14159265358979323846 * 3.0 * t));
+        for (int c = 0; c < channels; ++c) s[static_cast<std::size_t>(c)][static_cast<std::size_t>(i)] = static_cast<float>(v * (1.0 - 0.1 * c));
+    }
+    return s;
+}
+
+/// Un changement de réglage, à un échantillon donné (position absolue), en valeur normalisée.
+struct Point {
+    int at;
+    ParamID id;
+    ParamValue value;
+};
+
+/// Rendu par le plugin, blocs de kBlock : entrée et sortie séparées, changements transmis comme par un hôte.
+/// `saved` : l'état écrit par le plugin à la fin (getState), s'il est demandé.
+Signal renderPlugin(const Signal& input, const std::vector<Point>& points, std::string* saved = nullptr) {
+    const int channels = static_cast<int>(input.size());
+    const int frames = static_cast<int>(input[0].size());
+    IPtr<kbve::vst3::Processor> processor = owned(new kbve::vst3::Processor);
+    processor->initialize(nullptr);
+    SpeakerArrangement arrangement = channels == 1 ? SpeakerArr::kMono : SpeakerArr::kStereo;
+    processor->setBusArrangements(&arrangement, 1, &arrangement, 1);
+    ProcessSetup setup{kRealtime, kSample32, kBlock, kRate};
+    processor->setupProcessing(setup);
+    processor->setActive(true);
+    processor->setProcessing(true);
+    Signal output(input.size(), std::vector<float>(input[0].size()));
+    for (int start = 0; start < frames; start += kBlock) {
+        const int n = std::min(kBlock, frames - start);
+        std::vector<float*> in(input.size()), out(input.size());
+        for (std::size_t c = 0; c < input.size(); ++c) {
+            in[c] = const_cast<float*>(input[c].data()) + start;
+            out[c] = output[c].data() + start;
+        }
+        AudioBusBuffers inBus{}, outBus{};
+        inBus.numChannels = channels;
+        inBus.channelBuffers32 = in.data();
+        outBus.numChannels = channels;
+        outBus.channelBuffers32 = out.data();
+        ParameterChanges changes;
+        for (const Point& p : points)
+            if (p.at >= start && p.at < start + n) {
+                int32 index = 0;
+                IParamValueQueue* queue = changes.addParameterData(p.id, index);
+                queue->addPoint(p.at - start, p.value, index);
+            }
+        ProcessData data;
+        data.processMode = kRealtime;
+        data.symbolicSampleSize = kSample32;
+        data.numSamples = n;
+        data.numInputs = 1;
+        data.numOutputs = 1;
+        data.inputs = &inBus;
+        data.outputs = &outBus;
+        data.inputParameterChanges = &changes;
+        processor->process(data);
+    }
+    processor->setProcessing(false);
+    processor->setActive(false);
+    if (saved != nullptr) {
+        MemoryStream stream;
+        processor->getState(&stream);
+        saved->assign(stream.getData(), static_cast<std::size_t>(stream.getSize()));
+    }
+    processor->terminate();
+    return output;
+}
+
+/// Le même rendu par le moteur seul : réglages changés aux mêmes échantillons, découpage différent (le moteur rend le
+/// même son quel que soit le découpage).
+Signal renderEngine(const Signal& input, const std::vector<Point>& points) {
+    const int channels = static_cast<int>(input.size());
+    const int frames = static_cast<int>(input[0].size());
+    kbve::EngineParams values = kbve::presets::klubbotOriginal();
+    kbve::QuickSettings quick;
+    bool bypass = false;
+    const auto effective = [&]() {
+        kbve::EngineParams e = kbve::withQuickSettings(values, quick);
+        if (bypass) {
+            e.master.mix = 0.0;
+            e.master.outputDb = 0.0;
+        }
+        return e;
+    };
+    kbve::Engine engine;
+    engine.setParams(effective());
+    engine.prepare({kRate, kBlock, channels});
+    Signal s = input;
+    int position = 0;
+    std::size_t next = 0;
+    while (position < frames) {
+        while (next < points.size() && points[next].at <= position) {
+            const Point& p = points[next++];
+            if (p.id == kbve::vst3::kBypassId) bypass = p.value >= 0.5;
+            else if (p.id == kbve::kQuickPitch.number) quick.pitch = kbve::quickFromNormalized(kbve::kQuickPitch, p.value);
+            else if (p.id == kbve::kQuickIntensity.number) quick.intensity = kbve::quickFromNormalized(kbve::kQuickIntensity, p.value);
+            else if (p.id == kbve::kQuickVolume.number) quick.volume = kbve::quickFromNormalized(kbve::kQuickVolume, p.value);
+            else if (const kbve::Parameter* q = kbve::findParameterByNumber(p.id))
+                kbve::setParameter(values, *q, kbve::fromNormalizedKeeping(*q, p.value, q->get(values)));
+            engine.setParams(effective());
+        }
+        const int end = next < points.size() ? std::min(points[next].at, frames) : frames;
+        std::vector<float*> ptr(s.size());
+        for (std::size_t c = 0; c < s.size(); ++c) ptr[c] = s[c].data() + position;
+        engine.process(ptr.data(), channels, end - position);
+        position = end;
+    }
+    return s;
+}
+
+bool identical(const Signal& a, const Signal& b) {
+    for (std::size_t c = 0; c < a.size(); ++c)
+        if (std::memcmp(a[c].data(), b[c].data(), a[c].size() * sizeof(float)) != 0) return false;
+    return true;
+}
+
+ParamValue normalizedOf(const char* id, double value) {
+    return kbve::toNormalized(*kbve::findParameter(id), value);
+}
+
+void testParameters() {
+    // Réglages vus par l'hôte : le contournement, les trois réglages rapides, les réglages du moteur sauf le masque
+    // des notes permises ; numéros fixes et uniques, titres « Module · Réglage », valeurs par défaut de KlubBot
+    // Original, texte et saisie du cœur.
+    IPtr<kbve::vst3::Controller> controller = owned(new kbve::vst3::Controller);
+    CHECK(controller->initialize(nullptr) == kResultOk);
+    const int32 count = controller->getParameterCount();
+    CHECK(count == 1 + 3 + static_cast<int32>(kbve::parameters().size()) - 1);
+    std::set<ParamID> ids;
+    bool titled = true;
+    for (int32 k = 0; k < count; ++k) {
+        ParameterInfo info{};
+        controller->getParameterInfo(k, info);
+        ids.insert(info.id);
+        titled = titled && info.title[0] != 0 && (info.flags & ParameterInfo::kCanAutomate) != 0;
+    }
+    CHECK(static_cast<int32>(ids.size()) == count && titled);
+    CHECK(ids.count(kbve::vst3::kBypassId) == 1 && ids.count(1) == 1 && ids.count(2) == 1 && ids.count(3) == 1);
+    CHECK(ids.count(kbve::findParameter("correction.notes")->number) == 0);
+
+    const kbve::vst3::Texts& texts = kbve::vst3::Texts::instance();
+    const kbve::Parameter& mix = *kbve::findParameter("ringmod.mix");
+    ParameterInfo info{};
+    for (int32 k = 0; k < count; ++k) {
+        controller->getParameterInfo(k, info);
+        if (info.id == mix.number) break;
+    }
+    CHECK(StringConvert::convert(info.title) == "Ring Mod \xC2\xB7 " + texts.get("ringmod.mix", ""));
+    CHECK(info.defaultNormalizedValue == kbve::toNormalized(mix, kbve::defaultValue(mix)));
+    for (int32 k = 0; k < count; ++k) {
+        controller->getParameterInfo(k, info);
+        if (info.id == kbve::findParameter("ringmod.enabled")->number) break;
+    }
+    CHECK(StringConvert::convert(info.title) == "Ring Modulator" && info.stepCount == 1);
+    for (int32 k = 0; k < count; ++k) {
+        controller->getParameterInfo(k, info);
+        if (info.id == kbve::vst3::kBypassId) break;
+    }
+    CHECK((info.flags & ParameterInfo::kIsBypass) != 0 && info.stepCount == 1);
+
+    // Texte d'une valeur, puis saisie de ce texte : la même position.
+    const kbve::Parameter& carrier = *kbve::findParameter("ringmod.frequency");
+    const ParamValue position = kbve::toNormalized(carrier, 440.0);
+    String128 text{};
+    CHECK(controller->getParamStringByValue(carrier.number, position, text) == kResultOk);
+    CHECK(StringConvert::convert(text) == kbve::formatValue(carrier, 440.0, texts.language()));
+    ParamValue back = -1.0;
+    CHECK(controller->getParamValueByString(carrier.number, text, back) == kResultOk && std::fabs(back - position) < 1e-12);
+    CHECK(controller->getParamValueByString(carrier.number, const_cast<TChar*>(STR16("n'importe quoi")), back) != kResultOk);
+    CHECK(controller->getParamStringByValue(kbve::kQuickPitch.number, kbve::quickToNormalized(kbve::kQuickPitch, 1.5), text) ==
+          kResultOk);
+    CHECK(StringConvert::convert(text) == kbve::formatQuickValue(kbve::kQuickPitch, 1.5, texts.language()));
+    CHECK(std::fabs(controller->normalizedParamToPlain(kbve::kQuickVolume.number,
+                                                       kbve::quickToNormalized(kbve::kQuickVolume, -6.0)) + 6.0) < 1e-12);
+    controller->terminate();
+}
+
+void testRendering() {
+    // Le plugin sonne exactement comme le moteur seul, réglages changés au milieu des blocs : un réglage du moteur, les
+    // réglages rapides, le contournement (fondu, puis la voix d'origine retardée de la latence, au bit près).
+    const int frames = static_cast<int>(1.2 * kRate);
+    const std::vector<Point> points = {
+        {3 * kBlock + 100, kbve::findParameter("ringmod.mix")->number, normalizedOf("ringmod.mix", 0.3)},
+        {3 * kBlock + 300, kbve::kQuickPitch.number, kbve::quickToNormalized(kbve::kQuickPitch, 2.0)},
+        {5 * kBlock + 7, kbve::findParameter("pitch.shift")->number, normalizedOf("pitch.shift", -3.5)},
+        {9 * kBlock + 1, kbve::kQuickVolume.number, kbve::quickToNormalized(kbve::kQuickVolume, -4.5)},
+        {static_cast<int>(0.3 * kRate), kbve::vst3::kBypassId, 1.0},
+        {static_cast<int>(0.9 * kRate), kbve::vst3::kBypassId, 0.0},
+        {static_cast<int>(0.9 * kRate) + 33, kbve::kQuickIntensity.number, kbve::quickToNormalized(kbve::kQuickIntensity, 60.0)},
+    };
+    for (int channels : {2, 1}) {
+        const Signal input = voice(channels, frames);
+        const Signal plugin = renderPlugin(input, points);
+        const Signal engine = renderEngine(input, points);
+        CHECK(identical(plugin, engine));
+        if (!identical(plugin, engine)) std::fprintf(stderr, "   (rendu différent du moteur, %d canal(aux))\n", channels);
+        // Contournement établi : la voix d'origine, retardée de la latence, telle quelle.
+        kbve::Engine probe;
+        probe.prepare({kRate, kBlock, channels});
+        const int latency = probe.latencySamples();
+        bool dry = latency > 0;
+        for (int i = static_cast<int>(0.65 * kRate); i < static_cast<int>(0.85 * kRate); ++i)
+            for (int c = 0; c < channels; ++c)
+                dry = dry && plugin[static_cast<std::size_t>(c)][static_cast<std::size_t>(i)] ==
+                                 input[static_cast<std::size_t>(c)][static_cast<std::size_t>(i - latency)];
+        CHECK(dry);
+    }
+    // Sans changement : le rendu du moteur avec KlubBot Original.
+    const Signal input = voice(2, 20000);
+    CHECK(identical(renderPlugin(input, {}), renderEngine(input, {})));
+}
+
+bool sameState(const kbve::vst3::PluginState& a, const kbve::vst3::PluginState& b) {
+    return a.bypass == b.bypass && a.quick.intensity == b.quick.intensity && a.quick.pitch == b.quick.pitch &&
+           a.quick.volume == b.quick.volume && kbve::sameParameters(a.values, b.values);
+}
+
+void testState() {
+    // État enregistré dans un projet : valeurs exactes, relues telles quelles, quels que soient les réglages de langue
+    // du processus ; un texte qui n'est pas un état est refusé sans rien changer.
+    kbve::vst3::PluginState s;
+    s.bypass = true;
+    s.quick.intensity = 60.0;
+    s.quick.pitch = -2.5;
+    s.quick.volume = 3.0;
+    s.values.pitch.shiftSemitones = 4.44;
+    kbve::setParameter(s.values, *kbve::findParameter("correction.notes"), 0b101010110101);
+    kbve::vst3::PluginState r;
+    CHECK(kbve::vst3::readState(kbve::vst3::writeState(s), r) && sameState(r, s));
+    if (std::setlocale(LC_ALL, "French") != nullptr || std::setlocale(LC_ALL, "fr_FR.UTF-8") != nullptr) {
+        kbve::vst3::PluginState t;
+        CHECK(kbve::vst3::readState(kbve::vst3::writeState(s), t) && sameState(t, s));
+        std::setlocale(LC_ALL, "C");
+    }
+    kbve::vst3::PluginState unchanged = s;
+    CHECK(!kbve::vst3::readState("", unchanged) && sameState(unchanged, s));
+    CHECK(!kbve::vst3::readState("autre-chose 1\n\n" + kbve::presetfile::write({}), unchanged));
+    CHECK(!kbve::vst3::readState("kb-voice-engine.vst3-state 2\n\n" + kbve::presetfile::write({kbve::NamedPreset{"x", s.values}}),
+                                 unchanged));
+    CHECK(!kbve::vst3::readState("kb-voice-engine.vst3-state 1\nbypass 1\n", unchanged) && sameState(unchanged, s));
+
+    // Le plugin écrit son état après une automatisation ; un autre plugin le relit et sonne pareil ; le contrôleur en
+    // reprend les valeurs (contournement compris).
+    const std::vector<Point> points = {
+        {700, kbve::findParameter("pitch.shift")->number, normalizedOf("pitch.shift", -3.5)},
+        {900, kbve::kQuickVolume.number, kbve::quickToNormalized(kbve::kQuickVolume, -4.5)},
+        {1500, kbve::vst3::kBypassId, 1.0},
+    };
+    std::string saved;
+    renderPlugin(voice(2, 4096), points, &saved);
+    kbve::vst3::PluginState written;
+    CHECK(kbve::vst3::readState(saved, written));
+    CHECK(written.bypass && written.quick.volume == -4.5 && written.values.pitch.shiftSemitones == -3.5);
+
+    IPtr<kbve::vst3::Processor> reloaded = owned(new kbve::vst3::Processor);
+    reloaded->initialize(nullptr);
+    MemoryStream in(const_cast<char*>(saved.data()), static_cast<TSize>(saved.size()));
+    CHECK(reloaded->setState(&in) == kResultOk && sameState(reloaded->state(), written));
+    reloaded->terminate();
+
+    IPtr<kbve::vst3::Controller> controller = owned(new kbve::vst3::Controller);
+    controller->initialize(nullptr);
+    MemoryStream forController(const_cast<char*>(saved.data()), static_cast<TSize>(saved.size()));
+    CHECK(controller->setComponentState(&forController) == kResultOk);
+    CHECK(controller->getParamNormalized(kbve::vst3::kBypassId) == 1.0);
+    CHECK(controller->getParamNormalized(kbve::findParameter("pitch.shift")->number) == normalizedOf("pitch.shift", -3.5));
+    CHECK(controller->getParamNormalized(kbve::kQuickVolume.number) == kbve::quickToNormalized(kbve::kQuickVolume, -4.5));
+    controller->terminate();
+}
+
+void testLatency() {
+    // Latence déclarée à l'hôte : celle du moteur, à la fréquence choisie.
+    for (double rate : {44100.0, 48000.0}) {
+        IPtr<kbve::vst3::Processor> processor = owned(new kbve::vst3::Processor);
+        processor->initialize(nullptr);
+        ProcessSetup setup{kRealtime, kSample32, kBlock, rate};
+        processor->setupProcessing(setup);
+        processor->setActive(true);
+        kbve::Engine engine;
+        engine.prepare({rate, kBlock, 2});
+        CHECK(processor->getLatencySamples() == static_cast<uint32>(engine.latencySamples()) && engine.latencySamples() > 0);
+        processor->setActive(false);
+        processor->terminate();
+    }
+}
+
+}  // namespace
+
+int main() {
+    testParameters();
+    testRendering();
+    testState();
+    testLatency();
+    if (g_failures == 0) std::printf("Tous les tests du plugin passent (%d vérifications).\n", g_checks);
+    else std::fprintf(stderr, "%d échec(s) sur %d vérifications.\n", g_failures, g_checks);
+    return g_failures == 0 ? 0 : 1;
+}

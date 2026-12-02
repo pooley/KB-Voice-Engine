@@ -21,6 +21,7 @@ add_library(kbve_core STATIC
   src/Resonator.cpp
   src/Reverb.cpp
   src/Saturator.cpp
+  src/Texts.cpp
 )
 
 target_include_directories(kbve_core PUBLIC include)

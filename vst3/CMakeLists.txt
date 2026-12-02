@@ -32,22 +32,6 @@ get_directory_property(_kbve_options COMPILE_OPTIONS)
 list(REMOVE_ITEM _kbve_options /fp:fast /W3)
 set_directory_properties(PROPERTIES COMPILE_OPTIONS "${_kbve_options}")
 
-set(KBVE_VST3_SOURCES
-  src/Controller.cpp
-  src/Factory.cpp
-  src/Processor.cpp
-)
-smtg_add_vst3plugin(kbve_vst3
-  PACKAGE_NAME "KB Voice Engine"
-  SOURCES_LIST
-    ${KBVE_VST3_SOURCES}
-    src/Controller.h
-    src/Ids.h
-    src/Processor.h
-)
-target_link_libraries(kbve_vst3 PRIVATE sdk kbve_core)
-target_compile_definitions(kbve_vst3 PRIVATE KBVE_VST3_VERSION="${KBVE_VST3_VERSION}")
-
 if(MSVC)
   set(_kbve_strict /W4 /permissive- /utf-8)
   if(KBVE_WARNINGS_AS_ERRORS)
@@ -59,8 +43,57 @@ else()
     list(APPEND _kbve_strict -Werror)
   endif()
 endif()
-set_source_files_properties(${KBVE_VST3_SOURCES} PROPERTIES COMPILE_OPTIONS "${_kbve_strict}")
+
+# Textes communs du moteur (locale/), intégrés au binaire.
+set(_kbve_locale "${CMAKE_CURRENT_SOURCE_DIR}/../locale")
+set(_kbve_texts "${CMAKE_CURRENT_BINARY_DIR}/generated/EngineTexts.inc")
+add_custom_command(
+  OUTPUT "${_kbve_texts}"
+  COMMAND "${CMAKE_COMMAND}" "-DOUT=${_kbve_texts}" "-DFRENCH=${_kbve_locale}/fr-FR.ini"
+          "-DENGLISH=${_kbve_locale}/en-US.ini" -P "${CMAKE_CURRENT_SOURCE_DIR}/EmbedTexts.cmake"
+  DEPENDS "${_kbve_locale}/fr-FR.ini" "${_kbve_locale}/en-US.ini" "${CMAKE_CURRENT_SOURCE_DIR}/EmbedTexts.cmake"
+  COMMENT "Textes du moteur intégrés au plugin"
+  VERBATIM
+)
+
+# Le plugin, sans sa fabrique : une bibliothèque, liée au plugin et aux tests.
+set(KBVE_VST3_SOURCES
+  src/Controller.cpp
+  src/Parameters.cpp
+  src/Processor.cpp
+  src/State.cpp
+  src/Texts.cpp
+)
+add_library(kbve_vst3_impl STATIC
+  ${KBVE_VST3_SOURCES}
+  src/Controller.h
+  src/Ids.h
+  src/Parameters.h
+  src/Processor.h
+  src/State.h
+  src/Texts.h
+  "${_kbve_texts}"
+)
+target_include_directories(kbve_vst3_impl PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_link_libraries(kbve_vst3_impl PUBLIC sdk kbve_core)
+target_compile_options(kbve_vst3_impl PRIVATE ${_kbve_strict})
+
+smtg_add_vst3plugin(kbve_vst3
+  PACKAGE_NAME "KB Voice Engine"
+  SOURCES_LIST src/Factory.cpp
+)
+target_link_libraries(kbve_vst3 PRIVATE kbve_vst3_impl)
+target_compile_definitions(kbve_vst3 PRIVATE KBVE_VST3_VERSION="${KBVE_VST3_VERSION}")
+set_source_files_properties(src/Factory.cpp PROPERTIES COMPILE_OPTIONS "${_kbve_strict}")
 
 # Le validator du SDK sur le plugin compilé, aussi dans ctest.
 get_target_property(_kbve_package kbve_vst3 SMTG_PLUGIN_PACKAGE_PATH)
 add_test(NAME kbve_vst3_validator COMMAND validator "${_kbve_package}")
+
+# Tests du plugin : réglages vus par l'hôte, rendu identique au moteur seul (automatisation comprise).
+add_executable(kbve_vst3_tests tests/test_vst3.cpp
+  "${vst3sdk_SOURCE_DIR}/public.sdk/source/common/memorystream.cpp"  # flux en mémoire de l'hôte d'essai
+)
+target_link_libraries(kbve_vst3_tests PRIVATE kbve_vst3_impl sdk_hosting)
+set_source_files_properties(tests/test_vst3.cpp PROPERTIES COMPILE_OPTIONS "${_kbve_strict}")
+add_test(NAME kbve_vst3 COMMAND kbve_vst3_tests)

@@ -33,6 +33,20 @@ inline constexpr QuickRange kQuickVolume{"quick.volume", 3, -24.0, 12.0, 0.5, 0.
 
 /// Réglages envoyés au moteur : ceux du preset (éventuellement retouchés), plus les réglages rapides. Un décalage de
 /// hauteur sur un preset sans module de hauteur l'allume en simple transposition (formants gardés, sans correction).
+/// Nombre de pas d'un réglage rapide (100 pour l'intensité, de 1 en 1).
+inline int quickStepCount(const QuickRange& r) { return static_cast<int>(std::lround((r.max - r.min) / r.step)); }
+
+/// Position normalisée (0 à 1) d'un réglage rapide, linéaire.
+inline double quickToNormalized(const QuickRange& r, double value) {
+    return (std::clamp(value, r.min, r.max) - r.min) / (r.max - r.min);
+}
+
+/// Valeur d'une position normalisée, arrondie au pas du réglage.
+inline double quickFromNormalized(const QuickRange& r, double normalized) {
+    const double steps = static_cast<double>(quickStepCount(r));
+    return std::clamp(r.min + std::round(std::clamp(normalized, 0.0, 1.0) * steps) * r.step, r.min, r.max);
+}
+
 inline EngineParams withQuickSettings(EngineParams e, const QuickSettings& q) {
     // Valeur non finie (NaN, infini) : la valeur neutre.
     const auto finite = [](double v, const QuickRange& r) { return std::isfinite(v) ? std::clamp(v, r.min, r.max) : r.neutral; };

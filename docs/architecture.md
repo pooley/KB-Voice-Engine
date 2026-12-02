@@ -37,6 +37,7 @@ Points d'entrée dans `core/include/kbve/` :
 - `PresetLibrary.h` : la bibliothèque de presets personnels, un fichier `.kbvoice` par preset.
 - `Preferences.h` : les préférences d'affichage d'un hôte (thème du panneau du module, bulles d'aide), dans un fichier
   de l'ordinateur, hors des presets et du projet.
+- `Texts.h` : la lecture des textes du dossier `locale/`, pour un hôte qui les intègre à son binaire (le plugin VST3).
 - `Telemetry.h` : les files de mesures vers les vues (niveaux de tous les canaux et de chaque côté, gauche et
   droite, pour les vu-mètres).
 

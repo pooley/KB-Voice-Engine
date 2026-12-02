@@ -82,4 +82,14 @@ inline std::string moduleOf(const char* parameterId) {
     return s.substr(0, s.find('.'));
 }
 
+/// Module de la chaîne auquel appartient un réglage : celui de son préfixe ; la correction de hauteur fait partie du
+/// module Pitch & Correction. nullptr pour un identifiant inconnu.
+inline const ModuleInfo* moduleInfoOf(const char* parameterId) {
+    std::string prefix = moduleOf(parameterId);
+    if (prefix == "correction") prefix = "pitch";
+    for (const ModuleInfo& m : kModules)
+        if (prefix == m.id) return &m;
+    return nullptr;
+}
+
 }  // namespace kbve

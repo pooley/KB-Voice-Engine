@@ -7,6 +7,7 @@
 
 #include "kbve/Parameters.h"
 #include "kbve/Presets.h"
+#include "kbve/QuickSettings.h"
 
 namespace kbve {
 
@@ -105,5 +106,11 @@ std::string formatValue(const Parameter& p, double value, Language language);
 /// notes (« La3 », « A3 ») selon le réglage. NaN si le texte est illisible ; la valeur n'est pas ramenée dans la
 /// plage (c'est à l'appelant, par setParameter par exemple).
 double parseValue(const Parameter& p, std::string_view text);
+
+/// Texte d'un réglage rapide (QuickSettings.h) : « 75 % », « +1,5 dt », « −3,0 dB ».
+std::string formatQuickValue(const QuickRange& r, double value, Language language);
+
+/// Valeur d'une saisie de réglage rapide, dans l'unité affichée ; NaN si illisible, non ramenée dans la plage.
+double parseQuickValue(const QuickRange& r, std::string_view text);
 
 }  // namespace kbve

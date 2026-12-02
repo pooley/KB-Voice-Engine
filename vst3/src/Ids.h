@@ -1,6 +1,7 @@
 #pragma once
 // Identité du plugin VST3 de KB Voice Engine.
 #include "pluginterfaces/base/funknown.h"
+#include "pluginterfaces/vst/vsttypes.h"
 
 namespace kbve::vst3 {
 
@@ -8,6 +9,11 @@ namespace kbve::vst3 {
 // Ne jamais les changer.
 static const Steinberg::FUID kProcessorUID(0xEA0B86ED, 0x20794C11, 0x9AC3C1C5, 0xC066A7F5);
 static const Steinberg::FUID kControllerUID(0x19FDF218, 0xC3844934, 0x8E6D3733, 0xB871155D);
+
+// Numéros des réglages vus par l'hôte, fixés eux aussi (un projet enregistre ses automatisations par numéro). Ceux du
+// moteur sont dans sa table (Parameters.h, à partir de 100) ; de 1 à 99, ceux de l'hôte : les réglages rapides
+// (1 à 3, QuickSettings.h) et le contournement.
+inline constexpr Steinberg::Vst::ParamID kBypassId = 90;
 
 }  // namespace kbve::vst3
 

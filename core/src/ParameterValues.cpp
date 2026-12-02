@@ -91,6 +91,13 @@ std::string formatValue(const Parameter& p, double value, Language language) {
     return number(v, 2, language);
 }
 
+std::string formatQuickValue(const QuickRange& r, double value, Language language) {
+    if (std::strcmp(r.id, kQuickIntensity.id) == 0) return withUnit(number(value, 0, language), "%");
+    if (std::strcmp(r.id, kQuickPitch.id) == 0)
+        return withUnit(number(value, 1, language, true), language == Language::French ? "dt" : "st");
+    return withUnit(number(value, 1, language, true), "dB");
+}
+
 namespace {
 
 /// Saisie mise à plat : minuscules, sans espaces (insécables comprises), virgule changée en point, signe moins
@@ -202,6 +209,14 @@ double parseValue(const Parameter& p, std::string_view text) {
     if (is(p, "ringmod.spread")) v /= 90.0;  // affiché en degrés
     else if (isPercent(p) || is(p, "ringmod.rectify")) v /= 100.0;
     return v;
+}
+
+double parseQuickValue(const QuickRange& /*r*/, std::string_view text) {
+    // Intensité en %, décalage en demi-tons, volume en dB : le nombre tel qu'affiché, unité ignorée.
+    const std::string s = flatten(text);
+    std::size_t used = 0;
+    const double v = s.empty() ? 0.0 : leadingNumber(s, used);
+    return used == 0 ? std::numeric_limits<double>::quiet_NaN() : v;
 }
 
 }  // namespace kbve

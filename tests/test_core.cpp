@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <optional>
@@ -43,6 +44,7 @@
 #include "kbve/PresetFile.h"
 #include "kbve/Presets.h"
 #include "kbve/Resonator.h"
+#include "kbve/Texts.h"
 #include "kbve/RingModulator.h"
 #include "kbve/util/PitchDetector.h"
 #include "kbve/util/StreamContinuity.h"
@@ -1428,6 +1430,14 @@ void testLocaleFiles() {
           std::strcmp(kbve::moduleNameOfToggle("ringmod.enabled"), "Ring Modulator") == 0);
     CHECK(kbve::moduleNameOfToggle("correction.enabled") == nullptr);
     CHECK(kbve::moduleNameOfToggle("ringmod.mix") == nullptr);
+    // Module de chaque réglage (titres des réglages dans un hôte) : la correction appartient à Pitch & Correction.
+    CHECK(kbve::moduleInfoOf("correction.amount") == kbve::moduleInfoOf("pitch.shift"));
+    CHECK(kbve::moduleInfoOf("pitch.shift") != nullptr && std::strcmp(kbve::moduleInfoOf("pitch.shift")->id, "pitch") == 0);
+    CHECK(std::strcmp(kbve::moduleInfoOf("ringmod.mix")->shortName, "Ring Mod") == 0);
+    CHECK(kbve::moduleInfoOf("inconnu.x") == nullptr);
+    bool everyModule = true;
+    for (const kbve::Parameter& p : kbve::parameters()) everyModule = everyModule && kbve::moduleInfoOf(p.id) != nullptr;
+    CHECK(everyModule);
     // Chaque preset d'usine : nom, description et famille traduits ; le nom français est celui du cœur.
     for (const auto& p : kbve::presets::factoryPresets()) {
         const std::string name = std::string("Preset.Name.") + p.id;
@@ -1448,6 +1458,20 @@ void testLocaleFiles() {
         if (plainSpace) std::fprintf(stderr, "   espace ordinaire devant une ponctuation : %s\n", key.c_str());
         CHECK(!plainSpace);
     }
+    // Lecture par TextTable (celle du plugin VST3, qui intègre ces fichiers) : exactement les mêmes textes.
+    for (const char* name : {"fr-FR.ini", "en-US.ini"}) {
+        std::ifstream in(std::filesystem::u8path(std::string(KBVE_LOCALE_DIR) + "/" + name), std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        const kbve::TextTable table = kbve::TextTable::parse(text);
+        const auto& reference = std::strcmp(name, "fr-FR.ini") == 0 ? fr : en;
+        bool same = table.size() == reference.size();
+        for (const auto& [key, value] : reference) same = same && table.find(key) != nullptr && *table.find(key) == value;
+        CHECK(same);
+    }
+    const kbve::TextTable t =
+        kbve::TextTable::parse("\xEF\xBB\xBF; commentaire\r\na=\"un\"\r\nmal formée\nb=\"\"\nc=sans guillemets\na=\"deux\"");
+    CHECK(t.size() == 2 && t.get("a", "?") == "deux" && t.get("b", "?").empty() && t.find("c") == nullptr);
+    CHECK(t.get("z", "défaut") == "défaut");
 }
 
 void testHostLogic() {
@@ -1742,6 +1766,23 @@ void testParameterValues() {
     // Une valeur affichée puis saisie telle quelle revient à la valeur affichée.
     CHECK_NEAR(parse("band.peakHz", kbve::formatValue(*kbve::findParameter("band.peakHz"), 3301.8, kbve::Language::French).c_str()),
                3300.0, 1e-9);
+    // Réglages rapides : texte et saisie.
+    CHECK(kbve::formatQuickValue(kbve::kQuickIntensity, 75.0, kbve::Language::French) == "75" NB "%");
+    CHECK(kbve::formatQuickValue(kbve::kQuickPitch, 1.5, kbve::Language::French) == "+1,5" NB "dt");
+    CHECK(kbve::formatQuickValue(kbve::kQuickPitch, -2.0, kbve::Language::English) == MINUS "2.0" NB "st");
+    CHECK(kbve::formatQuickValue(kbve::kQuickVolume, -3.0, kbve::Language::French) == MINUS "3,0" NB "dB");
+    CHECK(kbve::parseQuickValue(kbve::kQuickPitch, "+1,5 dt") == 1.5 && kbve::parseQuickValue(kbve::kQuickIntensity, "75 %") == 75.0);
+    CHECK(kbve::parseQuickValue(kbve::kQuickVolume, MINUS "3,0" NB "dB") == -3.0);
+    CHECK(std::isnan(kbve::parseQuickValue(kbve::kQuickIntensity, "beaucoup")));
+    // Position normalisée des réglages rapides : chaque pas fait l'aller-retour exactement.
+    bool quickRoundTrip = true;
+    for (const kbve::QuickRange* r : {&kbve::kQuickIntensity, &kbve::kQuickPitch, &kbve::kQuickVolume})
+        for (int k = 0; k <= kbve::quickStepCount(*r); ++k) {
+            const double v = r->min + k * r->step;
+            quickRoundTrip = quickRoundTrip && kbve::quickFromNormalized(*r, kbve::quickToNormalized(*r, v)) == v;
+        }
+    CHECK(quickRoundTrip && kbve::quickStepCount(kbve::kQuickIntensity) == 100 && kbve::quickStepCount(kbve::kQuickPitch) == 48);
+    CHECK(kbve::quickFromNormalized(kbve::kQuickVolume, kbve::quickToNormalized(kbve::kQuickVolume, kbve::kQuickVolume.neutral)) == 0.0);
 #undef NB
 #undef MINUS
 }
