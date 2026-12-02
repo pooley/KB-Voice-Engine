@@ -15,6 +15,7 @@ autour de ce cœur : le filtre OBS aujourd'hui, le plugin VST3 demain.
 | [`obs/`](../obs/) | le filtre OBS : fenêtre des réglages, presets personnels, panneau d'affichage (Qt) | GPL v2 ou ultérieure |
 | [`cli/`](../cli/) | `kbve-render` : traite un fichier WAV avec le moteur | MIT |
 | [`tests/`](../tests/) | tests du cœur et des vues | MIT |
+| [`locale/`](../locale/) | les textes affichés, communs à tous les hôtes, en français et en anglais | MIT |
 
 Points d'entrée dans `core/include/kbve/` :
 
@@ -22,11 +23,23 @@ Points d'entrée dans `core/include/kbve/` :
 - `Modules.h` : le registre des modules, dans l'ordre de la chaîne. C'est la seule liste : le moteur, les vues, le
   panneau d'OBS et la CLI en dérivent.
 - `Engine.h` : le moteur complet, tel qu'un hôte l'utilise.
-- `Parameters.h` : les 73 réglages, avec leur identifiant, leur plage et leur valeur par défaut. Le son d'un preset
+- `Parameters.h` : les 73 réglages, avec leur identifiant, leur numéro fixe (celui que voit l'automatisation d'un
+  hôte, jamais réutilisé), leur plage et leur unité, et la table d'alias des identifiants renommés. Le son d'un preset
   tient entièrement dans ces réglages.
+- `ParameterValues.h` : ce que la fenêtre d'un hôte fait d'un réglage : échelle (linéaire, logarithmique ou par pas),
+  valeur entre 0 et 1 pour l'automatisation, valeur par défaut, texte affiché avec son unité, saisie, réglage sans
+  effet (grisé).
+- `QuickSettings.h` : les réglages rapides (intensité, décalage de hauteur, volume), appliqués par-dessus un preset.
+- `EditHistory.h` : annuler / rétablir et la comparaison A/B, sur des instantanés des réglages.
 - `Presets.h` : les 30 presets d'usine.
 - `PresetFile.h` : le format des fichiers `.kbvoice`, versionné et vérifié à l'import.
+- `PresetLibrary.h` : la bibliothèque de presets personnels, un fichier `.kbvoice` par preset.
 - `Telemetry.h` : les files de mesures vers les vues.
+
+Les textes affichés (libellés et aides des réglages, noms et descriptions des presets, textes des vues) sont dans
+`locale/`, un fichier par langue, communs à tous les hôtes : OBS les lit à côté de ses propres textes
+(`obs/data/locale`), le plugin VST3 les reprendra. Les noms des modules n'y sont pas : ils viennent du registre
+(`Modules.h`), en anglais dans toutes les langues.
 
 ## La chaîne
 

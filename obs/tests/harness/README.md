@@ -24,7 +24,7 @@ Le moteur d'OBS (`obs.dll`) doit être dans le `PATH` : celui d'une installatio
 la configuration de l'utilisateur n'est jamais touchée).
 
 ```
-kbve-obs-harness build_x64\RelWithDebInfo\kb-voice-engine.dll data <dossier vide>
+kbve-obs-harness build_x64\RelWithDebInfo\kb-voice-engine.dll build_x64\rundir\RelWithDebInfo\kb-voice-engine <dossier vide>
 ```
 
 Le banc sert aussi à vérifier un zip de version : on le lance sur la DLL et le dossier `data` décompressés.

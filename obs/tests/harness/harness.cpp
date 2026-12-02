@@ -283,6 +283,20 @@ int main(int argc, char **argv)
 		      "liste : Parole (Clean Speech) d'abord, puis les familles dans l'ordre, titres grisés, Démon après Radio");
 		check(user == 0, "pas de titre « Mes presets » sans preset perso");
 		check(listLabel(props, "category:radio").find("Radio") != std::string::npos, "titre de famille traduit");
+		// Textes du moteur (data/engine) lus avec ceux d'OBS : noms des presets d'usine traduits, libellés des réglages ;
+		// noms des modules en anglais dans toutes les langues (ils viennent du cœur).
+		check(listLabel(props, "geant") == "Géant" && listLabel(props, "fete_foraine") == "Fête foraine",
+		      "noms des presets d'usine pris dans les textes du moteur");
+		const auto description = [](const char *id) {
+			obs_property_t *p = obs_properties_get(props, id);
+			const char *d = p ? obs_property_description(p) : nullptr;
+			return std::string(d ? d : "");
+		};
+		check(description("quick.intensity") == "Intensité" && description("quick_frame") == "Réglages rapides",
+		      "libellés des réglages pris dans les textes du moteur");
+		check(description("ringmod.enabled") == "Ring Modulator" && description("pitch.enabled") == "Pitch & Correction" &&
+			      description("correction.enabled") == "Correction de hauteur",
+		      "noms des modules en anglais (la correction reste un réglage traduit)");
 	}
 
 	// Mode simple par défaut : le preset et les réglages rapides ; modules et création de presets masqués.

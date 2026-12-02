@@ -134,7 +134,7 @@ kbve::viz::PitchLabels pitchLabels()
 
 const char *parameterName(const char *id)
 {
-	return obs_module_text(id);
+	return kbveText(id);
 }
 
 kbve::viz::PresetLabels presetLabels()
@@ -309,7 +309,7 @@ public:
 		slots_.push_back({Kind::Performance, "Dock.View.Performance", "", "", nullptr});
 		// Chaque vue porte en tête son nom : un clic dessus ouvre le choix de la vue.
 		for (const Slot &slot : slots_) {
-			const char *title = obs_module_text(slot.nameKey.c_str());
+			const char *title = kbveText(slot.nameKey.c_str());
 			if (slot.kind == Kind::Preset)
 				preset_.setTitle(title, true);
 			else if (slot.kind == Kind::Pitch)
@@ -755,7 +755,7 @@ private:
 	{
 		QMenu menu(this);
 		for (int i = 0; i < view_->viewCount(); ++i) {
-			QAction *action = menu.addAction(QString::fromUtf8(obs_module_text(view_->viewNameKey(i))));
+			QAction *action = menu.addAction(QString::fromUtf8(kbveText(view_->viewNameKey(i))));
 			action->setCheckable(true);
 			action->setChecked(i == view_->mode());
 			connect(action, &QAction::triggered, this, [this, i] { view_->setMode(i); });

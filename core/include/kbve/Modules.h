@@ -6,28 +6,32 @@
 
 namespace kbve {
 
-/// Un module de la chaîne : son identifiant (le préfixe de ses réglages dans la table, « pitch », « deesser »…) et
-/// son interrupteur dans les réglages complets.
+/// Un module de la chaîne : son identifiant (le préfixe de ses réglages dans la table, « pitch », « deesser »…), son
+/// interrupteur dans les réglages complets, et son nom affiché. Les noms sont en anglais dans toutes les langues (des
+/// noms d'effets que tout le monde connaît) : ce ne sont pas des textes traduits ; la phrase qui explique un module,
+/// elle, l'est. Le nom court sert là où la place manque (touches de la chaîne).
 struct ModuleInfo {
     const char* id;
     bool EngineParams::*enabled;
+    const char* name;
+    const char* shortName;
 };
 
 /// Les modules, dans l'ordre de la chaîne : la seule liste. Le moteur (ordre de traitement, étages), les vues (étage
 /// lu par chacune, pastilles de la vue Preset), les hôtes (liste des vues) et la CLI en dérivent ; un test vérifie que
 /// la chaîne du moteur suit cet ordre. Les réglages « correction. » appartiennent au module de hauteur.
 inline constexpr ModuleInfo kModules[] = {
-    {"pitch", &EngineParams::pitchEnabled},
-    {"compressor", &EngineParams::compressorEnabled},
-    {"filter", &EngineParams::filterEnabled},
-    {"ringmod", &EngineParams::ringModulatorEnabled},
-    {"resonator", &EngineParams::resonatorEnabled},
-    {"saturator", &EngineParams::saturatorEnabled},
-    {"bitcrusher", &EngineParams::bitcrusherEnabled},
-    {"band", &EngineParams::bandFilterEnabled},
-    {"deesser", &EngineParams::deEsserEnabled},
-    {"delay", &EngineParams::delayEnabled},
-    {"reverb", &EngineParams::reverbEnabled},
+    {"pitch", &EngineParams::pitchEnabled, "Pitch & Correction", "Pitch"},
+    {"compressor", &EngineParams::compressorEnabled, "Compressor", "Comp"},
+    {"filter", &EngineParams::filterEnabled, "Low Cut", "Low Cut"},
+    {"ringmod", &EngineParams::ringModulatorEnabled, "Ring Modulator", "Ring Mod"},
+    {"resonator", &EngineParams::resonatorEnabled, "Resonator", "Resonator"},
+    {"saturator", &EngineParams::saturatorEnabled, "Saturator", "Saturator"},
+    {"bitcrusher", &EngineParams::bitcrusherEnabled, "Bitcrusher", "Bitcrusher"},
+    {"band", &EngineParams::bandFilterEnabled, "Band Filter", "Band"},
+    {"deesser", &EngineParams::deEsserEnabled, "De-esser", "De-esser"},
+    {"delay", &EngineParams::delayEnabled, "Delay", "Delay"},
+    {"reverb", &EngineParams::reverbEnabled, "Reverb", "Reverb"},
 };
 inline constexpr int kModuleCount = static_cast<int>(std::size(kModules));
 
@@ -54,6 +58,21 @@ constexpr int stageOf(const char* id) {
 inline const ModuleInfo* findModule(const char* id) {
     for (const ModuleInfo& m : kModules)
         if (detail::sameText(m.id, id)) return &m;
+    return nullptr;
+}
+
+/// Nom affiché du module dont `toggleId` est l'interrupteur (« ringmod.enabled » → « Ring Modulator ») ; nullptr si
+/// ce n'est pas l'interrupteur d'un module (« correction.enabled » est un réglage du module de hauteur).
+inline const char* moduleNameOfToggle(const char* toggleId) {
+    for (const ModuleInfo& m : kModules) {
+        const char* a = m.id;
+        const char* b = toggleId;
+        while (*a != '\0' && *a == *b) {
+            ++a;
+            ++b;
+        }
+        if (*a == '\0' && detail::sameText(b, ".enabled")) return m.name;
+    }
     return nullptr;
 }
 

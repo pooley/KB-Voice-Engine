@@ -50,6 +50,19 @@ target_sources(
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})
 
+# Textes du moteur, communs à tous les hôtes (dossier locale/ du dépôt, MIT) : copiés dans data/engine du plugin, à côté
+# des textes propres à OBS (data/locale) ; le plugin lit les deux (plugin-main.cpp).
+file(GLOB KBVE_ENGINE_TEXTS "${CMAKE_CURRENT_SOURCE_DIR}/../locale/*.ini")
+install(FILES ${KBVE_ENGINE_TEXTS} DESTINATION "${CMAKE_PROJECT_NAME}/data/engine")
+add_custom_command(
+  TARGET ${CMAKE_PROJECT_NAME}
+  POST_BUILD
+  COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/rundir/$<CONFIG>/${CMAKE_PROJECT_NAME}/engine"
+  COMMAND "${CMAKE_COMMAND}" -E copy ${KBVE_ENGINE_TEXTS} "${CMAKE_CURRENT_BINARY_DIR}/rundir/$<CONFIG>/${CMAKE_PROJECT_NAME}/engine"
+  COMMENT "Copie des textes du moteur dans le rundir"
+  VERBATIM
+)
+
 # Banc de test de la couche OBS (sans interface) : charge le module compilé dans le moteur d'OBS et rejoue les gestes de
 # la fenêtre des réglages. Hors de la compilation par défaut ; voir tests/harness/README.md.
 option(KBVE_BUILD_OBS_HARNESS "Compiler le banc de test de la couche OBS" OFF)

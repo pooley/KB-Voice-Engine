@@ -14,7 +14,9 @@
 #include <fstream>
 #include <functional>
 #include <limits>
+#include <map>
 #include <optional>
+#include <string>
 #include <tuple>
 #include <vector>
 
@@ -1320,6 +1322,83 @@ void testContinuity() {
     CHECK(kbve::presets::findPreset(kbve::presets::kDefaultPresetId) != nullptr);
 }
 
+/// Lit un fichier de textes du dossier locale/ (lignes clé="valeur"). `wellFormed` passe à faux si le fichier manque,
+/// si une ligne n'a pas cette forme ou si une clé revient deux fois.
+std::map<std::string, std::string> readLocale(const char* name, bool& wellFormed) {
+    std::map<std::string, std::string> texts;
+    std::ifstream in(std::filesystem::u8path(std::string(KBVE_LOCALE_DIR) + "/" + name), std::ios::binary);
+    wellFormed = static_cast<bool>(in);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty()) continue;
+        const std::size_t eq = line.find('=');
+        if (eq == std::string::npos || eq == 0 || line.size() < eq + 3 || line[eq + 1] != '"' || line.back() != '"') {
+            std::fprintf(stderr, "   %s : ligne mal formée : %s\n", name, line.c_str());
+            wellFormed = false;
+            continue;
+        }
+        if (!texts.emplace(line.substr(0, eq), line.substr(eq + 2, line.size() - eq - 3)).second) {
+            std::fprintf(stderr, "   %s : clé en double : %s\n", name, line.substr(0, eq).c_str());
+            wellFormed = false;
+        }
+    }
+    return texts;
+}
+
+void testLocaleFiles() {
+    // Textes traduits communs à tous les hôtes (dossier locale/ du dépôt).
+    bool frOk = false, enOk = false;
+    const auto fr = readLocale("fr-FR.ini", frOk);
+    const auto en = readLocale("en-US.ini", enOk);
+    CHECK(frOk && enOk && !fr.empty());
+    // Mêmes clés dans chaque langue, aucune valeur vide.
+    CHECK(fr.size() == en.size());
+    for (const auto& [key, value] : fr) {
+        const bool both = en.count(key) == 1 && !value.empty() && !en.at(key).empty();
+        if (!both) std::fprintf(stderr, "   texte absent ou vide dans une langue : %s\n", key.c_str());
+        CHECK(both);
+    }
+    const auto has = [&fr, &en](const std::string& key) {
+        const bool found = fr.count(key) == 1 && en.count(key) == 1;
+        if (!found) std::fprintf(stderr, "   texte manquant : %s\n", key.c_str());
+        return found;
+    };
+    // Un libellé par réglage, sauf l'interrupteur d'un module : son nom vient du cœur, en anglais dans toutes les
+    // langues (moduleNameOfToggle), et ne doit pas être traduit en douce.
+    for (const kbve::Parameter& p : kbve::parameters()) {
+        if (kbve::moduleNameOfToggle(p.id) != nullptr) {
+            CHECK(fr.count(p.id) == 0 && en.count(p.id) == 0 && fr.count(std::string(p.id) + ".Help") == 0);
+        } else {
+            CHECK(has(p.id));
+        }
+    }
+    CHECK(kbve::moduleNameOfToggle("ringmod.enabled") != nullptr &&
+          std::strcmp(kbve::moduleNameOfToggle("ringmod.enabled"), "Ring Modulator") == 0);
+    CHECK(kbve::moduleNameOfToggle("correction.enabled") == nullptr);
+    CHECK(kbve::moduleNameOfToggle("ringmod.mix") == nullptr);
+    // Chaque preset d'usine : nom, description et famille traduits ; le nom français est celui du cœur.
+    for (const auto& p : kbve::presets::factoryPresets()) {
+        const std::string name = std::string("Preset.Name.") + p.id;
+        CHECK(has(name) && has(std::string("Preset.Desc.") + p.id) && has(std::string("Preset.Category.") + p.category));
+        CHECK(fr.count(name) == 1 && fr.at(name) == p.name);
+    }
+    for (const char* category : kbve::presets::presetCategories()) CHECK(has(std::string("Preset.Category.") + category));
+    for (int n = 0; n < 12; ++n) CHECK(has("Note." + std::to_string(n)));
+    // Typographie française : espace insécable (et non espace ordinaire) dans les guillemets et devant : ; ? ! %.
+    for (const auto& [key, value] : fr) {
+        bool plainSpace = false;
+        for (const char* bad : {" :", " ;", " ?", " !", " »", "« "})
+            plainSpace = plainSpace || value.find(bad) != std::string::npos;
+        for (std::size_t at = value.find(" %"); at != std::string::npos; at = value.find(" %", at + 1)) {
+            const char next = at + 2 < value.size() ? value[at + 2] : '\0';
+            plainSpace = plainSpace || (next != 's' && next != 'd');  // « %s » : une valeur insérée, pas un pourcentage
+        }
+        if (plainSpace) std::fprintf(stderr, "   espace ordinaire devant une ponctuation : %s\n", key.c_str());
+        CHECK(!plainSpace);
+    }
+}
+
 void testHostLogic() {
     // Règles de la fenêtre, communes à tous les hôtes. Réglage sans effet : il dépend des autres réglages.
     kbve::EngineParams e = kbve::presets::klubbotOriginal();
@@ -2011,6 +2090,7 @@ int main(int argc, char** argv) {
     testParameterNumbers();
     testParameterValues();
     testHostLogic();
+    testLocaleFiles();
     testPresetLibrary();
     testSampleRates();
     testPitchOnsetLevel();

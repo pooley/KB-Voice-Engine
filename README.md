@@ -62,17 +62,17 @@ chaque effet, ses réglages, sa vue et les presets qui l'utilisent : **[docs/ef
 
 | Effet | Ce qu'il fait |
 |---|---|
-| [Hauteur et correction](docs/effets.md#hauteur-et-correction) | transpose la voix, formants réglables ; la ramène sur des notes, la rend monocorde, amplifie ou aplatit son intonation |
-| [Compresseur](docs/effets.md#compresseur) | rapproche passages forts et faibles : nivellement de KlubBot, ou compression classique (seuil, taux) qui tient les pointes |
-| [Coupe-bas](docs/effets.md#coupe-bas) | retire le grave : une voix plus légère |
-| [Modulateur en anneau](docs/effets.md#modulateur-en-anneau) | multiplie la voix par une porteuse, fixe ou qui suit la voix : son métallique, synthétique |
-| [Résonateur](docs/effets.md#résonateur) | fait sonner une fréquence et ses harmoniques : timbre métallique, voix « en boîte » |
-| [Saturation](docs/effets.md#saturation) | arrondit les crêtes : chaleur, ou son rauque |
+| [Hauteur et correction](docs/effets.md#hauteur-et-correction) (Pitch & Correction) | transpose la voix, formants réglables ; la ramène sur des notes, la rend monocorde, amplifie ou aplatit son intonation |
+| [Compresseur](docs/effets.md#compresseur) (Compressor) | rapproche passages forts et faibles : nivellement de KlubBot, ou compression classique (seuil, taux) qui tient les pointes |
+| [Coupe-bas](docs/effets.md#coupe-bas) (Low Cut) | retire le grave : une voix plus légère |
+| [Modulateur en anneau](docs/effets.md#modulateur-en-anneau) (Ring Modulator) | multiplie la voix par une porteuse, fixe ou qui suit la voix : son métallique, synthétique |
+| [Résonateur](docs/effets.md#résonateur) (Resonator) | fait sonner une fréquence et ses harmoniques : timbre métallique, voix « en boîte » |
+| [Saturation](docs/effets.md#saturation) (Saturator) | arrondit les crêtes : chaleur, ou son rauque |
 | [Bitcrusher](docs/effets.md#bitcrusher) | paliers et niveaux réduits : grain numérique des années 80 |
-| [Filtre de bande](docs/effets.md#filtre-de-bande) | réduit la voix à une bande : petit haut-parleur, radio, téléphone |
+| [Filtre de bande](docs/effets.md#filtre-de-bande) (Band Filter) | réduit la voix à une bande : petit haut-parleur, radio, téléphone |
 | [De-esser](docs/effets.md#de-esser) | adoucit les sifflantes (« s », « ch ») quand elles dépassent un seuil, sans toucher au reste |
-| [Écho](docs/effets.md#écho) | répétitions de plus en plus faibles et sombres, ping-pong stéréo |
-| [Réverbération](docs/effets.md#réverbération) | la voix dans une pièce, de la petite salle à la cathédrale |
+| [Écho](docs/effets.md#écho) (Delay) | répétitions de plus en plus faibles et sombres, ping-pong stéréo |
+| [Réverbération](docs/effets.md#réverbération) (Reverb) | la voix dans une pièce, de la petite salle à la cathédrale |
 
 Par-dessus le preset, trois **réglages rapides** : intensité de l'effet, décalage de hauteur, volume.
 
@@ -130,6 +130,7 @@ les tests et la compilation sont décrits dans **[docs/architecture.md](docs/arc
 | [`viz/`](viz/) | vues des modules : ce que fait chaque traitement, dessiné en direct, sans bibliothèque graphique | MIT |
 | [`cli/`](cli/) | `kbve-render` : traite un fichier WAV avec le moteur | MIT |
 | [`tests/`](tests/) | tests du cœur et des vues | MIT |
+| [`locale/`](locale/) | textes affichés, communs à tous les hôtes (français, anglais) | MIT |
 | [`docs/`](docs/) | les presets, les effets, l'architecture, la roadmap, images du panneau | MIT |
 | [`obs/`](obs/) | filtre audio OBS natif et son panneau d'affichage | GPL v2 ou ultérieure |
 

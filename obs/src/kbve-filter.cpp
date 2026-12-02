@@ -417,13 +417,21 @@ bool removeUserPreset(const std::string &name)
 
 // --- Fichiers de presets : export, import (format et vérification dans le cœur, kbve/PresetFile.h) ---
 
+/// Nom affiché d'un preset d'usine : sa traduction (« Preset.Name.<id> »), ou son nom d'origine si elle manque.
+std::string factoryPresetName(const kbve::presets::FactoryPreset &p)
+{
+	const std::string key = std::string("Preset.Name.") + p.id;
+	const char *text = nullptr;
+	return obs_module_get_string(key.c_str(), &text) && text ? std::string(text) : std::string(p.name);
+}
+
 /// Nom affiché d'un preset, d'usine ou personnel.
 std::string presetDisplayName(const std::string &id)
 {
 	if (isUserPreset(id))
 		return id.substr(std::strlen(kUserPrefix));
 	if (const kbve::presets::FactoryPreset *p = kbve::presets::findPreset(id.c_str()))
-		return p->name;
+		return factoryPresetName(*p);
 	return id;
 }
 
@@ -664,7 +672,7 @@ void refreshState(VoiceEngineFilter *f, obs_data_t *settings, const kbve::Engine
 		name = loaded.substr(std::strlen(kUserPrefix));
 		family = obs_module_text("Preset.Category.user");
 	} else if (const kbve::presets::FactoryPreset *p = kbve::presets::findPreset(loaded.c_str())) {
-		name = p->name;
+		name = factoryPresetName(*p);
 		family = obs_module_text((std::string("Preset.Category.") + p->category).c_str());
 		description = obs_module_text(("Preset.Desc." + loaded).c_str());
 	} else {
@@ -1146,7 +1154,8 @@ void addPresetFrame(obs_properties_t *props, VoiceEngineFilter *f, bool advanced
 		heading(std::string("Preset.Category.") + category, std::string(kCategoryPrefix) + category);
 		for (const auto &p : kbve::presets::factoryPresets())
 			if (std::strcmp(p.category, category) == 0)
-				obs_property_list_add_string(list, (p.name + (modified && current == p.id ? mark : "")).c_str(), p.id);
+				obs_property_list_add_string(list, (factoryPresetName(p) + (modified && current == p.id ? mark : "")).c_str(),
+							     p.id);
 	}
 	std::size_t userCount = 0;
 	{
@@ -1370,7 +1379,7 @@ obs_properties_t *filterProperties(void *data)
 			expanded = module == open;
 			group = obs_properties_create();
 			obs_property_set_visible(
-				obs_properties_add_group(props, p.id, obs_module_text(p.id), OBS_GROUP_CHECKABLE, group),
+				obs_properties_add_group(props, p.id, kbveText(p.id), OBS_GROUP_CHECKABLE, group),
 				advanced);
 			obs_property_t *toggle = obs_properties_add_button(group, (kOpenPrefix + module).c_str(),
 									   obs_module_text(expanded ? "Module.Close" : "Module.Open"),
@@ -1409,6 +1418,13 @@ obs_properties_t *filterProperties(void *data)
 }
 
 } // namespace
+
+const char *kbveText(const char *key)
+{
+	if (const char *module = kbve::moduleNameOfToggle(key))
+		return module;
+	return obs_module_text(key);
+}
 
 void revertVoiceEngineFilter(obs_source_t *filter)
 {

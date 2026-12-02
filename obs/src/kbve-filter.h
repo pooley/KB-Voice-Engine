@@ -34,6 +34,10 @@ inline constexpr const char *kVoiceEngineFilterId = "kb_voice_engine_filter";
 /// Déclare le filtre audio « KB Voice Engine » auprès d'OBS (appelé au chargement du module).
 void registerVoiceEngineFilter();
 
+/// Texte affiché pour une clé : le nom anglais d'un module pour son interrupteur (« ringmod.enabled » → « Ring
+/// Modulator », le même dans toutes les langues), sinon la traduction (obs_module_text).
+const char *kbveText(const char *key);
+
 /// Ce qu'un filtre montre au panneau d'affichage. Partagé : le panneau peut le garder un instant après la
 /// suppression du filtre.
 struct FilterMonitor {

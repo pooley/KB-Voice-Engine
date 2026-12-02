@@ -69,9 +69,11 @@ La fenêtre s'ouvre en **mode simple** : on choisit un preset, puis on dose ave
     « Réglages précédents (perso) ».
   Les presets perso sont dans `presets.json`, dossier `plugin_config/kb-voice-engine` de la configuration
   d'OBS, et servent à toutes les sources.
-- En mode avancé, les modules en accordéon, dans l'ordre de la chaîne : **Hauteur**, **Correction de hauteur**, **Compresseur**,
-  **Coupe-bas**, **Modulateur en anneau**, **Résonateur**, **Saturation**, **Bitcrusher**, **Filtre de bande**,
-  **De-esser**, **Écho**, **Réverbération**.
+- En mode avancé, les modules en accordéon, dans l'ordre de la chaîne, sous leur nom anglais, le même dans toutes
+  les langues : **Pitch & Correction** (hauteur), avec à part **Correction de hauteur**, **Compressor**
+  (compresseur), **Low Cut** (coupe-bas), **Ring Modulator** (modulateur en anneau), **Resonator** (résonateur),
+  **Saturator** (saturation), **Bitcrusher**, **Band Filter** (filtre de bande), **De-esser**, **Delay** (écho),
+  **Reverb** (réverbération).
   - La case du titre montre et change l'état du module (actif ou coupé), même replié.
   - **Régler ▸**, sur la ligne du titre à droite, déplie ses curseurs (le module ouvert jusque-là se replie) ;
     **Replier ▴**, au même endroit, les range. Replié, un module tient sur une ligne. Les curseurs règlent le
@@ -127,7 +129,7 @@ suivent les niveaux et la charge : elles se redessinent, au plus quinze fois pa
 son, même du silence. Les vues des modules recalculent la voix des dernières secondes à part, hors du fil de
 l'interface d'OBS : tirer un curseur ne la fige pas.
 
-Vue **Hauteur** :
+Vue **Pitch & Correction** :
 - **Entrée** : la hauteur détectée de la source ; **Preset** et **Réglage en cours** : la hauteur de la voix
   produite, recalculées sur les dernières secondes à chaque retouche (même sur une phrase déjà passée).
 - **Notes permises** (ou note du mode **monocorde**), placées là où tombe la voix transposée. La **zone
@@ -136,16 +138,16 @@ Vue **Hauteur** :
 
 Vues des modules, une par module de la chaîne. Chacune montre ce qui entre dans le module et ce qui en sort, sur
 la dernière phrase :
-- **Compresseur** : l'enveloppe de la voix avant et après, et dessous le **gain appliqué** (sortie − entrée) :
+- **Compressor** : l'enveloppe de la voix avant et après, et dessous le **gain appliqué** (sortie − entrée) :
   sous 0 dB le module baisse, au-dessus il remonte. Mesures : écart entre passages forts et faibles (avant →
   après), plus forte réduction, gain moyen, dosage.
-- **Coupe-bas** et **Filtre de bande** : la courbe du filtre (0 dB = inchangé) posée sur la silhouette de la voix
+- **Low Cut** et **Band Filter** : la courbe du filtre (0 dB = inchangé) posée sur la silhouette de la voix
   qui y entre ; les fréquences de coupure repérées sur l'axe ; l'effet par zone (« Graves −16 dB »).
-- **Résonateur** : les pics de résonance (fréquences repérées au-dessus) sur les harmoniques de la voix, à une
+- **Resonator** : les pics de résonance (fréquences repérées au-dessus) sur les harmoniques de la voix, à une
   échelle plus serrée ; mesures : fréquence, harmoniques, durée pendant laquelle les résonances sonnent.
-- **Modulateur en anneau** : au ralenti, la voix, la porteuse et leur produit, en trois voies ; mesures :
+- **Ring Modulator** : au ralenti, la voix, la porteuse et leur produit, en trois voies ; mesures :
   fréquence de la porteuse (celle du moment si elle suit la voix), suivi, dosage.
-- **Saturation** : la courbe **Entrée** → **Sortie**, la diagonale « sans effet », les seuils où les crêtes
+- **Saturator** : la courbe **Entrée** → **Sortie**, la diagonale « sans effet », les seuils où les crêtes
   s'arrondissent (un de chaque côté : ils diffèrent avec de l'asymétrie), et la silhouette des niveaux de la voix ;
   mesures : intensité, part de la voix dans la courbe, seuil(s), dosage.
 - **Bitcrusher** : au ralenti, la voix et ses marches (paliers de maintien, niveaux de quantification) ;
@@ -153,10 +155,10 @@ la dernière phrase :
 - **De-esser** : le niveau de la bande des sifflantes avant et après, le seuil en tireté, et dessous la baisse
   mesurée de cette bande là où la voix parle ; mesures : part de la voix réduite, plus forte baisse, seuil,
   fréquence.
-- **Écho** : ce que devient un son bref (la voix, à l'instant zéro) : chaque répétition en barre, à son temps et à
+- **Delay** : ce que devient un son bref (la voix, à l'instant zéro) : chaque répétition en barre, à son temps et à
   son niveau, le preset en repère ; on voit le rythme des répétitions et leur extinction. Mesures : temps,
   répétitions audibles, niveau.
-- **Réverbération** : ce que devient un son bref : la courbe d'extinction de la réverbération à 1 kHz (pré-délai,
+- **Reverb** : ce que devient un son bref : la courbe d'extinction de la réverbération à 1 kHz (pré-délai,
   montée des réflexions, extinction). Mesures : durée mesurée (extinction de 60 dB à 1 kHz ; plus courte que le
   réglage quand la couleur assourdit les aigus), taille, niveau.
 
