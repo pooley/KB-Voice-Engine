@@ -29,7 +29,7 @@ private:
         VSTGUI::SharedPointer<VSTGUI::CBitmap> bitmap;
         bool used = false;
     };
-    VSTGUI::SharedPointer<VSTGUI::CFontDesc> fonts_[4];
+    VSTGUI::SharedPointer<VSTGUI::CFontDesc> fonts_[kbve::viz::kTextStyles];
     std::unordered_map<std::uint64_t, Entry> bitmaps_;
 };
 

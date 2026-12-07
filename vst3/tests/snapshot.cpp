@@ -3,19 +3,26 @@
 // Usage :
 //   kbve_vst3_snapshot "<paquet .vst3>" "<image.png>" [largeur hauteur échelle preset]   la fenêtre du plugin
 //   kbve_vst3_snapshot "<paquet .vst3>" "<image.png>" planche [échelle] [sans-grain]      la planche des matières
+//   kbve_vst3_snapshot "<paquet .vst3>" "<image.png>" commandes [échelle] [sans-grain]    la planche des commandes
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Controller.h"
 #include "Editor.h"
 #include "Ids.h"
 #include "Programs.h"
+#include "Texts.h"
 #include "VstguiCanvas.h"
+#include "kbve/ParameterValues.h"
 #include "kbve/Telemetry.h"
+#include "kbve/viz/Controls.h"
 #include "kbve/viz/Materials.h"
 #include "kbve/viz/Raster.h"
 #include "vstgui/lib/cbitmap.h"
@@ -72,6 +79,11 @@ bool windowSnapshot(const char* path, int width, int height, double scale, const
         f.outputPeak = 0.6f;
         f.inputSquares = 0.02f * 1024.0f;
         f.outputSquares = 0.05f * 1024.0f;
+        // Par canal (ce que lisent les vu-mètres) : la droite un peu plus basse que la gauche.
+        f.inputSidePeak = {0.35f, 0.3f};
+        f.inputSideSquares = {0.022f * 512.0f, 0.018f * 512.0f};
+        f.outputSidePeak = {0.6f, 0.55f};
+        f.outputSideSquares = {0.055f * 512.0f, 0.045f * 512.0f};
         measures.levels.push(f);
     }
     auto* view = new kbve::vst3::EngineView(CRect(0, 0, width, height), *controller);
@@ -150,26 +162,180 @@ bool boardSnapshot(const char* path, double scale, bool grain) {
     });
 }
 
+/// Planche des commandes (988 × 1392), celle de la page du design system de la maquette : sur le panneau clair puis
+/// sombre, les potards L, M et S dans six états (normal, survol, tenu avec le focus clavier, retouché depuis 70 Hz,
+/// sans effet, bipolaire), puis interrupteurs (coupé, actif, retouché, indisponible, petit), boutons marche (actif,
+/// coupé), sélecteur et notes permises (Ré retouchée) ; dessous, sur le boîtier, vu-mètres (sortie écrêtée) et curseurs
+/// rapides. Les éléments de la maquette posés aux mêmes coordonnées, rendus par Chrome, servent de référence.
+namespace commandes {
+
+namespace v = kbve::viz;
+
+constexpr int kWidth = 988, kHeight = 1392;
+constexpr float kPanelX = 16.0f, kPanelW = 956.0f, kPanelH = 628.0f, kCellW = 140.0f, kRowLab = 84.0f;
+constexpr float kRowTop[3] = {40.0f, 224.0f, 380.0f};  ///< haut de chaque rangée de potards, depuis le haut du panneau
+constexpr float kKitY = 520.0f, kNotesY = 572.0f, kBandY = 1304.0f;
+const char* const kHeads[6] = {"Normal", "Survol", "Tenu, focus clavier", "Retouch\xC3\xA9", "Sans effet", "Bipolaire"};
+
+float panelY(int k) { return 16.0f + static_cast<float>(k) * (kPanelH + 16.0f); }
+float columnCenter(int c) { return kPanelX + 16.0f + kRowLab + static_cast<float>(c) * kCellW + 0.5f * kCellW; }
+
+struct Board {
+    v::Surface surface;
+    std::vector<std::unique_ptr<v::Control>> controls;
+    std::vector<v::Selector*> selectors;
+
+    template <typename T, typename... Args>
+    T& make(bool light, Args&&... args) {
+        controls.push_back(std::make_unique<T>(std::forward<Args>(args)...));
+        T& c = static_cast<T&>(*controls.back());
+        c.setLight(light);
+        surface.add(c);
+        return c;
+    }
+};
+
+void build(Board& b) {
+    const kbve::Parameter& carrier = *kbve::findParameter("ringmod.frequency");
+    const kbve::Parameter& rectify = *kbve::findParameter("ringmod.rectify");
+    const auto fr = kbve::Language::French;
+    const std::string why = kbve::vst3::Texts::instance().get("ringmod.frequency.Why", "");
+    for (int k = 0; k < 2; ++k) {
+        const bool light = k == 0;
+        const float py = panelY(k);
+        for (int r = 0; r < 3; ++r) {
+            const v::Knob::Size size = r == 0 ? v::Knob::Size::L : r == 1 ? v::Knob::Size::M : v::Knob::Size::S;
+            for (int c = 0; c < 6; ++c) {
+                v::Knob& knob = b.make<v::Knob>(light, size);
+                const bool bipolar = c == 5;
+                const kbve::Parameter& p = bipolar ? rectify : carrier;
+                const double value = bipolar ? -0.4 : 240.0;
+                knob.setLabel(bipolar ? "Redressement" : "Porteuse");
+                knob.setBipolar(bipolar);
+                knob.setValue(kbve::toNormalized(p, value));
+                knob.setPreset(kbve::toNormalized(p, c == 3 ? 70.0 : value));
+                knob.setValueText(kbve::formatValue(p, value, fr));
+                knob.forced.hover = c == 1;
+                knob.forced.active = knob.forced.focus = c == 2;
+                knob.setModified(c == 3);
+                knob.setDisabled(c == 4, why);
+                const float w = v::Knob::columnWidth(size);
+                knob.frame = {columnCenter(c) - 0.5f * w, py + kRowTop[r], w, v::Knob::columnHeight(size)};
+            }
+        }
+        // Rangée du kit, centrée sur y + 12 (milieu d'un interrupteur).
+        const float x0 = kPanelX + 24.0f, y = py + kKitY, mid = y + 12.0f;
+        const auto place = [](v::Switch& s, float x, float centerY) { s.frame = {x, centerY - 0.5f * s.height(), s.width(), s.height()}; };
+        v::Switch& off = b.make<v::Switch>(light);
+        off.setOn(false);
+        place(off, x0, mid);
+        v::Switch& on = b.make<v::Switch>(light);
+        on.setOn(true);
+        place(on, x0 + 76.0f, mid);
+        v::Switch& changed = b.make<v::Switch>(light);
+        changed.setOn(true);
+        changed.setOrigin(true, false);
+        place(changed, x0 + 152.0f, mid);
+        v::Switch& unavailable = b.make<v::Switch>(light);
+        unavailable.setOn(false);
+        unavailable.setDisabled(true);
+        place(unavailable, x0 + 228.0f, mid);
+        v::Switch& little = b.make<v::Switch>(light, 20.0f);  // (« small » est une macro des en-têtes de Windows)
+        little.setOn(true);
+        place(little, x0 + 304.0f, mid);
+        for (int i = 0; i < 2; ++i) {
+            v::PowerButton& power = b.make<v::PowerButton>(light);
+            power.setOn(i == 0);
+            power.frame = {x0 + 376.0f + 60.0f * static_cast<float>(i), mid - 21.5f, power.diameter(), power.diameter()};
+        }
+        v::Selector& selector = b.make<v::Selector>(light, std::vector<std::string>{"Fixe", "Suit la voix"});
+        selector.setSelected(0);
+        selector.frame = {x0 + 500.0f, mid - 16.0f, 0.0f, v::Selector::kHeight};  // largeur posée au dessin (textes)
+        b.selectors.push_back(&selector);
+        // Notes permises : la gamme de do, Ré retouchée (permise par le preset, plus maintenant).
+        v::NotePicker& notes = b.make<v::NotePicker>(
+            light, std::array<std::string, 12>{"Do", "Do#", "R\xC3\xA9", "R\xC3\xA9#", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "La#", "Si"});
+        const int major = (1 << 0) | (1 << 2) | (1 << 4) | (1 << 5) | (1 << 7) | (1 << 9) | (1 << 11);
+        notes.setPresetMask(major);
+        notes.setMask(major & ~(1 << 2));
+        notes.frame = {x0, py + kNotesY, 420.0f, v::NotePicker::kHeight};
+    }
+    // Sur le boîtier : vu-mètres (la sortie a écrêté : voyant allumé, cellules revenues), curseurs rapides.
+    v::Meter& in = b.make<v::Meter>(false, "IN", false);
+    in.frame = {16.0f, kBandY, 260.0f, v::Meter::kHeight};
+    in.setLevels(-18.0, -9.0, -22.0, -12.0);
+    v::Meter& out = b.make<v::Meter>(false, "OUT", true);
+    out.frame = {static_cast<float>(kWidth) - 16.0f - 260.0f, kBandY, 260.0f, v::Meter::kHeight};
+    out.setLevels(-8.0, -0.1, -10.0, -3.0);
+    out.setLevels(-8.0, -2.0, -10.0, -3.0);
+    out.animate(1.4, false);
+    out.animate(0.1, false);
+    const struct {
+        double min, max, step, from, neutral, value;
+    } quick[3] = {{0.0, 100.0, 1.0, 0.0, 100.0, 75.0}, {-12.0, 12.0, 0.5, 0.0, 0.0, 3.5}, {-24.0, 12.0, 0.5, 0.0, 0.0, -6.0}};
+    for (int i = 0; i < 3; ++i) {
+        v::Slider& s = b.make<v::Slider>(false, quick[i].min, quick[i].max, quick[i].step, quick[i].from, quick[i].neutral);
+        s.setValue(quick[i].value);
+        s.frame = {304.0f + 134.0f * static_cast<float>(i), kBandY + 23.4f, 112.0f, 30.0f};
+    }
+}
+
+bool snapshot(const char* path, double scale, bool grain) {
+    namespace m = kbve::viz::material;
+    Board board;
+    build(board);
+    v::Image image(static_cast<int>(std::lround(kWidth * scale)), static_cast<int>(std::lround(kHeight * scale)));
+    v::Painter painter(image, static_cast<float>(scale), grain ? &m::grain() : nullptr);
+    painter.box(m::frame(static_cast<float>(kWidth), static_cast<float>(kHeight)));
+    for (int k = 0; k < 2; ++k) painter.box(m::modulePanel(kPanelX, panelY(k), kPanelW, kPanelH, k == 0 ? m::Tokens::light() : m::Tokens::dark()));
+    kbve::vst3::CanvasResources resources;
+    return writePng(path, kWidth, kHeight, scale, [&](CDrawContext& context) {
+        kbve::vst3::VstguiCanvas canvas(context, resources, CPoint(0, 0));
+        canvas.image(0.0f, 0.0f, static_cast<float>(kWidth), static_cast<float>(kHeight), image);
+        for (int k = 0; k < 2; ++k) {
+            const m::Tokens t = k == 0 ? m::Tokens::light() : m::Tokens::dark();
+            const auto ink = [](v::Rgba c) {
+                return v::Color{static_cast<std::uint8_t>(std::lround(c.r * 255)), static_cast<std::uint8_t>(std::lround(c.g * 255)),
+                                static_cast<std::uint8_t>(std::lround(c.b * 255)), static_cast<std::uint8_t>(std::lround(c.a * 255))};
+            };
+            const float py = panelY(k);
+            for (int c = 0; c < 6; ++c) canvas.text(columnCenter(c), py + 22.0f, kHeads[c], ink(t.text3), v::Align::Center, v::TextStyle::Label);
+            const char* const rows[3] = {"L \xC2\xB7 112 px", "M \xC2\xB7 84 px", "S \xC2\xB7 60 px"};
+            for (int r = 0; r < 3; ++r) {
+                const float s = r == 0 ? 112.0f : r == 1 ? 84.0f : 60.0f;
+                canvas.text(kPanelX + 16.0f, py + kRowTop[r] + 25.3f + 2.0f + 7.0f + 0.5f * s, rows[r], ink(t.text2), v::Align::Left,
+                            v::TextStyle::Label);
+            }
+        }
+        for (v::Selector* s : board.selectors) s->frame.w = s->preferredWidth(canvas);
+        board.surface.draw(canvas, static_cast<float>(kWidth), static_cast<float>(kHeight), static_cast<float>(scale));
+    });
+}
+
+}  // namespace commandes
+
 }  // namespace
 
 int main(int argc, char** argv) {
     if (argc < 3) {
         std::fprintf(stderr,
                      "Usage : kbve_vst3_snapshot <paquet .vst3> <image.png> [largeur hauteur échelle preset]\n"
-                     "        kbve_vst3_snapshot <paquet .vst3> <image.png> planche [échelle] [sans-grain]\n");
+                     "        kbve_vst3_snapshot <paquet .vst3> <image.png> planche [échelle] [sans-grain]\n"
+                     "        kbve_vst3_snapshot <paquet .vst3> <image.png> commandes [échelle] [sans-grain]\n");
         return 2;
     }
     const bool board = argc > 3 && std::strcmp(argv[3], "planche") == 0;
+    const bool controls = argc > 3 && std::strcmp(argv[3], "commandes") == 0;
 
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);  // comme chez un hôte : les images de Windows (WIC) en ont besoin
     VSTGUI::init(GetModuleHandleW(nullptr));
     // Les polices du paquet, comme dans le plugin (Resources\Fonts).
     getPlatformFactory().asWin32Factory()->setResourceBasePath(std::string(argv[1]) + "\\Contents\\Resources\\");
     bool written;
-    if (board) {
+    if (board || controls) {
         const double scale = argc > 4 ? std::atof(argv[4]) : 2.0;
         const bool grain = !(argc > 5 && std::strcmp(argv[5], "sans-grain") == 0);
-        written = boardSnapshot(argv[2], scale, grain);
+        written = board ? boardSnapshot(argv[2], scale, grain) : commandes::snapshot(argv[2], scale, grain);
     } else {
         const int width = argc > 4 ? std::atoi(argv[3]) : kbve::vst3::Editor::kWidth;
         const int height = argc > 4 ? std::atoi(argv[4]) : kbve::vst3::Editor::kHeight;

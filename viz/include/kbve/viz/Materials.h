@@ -28,11 +28,32 @@ struct Tokens {
     std::vector<Shadow> cardEdge;
     Rgba keyTop, keyBottom;        ///< faces des touches
     std::vector<Shadow> keyEdge, keyDown;
+    Rgba bodyDrop;                 ///< ombre portée du corps d'un potard
+    Rgba text, text2, text3;       ///< encres : valeurs, libellés, discrètes
+    Rgba textOff;                  ///< libellé et valeur d'un réglage sans effet
+    Rgba mark;                     ///< témoin d'origine (encoche du preset, anneau d'un interrupteur)
+    Rgba focus;                    ///< contour du focus clavier
+    Rgba border, fieldHover;       ///< valeur survolée d'un potard : filet et fond
+    Rgba keyText;                  ///< texte d'une touche (choix d'un sélecteur)
     bool isLight = false;
 
     static Tokens dark();
     static Tokens light();
 };
+
+/// La lumière : du vert pur au vert-jaune (voyants, fils, repères), le repère éteint, la course non allumée d'un
+/// potard, le rouge de l'écrêtage.
+inline constexpr Rgba kLedStart{0.0f, 1.0f, 0.0f, 1.0f};
+inline constexpr Rgba kLedStop{196.0f / 255.0f, 1.0f, 53.0f / 255.0f, 1.0f};
+inline constexpr Rgba kLedOffA{84.0f / 255.0f, 90.0f / 255.0f, 113.0f / 255.0f, 1.0f};
+inline constexpr Rgba kLedOffB{70.0f / 255.0f, 80.0f / 255.0f, 95.0f / 255.0f, 1.0f};
+inline constexpr Rgba kTrack{1.0f, 1.0f, 1.0f, 0.06f};
+inline constexpr Rgba kClip{1.0f, 59.0f / 255.0f, 48.0f / 255.0f, 1.0f};
+/// Encres du cadre (toujours sombre) : texte, libellés, discrètes ; texte posé dans un creux.
+inline constexpr Rgba kChromeText{230.0f / 255.0f, 233.0f / 255.0f, 238.0f / 255.0f, 1.0f};
+inline constexpr Rgba kChromeText2{169.0f / 255.0f, 176.0f / 255.0f, 186.0f / 255.0f, 1.0f};
+inline constexpr Rgba kChromeText3{110.0f / 255.0f, 117.0f / 255.0f, 129.0f / 255.0f, 1.0f};
+inline constexpr Rgba kWellInk{174.0f / 255.0f, 179.0f / 255.0f, 189.0f / 255.0f, 1.0f};
 
 /// Le boîtier : toute la fenêtre, dégradé du haut vers le bas, liseré clair sous le bord du haut.
 Box frame(float w, float h);
@@ -74,5 +95,51 @@ Box segment(float x, float y, float w, float h, const Tokens& t);
 Box led(float cx, float cy, float d, bool lit);
 /// Afficheur du preset (rayon 9) : dalle vert nuit creusée par des ombres intérieures, lèvre claire en bas.
 Box lcd(float x, float y, float w, float h);
+
+// --- Pièces des commandes ------------------------------------------------------------------------------------------
+
+/// Potard de diamètre `s` centré en (cx, cy) (unité u = s / 350) : socle (100 %), cuvette (82,86 %), corps (64 %, avec
+/// son ombre portée), calotte (43 %).
+Box knobBase(float cx, float cy, float s, const Tokens& t);
+Box knobWell(float cx, float cy, float s);
+Box knobBody(float cx, float cy, float s, const Tokens& t);
+Box knobCap(float cx, float cy, float s, const Tokens& t);
+/// Repère d'un potard, droit : son bout extérieur à 28,8 % du diamètre au-dessus du centre ; à tourner autour du
+/// centre de l'angle de la valeur. `bright` : survolé ou tenu (halo plus fort) ; `off` : éteint, gris.
+Box knobMarker(float cx, float cy, float s, bool bright, bool off);
+
+/// Lumière d'un interrupteur de hauteur `h` posé en (x, y), largeur 2,24 h (avant le dévoilement).
+Box switchLight(float x, float y, float h);
+/// Anneau creux du bouton marche (diamètre `d`), éteint ou empli de lumière.
+Box powerRing(float x, float y, float d, float u, bool lit);
+/// Face enfoncée du bouton marche (ombre réduite).
+Box capPressed(float x, float y, float d, const Tokens& t);
+/// Rail d'un curseur et sa lumière (de gauche à droite, ou de bas en haut si `vertical`).
+Box sliderRail(float x, float y, float w, float h);
+Box sliderLight(float x, float y, float w, float h, float u, bool vertical);
+
+/// Voyant plat d'un choix (sélecteur, note permise), diamètre `d` : allumé avec son halo, ou de la couleur donnée.
+Box lamp(float cx, float cy, float d, bool lit, Rgba off = {212.0f / 255.0f, 212.0f / 255.0f, 213.0f / 255.0f, 0.75f});
+/// Touche du sélecteur de notes : blanche ou noire (dièse), coins de 3 px en haut et 6 px en bas.
+Box noteKey(float x, float y, float w, float h, bool sharp);
+
+/// Cellule d'un vu-mètre : éteinte (13 % de sa couleur), allumée (tranche du dégradé c0 → c1, halo), crête (70 %),
+/// ou rouge (écrêtage). `mid` : couleur du milieu de la cellule.
+enum class CellState { Off, On, Peak, Clipped };
+Box meterCell(float x, float y, float w, float h, Rgba c0, Rgba c1, Rgba mid, CellState state);
+/// Prise d'un vu-mètre (14 px) et son voyant de signal (`level` : opacité, 0,4 au repos).
+Box jack(float cx, float cy);
+Box jackLight(float cx, float cy, float level);
+/// Voyant CLIP (8 px), éteint ou allumé en rouge.
+Box clipLamp(float cx, float cy, bool lit);
+
+/// Bulle d'aide (rayon 7).
+Box tipBox(float x, float y, float w, float h);
+/// Contour du focus clavier : 2 px, à `offset` px autour de la boîte (rayon suivi).
+Box focusRing(float x, float y, float w, float h, float radius, float offset, Rgba color);
+/// Anneau du témoin d'origine (6 px, bord 1,5 px) centré en (cx, cy).
+Box originRing(float cx, float cy, Rgba color);
+/// Champ : fond et filet d'un pixel (valeur survolée, saisie), rayon 4.
+Box field(float x, float y, float w, float h, Rgba background, Rgba border);
 
 }  // namespace kbve::viz::material

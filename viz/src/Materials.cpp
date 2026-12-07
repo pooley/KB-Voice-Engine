@@ -1,5 +1,6 @@
 #include "kbve/viz/Materials.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace kbve::viz::material {
@@ -60,6 +61,16 @@ Tokens Tokens::dark() {
     t.keyBottom = hex(0x22262C);
     t.keyEdge = {in(0, 1, 0, 0, white(0.12f)), in(0, -1, 1, 0, black(0.25f)), out(0, 0, 0, 1, black(0.5f)), out(0, 3, 5, -1, black(0.5f))};
     t.keyDown = {in(0, 1, 3, 0, black(0.5f)), out(0, 0, 0, 1, black(0.5f))};
+    t.bodyDrop = black(0.7f);
+    t.text = hex(0xE4E7EC);
+    t.text2 = hex(0xAEB3BD);
+    t.text3 = hex(0x7B818D);
+    t.textOff = hex(0x5C626C);
+    t.mark = hex(0xE6E9EE);
+    t.focus = hex(0xFFFFFF);
+    t.border = white(0.14f);
+    t.fieldHover = white(0.06f);
+    t.keyText = hex(0xE6E9EE);
     t.isLight = false;
     return t;
 }
@@ -81,6 +92,16 @@ Tokens Tokens::light() {
     t.keyBottom = hex(0xC9CDD2);
     t.keyEdge = {in(0, 1, 0, 0, white(0.9f)), in(0, -1, 1, 0, black(0.08f)), out(0, 0, 0, 1, black(0.16f)), out(0, 2, 4, -1, black(0.25f))};
     t.keyDown = {in(0, 1, 3, 0, black(0.25f)), out(0, 0, 0, 1, black(0.16f))};
+    t.bodyDrop = black(0.4f);
+    t.text = hex(0x15171B);
+    t.text2 = hex(0x3D424A);
+    t.text3 = hex(0x5C616A);
+    t.textOff = hex(0xA3A9B0);
+    t.mark = hex(0x2A2F36);
+    t.focus = hex(0x14171B);
+    t.border = hex(0xCDD2D8);
+    t.fieldHover = white(0.6f);
+    t.keyText = hex(0x14171B);
     t.isLight = true;
     return t;
 }
@@ -185,6 +206,149 @@ Box lcd(float x, float y, float w, float h) {
     return make(x, y, w, h, 9, Gradient::solid(hex(0x023202)), false,
                 {in(0, -2, 1, 0, black(0.7f)), in(0, -3, 1, 0, black(0.7f)), in(0, -6, 2, -2, white(0.2f)), in(0, 0, 18, 6, black(0.6f)),
                  in(0, 4, 4, 2, black(0.3f)), in(0, 10, 18, 3, black(1.0f)), out(0, 0, 0, 2, black(0.25f)), out(0, 1, 1, 0, white(0.33f))});
+}
+
+// --- Pièces des commandes ------------------------------------------------------------------------------------------
+
+namespace {
+/// Boîte carrée de côté `d` centrée en (cx, cy), ronde.
+Box disc(float cx, float cy, float d, Gradient background, bool grain, std::vector<Shadow> shadows) {
+    return make(cx - 0.5f * d, cy - 0.5f * d, d, d, 0.5f * d, std::move(background), grain, std::move(shadows));
+}
+Rgba withAlpha(Rgba c, float a) { return {c.r, c.g, c.b, a}; }
+/// Halo d'un voyant allumé (--led-glow).
+std::vector<Shadow> ledGlow() { return {out(0, 0, 4, 0, withAlpha(kLedStop, 0.9f)), out(0, 0, 9, 2, withAlpha(kLedStop, 0.22f))}; }
+}  // namespace
+
+Box knobBase(float cx, float cy, float s, const Tokens& t) {
+    const float u = s / 350.0f;
+    return disc(cx, cy, s, upward(t.backStart, t.backStop), true, {out(0, -15 * u, 12 * u, -12 * u, t.highlight), in(0, -3, 4, -2, t.highlight)});
+}
+
+Box knobWell(float cx, float cy, float s) {
+    return disc(cx, cy, s * 0.8286f, hollow(Tokens::dark()), false,
+                {in(0, 0, 7, 0, black(0.3f)), in(0, 2, 10, 0, black(0.15f)), out(0, 2, 1, 1, white(0.05f))});
+}
+
+Box knobBody(float cx, float cy, float s, const Tokens& t) {
+    const float u = s / 350.0f;
+    return disc(cx, cy, s * 0.64f, downward(t.backStart, t.backStop), true, {in(0, 3, 2, -1, t.highlight), out(0, 40 * u, 30 * u, 10 * u, t.bodyDrop)});
+}
+
+Box knobCap(float cx, float cy, float s, const Tokens& t) {
+    const float u = s / 350.0f;
+    return disc(cx, cy, s * 0.43f, upward(t.backStart, t.backStop), true, {out(0, -15 * u, 12 * u, -12 * u, t.highlight), in(0, -3, 4, -2, t.highlight)});
+}
+
+Box knobMarker(float cx, float cy, float s, bool bright, bool off) {
+    const float u = s / 350.0f;
+    const float w = std::max(3.0f, 4 * u), h = std::max(9.0f, 16 * u);
+    const float top = cy - 0.288f * s;
+    std::vector<Shadow> shadows = {out(0, 0, 0, 2, black(0.15f)), out(0, 0, 1, 3, white(0.05f))};
+    if (!off) {
+        if (bright) {
+            shadows.push_back(out(0, 0, 10, 0, withAlpha(kLedStop, 0.9f)));
+            shadows.push_back(out(0, 0, 15, 5, withAlpha(kLedStop, 0.2f)));
+        } else {
+            shadows.push_back(out(0, 0, 8, 0, withAlpha(kLedStop, 0.7f)));
+            shadows.push_back(out(0, 0, 12, 3, withAlpha(kLedStop, 0.15f)));
+        }
+    }
+    return make(cx - 0.5f * w, top, w, h, 4, off ? downward(kLedOffA, kLedOffB) : downward(kLedStart, kLedStop), false, std::move(shadows));
+}
+
+Box switchLight(float x, float y, float h) {
+    const float u = h / 66.0f, w = 2.24f * h;
+    const float left = x + 0.3f * h, top = y + 0.35f * h, width = w - 0.3f * h - 0.8f * h, height = h - 0.7f * h;
+    return make(left, top, width, height, 0.5f * height, Gradient::linear(90.0f, {{kLedStart, 0.0f}, {kLedStop, 1.0f}}), false,
+                {out(0, 0, 10 * u + 2, 0, withAlpha(kLedStop, 0.45f)), in(0, 1, 1.5f, 0, white(0.35f)), in(0, -1.5f, 3, 0, rgb255(0, 60, 0, 0.35f))});
+}
+
+Box powerRing(float x, float y, float d, float u, bool lit) {
+    if (!lit) return controlWell(x, y, d, d, 0.5f * d, u);
+    return make(x, y, d, d, 0.5f * d, hollow(Tokens::dark()), false,
+                {in(0, 0, 0, 4 * u + 1, kLedStop), in(0, 0, 10 * u + 2, 5 * u, withAlpha(kLedStop, 0.5f)), out(0, 0, 24 * u + 3, 0, withAlpha(kLedStop, 0.3f))});
+}
+
+Box capPressed(float x, float y, float d, const Tokens& t) {
+    return make(x, y, d, d, 0.5f * d, downward(t.backStart, t.backStop), true, {in(0, 1.5f, 1, -0.5f, t.highlight), out(0, 1, 2, 0, black(0.6f))});
+}
+
+Box sliderRail(float x, float y, float w, float h) {
+    return make(x, y, w, h, 6, Gradient::solid(black(0.35f)), false, {in(0, 1, 3, 0, black(0.6f)), out(0, 1, 0, 0, white(0.04f))});
+}
+
+Box sliderLight(float x, float y, float w, float h, float u, bool vertical) {
+    return make(x, y, w, h, 6, Gradient::linear(vertical ? 0.0f : 90.0f, {{kLedStart, 0.0f}, {kLedStop, 1.0f}}), false,
+                {out(0, 0, 12 * u + 2, 0, withAlpha(kLedStop, 0.55f)), in(0, 1, 1, 0, white(0.35f))});
+}
+
+Box lamp(float cx, float cy, float d, bool lit, Rgba off) {
+    if (lit) return disc(cx, cy, d, Gradient::solid(kLedStart), false, ledGlow());
+    return disc(cx, cy, d, Gradient::solid(off), false, {});
+}
+
+Box noteKey(float x, float y, float w, float h, bool sharp) {
+    Box b = sharp ? make(x, y, w, h, 3, downward(hex(0x3A404A), hex(0x1D2026)), true,
+                         {in(0, 1, 0, 0, white(0.12f)), out(0, 0, 0, 1, black(0.5f)), out(0, 2, 3, -1, black(0.4f))})
+                  : make(x, y, w, h, 3, downward(hex(0xF6F7F8), hex(0xD2D6DA)), true,
+                         {in(0, 1, 0, 0, white(1.0f)), out(0, 0, 0, 1, black(0.18f)), out(0, 2, 3, -1, black(0.3f))});
+    b.radiusBottom = 6;
+    return b;
+}
+
+Box meterCell(float x, float y, float w, float h, Rgba c0, Rgba c1, Rgba mid, CellState state) {
+    const Rgba base = hex(0x16181B);
+    const auto mixed = [&](float k) { return Rgba{mid.r * k + base.r * (1 - k), mid.g * k + base.g * (1 - k), mid.b * k + base.b * (1 - k), 1.0f}; };
+    switch (state) {
+        case CellState::On:
+            return make(x, y, w, h, 0.5f, Gradient::linear(90.0f, {{c0, 0.0f}, {c1, 1.0f}}), false,
+                        {out(0, 0, 4, 0, withAlpha(mid, 0.6f)), in(0, 1, 1, 0, white(0.35f))});
+        case CellState::Peak:
+            return make(x, y, w, h, 0.5f, Gradient::solid(mixed(0.7f)), false, {out(0, 0, 4, 0, withAlpha(mid, 0.35f))});
+        case CellState::Clipped:
+            return make(x, y, w, h, 0.5f, Gradient::solid(rgb255(255, 32, 32)), false,
+                        {out(0, 0, 4, 0, rgb255(255, 32, 32, 0.6f)), in(0, 1, 1, 0, white(0.35f))});
+        case CellState::Off:
+        default:
+            return make(x, y, w, h, 0.5f, Gradient::solid(mixed(0.13f)), false, {in(0, 1, 0, 0, white(0.04f))});
+    }
+}
+
+Box jack(float cx, float cy) {
+    return disc(cx, cy, 14, Gradient::circle(0.5f, 0.4f, {{hex(0x2A2F36), 0.0f}, {hex(0x050607), 0.7f}}), false,
+                {out(0, 0, 0, 2, hex(0x5D636C)), out(0, 0, 0, 3, hex(0x1A1D22)), out(0, 2, 3, 2, black(0.4f))});
+}
+
+Box jackLight(float cx, float cy, float level) {
+    Box b = disc(cx, cy, 6, Gradient::solid(kLedStart), false, ledGlow());
+    b.opacity = std::clamp(level, 0.0f, 1.0f);
+    return b;
+}
+
+Box clipLamp(float cx, float cy, bool lit) {
+    if (lit)
+        return disc(cx, cy, 8, Gradient::circle(0.4f, 0.35f, {{hex(0xFFD0D1), 0.0f}, {kClip, 0.7f}}), false,
+                    {out(0, 0, 5, 0, withAlpha(kClip, 0.9f)), out(0, 0, 10, 2, withAlpha(kClip, 0.3f))});
+    return disc(cx, cy, 8, Gradient::circle(0.4f, 0.35f, {{hex(0x6A3A3A), 0.0f}, {hex(0x2A1718), 1.0f}}), false,
+                {in(0, 1, 1, 0, black(0.6f)), out(0, 1, 0, 0, white(0.06f))});
+}
+
+Box tipBox(float x, float y, float w, float h) {
+    return make(x, y, w, h, 7, Gradient::solid(hex(0x0D0F12)), false, {out(0, 0, 0, 1, white(0.08f)), out(0, 8, 24, 0, black(0.35f))});
+}
+
+Box focusRing(float x, float y, float w, float h, float radius, float offset, Rgba color) {
+    const float grow = offset + 2.0f;
+    return make(x - grow, y - grow, w + 2 * grow, h + 2 * grow, radius + grow, Gradient::solid({0, 0, 0, 0}), false, {in(0, 0, 0, 2, color)});
+}
+
+Box originRing(float cx, float cy, Rgba color) {
+    return disc(cx, cy, 6, Gradient::solid({0, 0, 0, 0}), false, {in(0, 0, 0, 1.5f, color)});
+}
+
+Box field(float x, float y, float w, float h, Rgba background, Rgba border) {
+    return make(x, y, w, h, 4, Gradient::solid(background), false, {in(0, 0, 0, 1, border)});
 }
 
 }  // namespace kbve::viz::material

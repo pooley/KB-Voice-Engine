@@ -23,11 +23,30 @@ réglages se règlent par les curseurs du logiciel audio.
 Une seule vue VSTGUI (licence de type BSD, fournie avec le SDK) dessine les vues de `viz/` sur la surface de dessin
 du plugin (`src/VstguiCanvas.h`, Direct2D sous Windows) : les mêmes vues que le panneau d'OBS, avec les mêmes textes.
 Une minuterie (30 images par seconde) lit le modèle du contrôleur et les mesures du traitement ; rien n'est redessiné
-au repos. La fenêtre s'ouvre en 760 × 440 et se redimensionne (au moins 520 × 300).
+au repos. La fenêtre s'ouvre en 760 × 440 et se redimensionne (au moins 640 × 400).
 
-Pour l'instant, la vue Preset : le preset choisi, ce qu'on entend, les modules actifs, les réglages rapides, les
-niveaux d'entrée et de sortie en direct. Les composants (potards, curseurs, interrupteurs), la chaîne et les modules
-suivent (jalon 4).
+Pour l'instant, un banc d'essai des commandes (`src/Bench.h`, provisoire jusqu'à la mise en page) : le panneau du
+modulateur en anneau (interrupteur, porteuse fixe ou qui suit la voix, potards de ses réglages) et, en bas, les
+vu-mètres d'entrée et de sortie et les trois réglages rapides. Chaque commande agit sur le réglage de l'hôte, en un
+geste que l'hôte enregistre comme tel (automatisation comprise), et suit les changements venus de l'hôte. Sa barre du
+bas suit déjà les règles de largeur de la maquette : sous 1000 px, plus de graduation sous les réglages rapides ; sous
+840 px, ils passent sous les vu-mètres. La chaîne, la bibliothèque et la mise en page complète suivent (jalon 4).
+
+Les commandes (`viz/include/kbve/viz/Controls.h`) répondent comme sur la maquette :
+
+- **potard** : glisser vers le haut ou le bas (Maj : réglage fin, sans saut), molette, flèches, Page haut et bas,
+  Début et Fin ; double-clic : valeur du preset ; clic sur la valeur : saisie au clavier (Entrée valide, Échap
+  annule) ;
+- **curseur**, **sélecteur**, **sélecteur de notes** : souris et flèches ;
+- **interrupteurs** : clic ; Espace et Entrée seulement quand on y est arrivé au clavier (après un clic, ces touches
+  reviennent au logiciel audio) ;
+- **Tab** passe d'une commande à l'autre, avec un focus visible ;
+- **bulles d'aide** au survol : le réglage, sa plage, la valeur du preset ou la retouche, et pourquoi il est grisé ;
+- **vu-mètres** : moyenne et crête par canal ; le voyant d'écrêtage reste allumé jusqu'à un clic.
+
+Les mouvements suivent le réglage du système (sous Windows : les animations de l'interface) : s'ils sont désactivés,
+tout est immédiat. Le sélecteur de notes, prêt dans le kit, n'est pas dans la fenêtre : `correction.notes` n'est pas
+un réglage de l'hôte, il viendra avec le module de correction.
 
 Le boîtier de la fenêtre, et bientôt chaque pièce du kit (touches, interrupteurs, écrans, modules de la chaîne), est
 fait des matières de la maquette de l'interface : dégradés, reliefs, creux, ombres douces et grain. Elles sont
@@ -40,12 +59,15 @@ licence SIL Open Font License 1.1 (textes à côté des fichiers).
 
 `kbve_vst3_snapshot` dessine la fenêtre hors écran, avec les polices du paquet, et l'écrit en PNG (dans ctest, il
 vérifie qu'elle se dessine). Avec `planche`, il dessine la planche des matières : chaque pièce du kit, sur le boîtier
-puis dans le panneau du module en thème sombre et en thème clair (`sans-grain` en dernier argument retire le grain,
-pour comparer les formes au pixel près) :
+puis dans le panneau du module en thème sombre et en thème clair. Avec `commandes`, la planche des commandes : les
+potards dans leurs trois tailles et leurs états (normal, survol, tenu avec le focus clavier, retouché, sans effet,
+bipolaire), les interrupteurs, le sélecteur, le sélecteur de notes, puis les vu-mètres et les réglages rapides
+(`sans-grain` en dernier argument retire le grain, pour comparer les formes au pixel près) :
 
 ```
 kbve_vst3_snapshot "build/vst3/VST3/Release/KB Voice Engine.vst3" fenetre.png 760 440 2 geant
 kbve_vst3_snapshot "build/vst3/VST3/Release/KB Voice Engine.vst3" planche.png planche 2
+kbve_vst3_snapshot "build/vst3/VST3/Release/KB Voice Engine.vst3" commandes.png commandes 2
 ```
 
 ## Mesures

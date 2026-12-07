@@ -58,6 +58,7 @@ add_custom_command(
 
 # Le plugin, sans sa fabrique : une bibliothèque, liée au plugin et aux tests.
 set(KBVE_VST3_SOURCES
+  src/Bench.cpp
   src/Controller.cpp
   src/Editor.cpp
   src/Parameters.cpp
@@ -69,6 +70,7 @@ set(KBVE_VST3_SOURCES
 )
 add_library(kbve_vst3_impl STATIC
   ${KBVE_VST3_SOURCES}
+  src/Bench.h
   src/Controller.h
   src/Ids.h
   src/Measures.h
@@ -135,8 +137,9 @@ set_source_files_properties(tests/test_host.cpp PROPERTIES COMPILE_OPTIONS "${_k
 add_dependencies(kbve_vst3_host_tests kbve_vst3)
 add_test(NAME kbve_vst3_host COMMAND kbve_vst3_host_tests "${_kbve_package}")
 
-# Images de la fenêtre et de la planche des matières, dessinées hors écran avec les polices du paquet (Windows) : pour
-# les regarder ; ctest vérifie qu'elles se dessinent (la planche à une densité d'écran de 150 %).
+# Images de la fenêtre, de la planche des matières et de celle des commandes (chaque état, thèmes clair et sombre),
+# dessinées hors écran avec les polices du paquet (Windows) : pour les regarder ; ctest vérifie qu'elles se dessinent
+# (les planches à une densité d'écran de 150 %).
 if(WIN32)
   add_executable(kbve_vst3_snapshot tests/snapshot.cpp tests/module_handle.cpp)
   target_link_libraries(kbve_vst3_snapshot PRIVATE kbve_vst3_impl)
@@ -144,4 +147,5 @@ if(WIN32)
   add_dependencies(kbve_vst3_snapshot kbve_vst3)
   add_test(NAME kbve_vst3_snapshot COMMAND kbve_vst3_snapshot "${_kbve_package}" "${CMAKE_CURRENT_BINARY_DIR}/fenetre.png")
   add_test(NAME kbve_vst3_planche COMMAND kbve_vst3_snapshot "${_kbve_package}" "${CMAKE_CURRENT_BINARY_DIR}/planche.png" planche 1.5)
+  add_test(NAME kbve_vst3_commandes COMMAND kbve_vst3_snapshot "${_kbve_package}" "${CMAKE_CURRENT_BINARY_DIR}/commandes.png" commandes 1.5)
 endif()

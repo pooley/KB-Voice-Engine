@@ -11,7 +11,7 @@ autour de ce cœur : le filtre OBS aujourd'hui, le plugin VST3 demain.
 | Dossier | Contenu | Licence |
 |---|---|---|
 | [`core/`](../core/) | le moteur : les onze modules, la chaîne, la table des réglages, les presets d'usine, le format `.kbvoice`, les files de mesures | MIT |
-| [`viz/`](../viz/) | les vues des modules, dessinées sur une surface abstraite (chaque hôte fournit la sienne), et la chaîne d'ombre qui les alimente | MIT |
+| [`viz/`](../viz/) | les vues des modules et les commandes de l'interface, dessinées sur une surface abstraite (chaque hôte fournit la sienne), et la chaîne d'ombre qui alimente les vues | MIT |
 | [`obs/`](../obs/) | le filtre OBS : fenêtre des réglages, presets personnels, panneau d'affichage (Qt) | GPL v2 ou ultérieure |
 | [`vst3/`](../vst3/) | le plugin VST3 (en construction, version 0.3.0) | MIT |
 | [`cli/`](../cli/) | `kbve-render` : traite un fichier WAV avec le moteur | MIT |
@@ -97,6 +97,15 @@ la garde tant qu'elle ne change pas. Comparée au rendu d'un navigateur, une pla
 de moins d'un niveau sur 255 en moyenne. Seule différence voulue : le grain garde une maille par pixel de l'écran,
 il est donc plus fin sur un écran à haute densité.
 
+Les commandes (`Controls.h` : potard, curseur, interrupteur, bouton de marche, sélecteur, sélecteur de notes,
+vu-mètre, champ de saisie, bulle d'aide) ne connaissent pas non plus l'hôte. Elles reçoivent des événements simples
+(`Events.h` : pointeur, molette, touches, caractère tapé) et rendent la main par des fonctions de rappel (début d'un
+geste, valeur, fin). Une surface (`Surface`) les réunit : elle trouve la commande sous le pointeur, la garde pendant
+un glisser, mène le focus (Tab) et la saisie au clavier, choisit le curseur de la souris et ouvre les bulles d'aide.
+Chaque commande garde son image tant que son état ne change pas ; un compteur de révisions dit à l'hôte s'il faut
+redessiner, et rien ne l'est au repos. Les mouvements (retour d'un potard, fondu des bulles, chute des crêtes) sont
+lents et continus, et figés si le système demande moins d'animations.
+
 Quand une vue dessine une formule d'un module (la courbe de la saturation, la porteuse du modulateur en anneau, les
 niveaux du bitcrusher, la durée des résonances, le temps de l'écho, la bande des sifflantes du de-esser), elle appelle
 la fonction publique du module, celle que le moteur utilise lui-même : rien n'est recopié, la vue ne peut pas
@@ -118,6 +127,7 @@ au bit près, que s'ils étaient faits sur place.
   - les entrées invalides ;
   - les modules coupés puis rallumés en pleine voix ;
   - les vues et la chaîne d'ombre ;
+  - les commandes (gestes de la souris et du clavier, focus, bulles d'aide, rien à redessiner au repos) ;
   - le moteur des matières (aires exactes, ombres, dégradés, grain conforme à celui du navigateur).
 - **Empreintes du son** : `tests/golden_presets.inc` garde une empreinte de la sortie des 30 presets d'usine, à
   44,1 et 48 kHz. Toute correction ou optimisation doit les laisser intactes. Elles dépendent de la bibliothèque

@@ -14,14 +14,25 @@ struct Point {
     float x = 0.0f, y = 0.0f;
 };
 
+/// Rectangle en pixels logiques.
+struct Rect {
+    float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
+    bool contains(Point p) const { return p.x >= x && p.y >= y && p.x < x + w && p.y < y + h; }
+};
+
 enum class Align { Left, Center, Right };
 
 /// Rôles typographiques des vues. L'hôte choisit la police ; les vues ne choisissent que le rôle.
 /// - Body : texte courant (description, graduations, bulles) ;
 /// - Label : libellé discret, plus petit (libellé d'une mesure, nom d'une zone) ;
 /// - Value : valeur mesurée, mise en avant (graisse plus forte, chiffres alignés) ;
-/// - Title : nom du module, en tête de la vue.
-enum class TextStyle { Body, Label, Value, Title };
+/// - Title : nom du module, en tête de la vue ;
+/// - Strong : libellé d'une commande (11 px, gras) ;
+/// - Caps : petit titre en capitales espacées, nom d'une note (10 px, gras) ;
+/// - Small : graduation d'un vu-mètre ou d'un curseur (8,5 px) ;
+/// - Tiny : marque minuscule en gras (« ? », CLIP, L et R ; 9 px).
+enum class TextStyle { Body, Label, Value, Title, Strong, Caps, Small, Tiny };
+inline constexpr int kTextStyles = 8;
 
 /// Surface de dessin minimale sur laquelle les vues se dessinent. Chaque hôte la fournit (OBS avec Qt
 /// aujourd'hui, un plugin autonome demain) : les vues ne dépendent d'aucune bibliothèque graphique.

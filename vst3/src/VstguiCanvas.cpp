@@ -18,16 +18,18 @@ namespace {
 CColor toColor(kbve::viz::Color c) { return CColor(c.r, c.g, c.b, c.a); }
 
 /// Tailles et graisses des rôles, comme dans le panneau d'OBS : courant, libellé un peu plus petit, valeur en gras,
-/// titre un peu plus grand et en gras.
+/// titre un peu plus grand et en gras ; puis ceux des commandes, ceux de la maquette : libellé (11 px gras), petit
+/// titre (10 px, graisse 800 rendue en gras), graduation (8,5 px), marque (9 px gras).
 constexpr struct {
     double size;
     int32_t style;
-} kRoles[4] = {{12.0, kNormalFace}, {11.0, kNormalFace}, {12.0, kBoldFace}, {14.5, kBoldFace}};
+} kRoles[kbve::viz::kTextStyles] = {{12.0, kNormalFace}, {11.0, kNormalFace}, {12.0, kBoldFace}, {14.5, kBoldFace},
+                                    {11.0, kBoldFace},   {10.0, kBoldFace},   {8.5, kNormalFace}, {9.0, kBoldFace}};
 
 }  // namespace
 
 CanvasResources::CanvasResources() {
-    for (int k = 0; k < 4; ++k) fonts_[k] = makeOwned<CFontDesc>("Manrope", kRoles[k].size, kRoles[k].style);
+    for (int k = 0; k < kbve::viz::kTextStyles; ++k) fonts_[k] = makeOwned<CFontDesc>("Manrope", kRoles[k].size, kRoles[k].style);
 }
 
 CFontRef CanvasResources::font(kbve::viz::TextStyle style) const {

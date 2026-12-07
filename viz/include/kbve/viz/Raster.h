@@ -1,8 +1,11 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <utility>
 #include <vector>
+
+#include "kbve/viz/Canvas.h"
 
 namespace kbve::viz {
 
@@ -28,6 +31,11 @@ public:
     int width() const noexcept { return width_; }
     int height() const noexcept { return height_; }
     bool empty() const noexcept { return width_ <= 0 || height_ <= 0; }
+    /// Rend tous les pixels transparents.
+    void clear() noexcept {
+        std::fill(pixels_.begin(), pixels_.end(), 0.0f);
+        changed();
+    }
     float* pixel(int x, int y) noexcept { return pixels_.data() + (static_cast<std::size_t>(y) * width_ + x) * 4; }
     const float* pixel(int x, int y) const noexcept { return pixels_.data() + (static_cast<std::size_t>(y) * width_ + x) * 4; }
 
@@ -117,7 +125,8 @@ struct Dots {
 
 /// Boîte CSS : rectangle aux coins arrondis (un rayon de la moitié du plus petit côté donne un cercle ou une pilule),
 /// fond en dégradé (sur une trame de points, s'il y en a une), grain, ombres (la première de la liste est au-dessus,
-/// comme en CSS). Pixels CSS.
+/// comme en CSS). Pixels CSS. `radiusBottom` : rayon des deux coins du bas quand il diffère de celui du haut (touche
+/// de clavier : 3 px en haut, 6 px en bas) ; négatif : le même.
 struct Box {
     float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f, radius = 0.0f;
     Gradient background;
@@ -125,6 +134,27 @@ struct Box {
     std::vector<Shadow> shadows;
     float opacity = 1.0f;
     Dots dots;
+    float radiusBottom = -1.0f;
+};
+
+/// Dégradé conique (conic-gradient) : angle de départ en degrés (0 en haut, sens des aiguilles d'une montre), arrêts
+/// en degrés comptés depuis ce départ. `repeating` : le motif entre le premier et le dernier arrêt se répète
+/// (repeating-conic-gradient). Avant le premier arrêt et après le dernier : leurs couleurs.
+struct Conic {
+    float from = 0.0f;
+    std::vector<Gradient::Stop> stops;
+    bool repeating = false;
+};
+
+/// Anneau de lumière d'un potard : un disque de rayon `radius` (centre cx, cy ; pixels CSS) découpé par le masque
+/// radial de la maquette (transparent jusqu'à radius − thickness − 1, plein de radius − thickness à radius − 0,6,
+/// transparent au bord), rempli de dégradés coniques superposés (le premier de la liste au-dessus, comme les fonds
+/// CSS). `sectorSpan` < 360 : seul l'arc de `sectorStart` à sectorStart + sectorSpan (degrés) est gardé (masque
+/// conique net).
+struct Ring {
+    float cx = 0.0f, cy = 0.0f, radius = 0.0f, thickness = 0.0f;
+    std::vector<Conic> layers;
+    float sectorStart = 0.0f, sectorSpan = 360.0f;
 };
 
 /// Le grain des matières : la tuile feTurbulence de la maquette (fractalNoise 0,65, 3 octaves, tuile raccordée de 500,
@@ -154,6 +184,15 @@ public:
     Painter(Image& target, float scale, const Grain* grain = nullptr) : target_(target), scale_(scale), grain_(grain) {}
 
     void box(const Box& b);
+    /// Boîte tournée de `degrees` (sens des aiguilles d'une montre) autour de `pivot` (pixels CSS), ombres comprises,
+    /// comme un élément sous transform: rotate() : peinte à part, droite et suréchantillonnée, puis posée tournée.
+    void box(const Box& b, float degrees, Point pivot);
+    /// Anneau à dégradés coniques (Ring).
+    void ring(const Ring& r);
+    /// Trait d'une ligne brisée (pixels CSS), bouts et jointures ronds, comme un trait SVG stroke-linecap="round".
+    void stroke(const std::vector<Point>& points, float width, Rgba color);
+    /// Polygone plein (pixels CSS), bords lissés (16 points par pixel le long des bords).
+    void polygon(const std::vector<Point>& points, Rgba color);
 
 private:
     void outerShadow(const Box& b, const Shadow& s);
@@ -163,5 +202,22 @@ private:
     float scale_;
     const Grain* grain_;
 };
+
+/// Pose `source` sur `target` (composition « over », couleurs prémultipliées), son coin en (x, y) pixels physiques de
+/// `target`, avec une opacité.
+void composite(Image& target, const Image& source, int x, int y, float opacity = 1.0f);
+/// Flou gaussien (filter: blur()) d'écart type `sigma` en pixels physiques.
+void blur(Image& image, float sigma);
+/// Ombre portée d'un calque (filter: drop-shadow()) : son opacité floutée (écart type `sigma`, pixels physiques),
+/// décalée de (dx, dy) pixels physiques et teinte de `color`. À poser sous le calque.
+Image dropShadow(const Image& layer, float dx, float dy, float sigma, Rgba color);
+/// Filtres de couleur (filter) : luminosité multipliée par `factor` (brightness), passage au gris d'une part
+/// `amount` (grayscale, coefficients de la spécification), opacité multipliée (opacity).
+/// Ne garde du calque que ce qui est dans le rectangle arrondi (x, y, w, h, rayon ; pixels CSS), bords lissés, sans
+/// calage sur les pixels (clip-path: inset(… round …)).
+void clipToRoundedRect(Image& image, float scale, float x, float y, float w, float h, float radius);
+void brightness(Image& image, float factor);
+void grayscale(Image& image, float amount);
+void opacity(Image& image, float factor);
 
 }  // namespace kbve::viz

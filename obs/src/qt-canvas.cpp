@@ -64,6 +64,21 @@ QFont roleFont(const QFont &base, kbve::viz::TextStyle style)
 		scale(1.2);
 		f.setWeight(QFont::DemiBold);
 		break;
+	case kbve::viz::TextStyle::Strong:
+		scale(0.9);
+		f.setWeight(QFont::Bold);
+		break;
+	case kbve::viz::TextStyle::Caps:
+		scale(0.83);
+		f.setWeight(QFont::Bold);
+		break;
+	case kbve::viz::TextStyle::Small:
+		scale(0.7);
+		break;
+	case kbve::viz::TextStyle::Tiny:
+		scale(0.75);
+		f.setWeight(QFont::Bold);
+		break;
 	case kbve::viz::TextStyle::Body:
 		break;
 	}
@@ -79,8 +94,8 @@ void QtCanvas::Fonts::prepare(const QFont &base)
 	base_ = base;
 	fonts_.clear();
 	metrics_.clear();
-	for (auto style : {kbve::viz::TextStyle::Body, kbve::viz::TextStyle::Label, kbve::viz::TextStyle::Value,
-			   kbve::viz::TextStyle::Title}) {
+	for (int k = 0; k < kbve::viz::kTextStyles; ++k) {
+		const auto style = static_cast<kbve::viz::TextStyle>(k);
 		fonts_.push_back(roleFont(base, style));
 		metrics_.emplace_back(fonts_.back());
 	}

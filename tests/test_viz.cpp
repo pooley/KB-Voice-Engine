@@ -9,8 +9,10 @@
 //   dernière phrase gardée, recalcul au retour de la vue.
 // - Le dessin passe à toutes les tailles, sans valeur non finie.
 // - Version 0.2 : vue du de-esser (la baisse des sifflantes), pastilles des nouveaux réglages, vue Latence et CPU.
-// - Version 0.3 : le moteur des matières (formes, ombres, dégradés, grain conforme à la maquette) et les matières du
-//   kit d'interface.
+// - Version 0.3 : le moteur des matières (formes, ombres, dégradés, grain conforme à la maquette ; anneaux coniques,
+//   rotation, flou, ombre d'un calque, découpe, filtres de couleur), les matières du kit d'interface, et ses
+//   commandes menées par des événements simulés (glisser, réglage fin, double-clic, molette, clavier, saisie,
+//   tabulation, interrupteurs, sélecteur, curseur, notes, vu-mètre, bulles, commandes cachées).
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -23,6 +25,8 @@
 #include "kbve/Engine.h"
 #include "kbve/Presets.h"
 #include "kbve/Telemetry.h"
+#include "kbve/viz/Controls.h"
+#include "kbve/viz/Events.h"
 #include "kbve/viz/Materials.h"
 #include "kbve/viz/ModuleViews.h"
 #include "kbve/viz/PerformanceView.h"
@@ -300,6 +304,7 @@ public:
         strings.emplace_back(s);
         const float w = textWidth(s, style);
         const float x0 = align == kbve::viz::Align::Left ? x : (align == kbve::viz::Align::Right ? x - w : x - 0.5f * w);
+        boxes.push_back({x0, x0 + w, y, s});
         const float half = 0.5f * lineHeight(style);
         if (x0 < -0.5f || x0 + w > width + 0.5f || y - half < -0.5f || y + half > height + 0.5f) ++overflows;
     }
@@ -312,6 +317,23 @@ public:
     void clip(float, float, float, float) override {}
     void resetClip() override {}
     void image(float x, float y, float w, float h, const kbve::viz::Image&) override { check(x, y, w, h); }
+
+    /// Étendue de chaque texte sur sa ligne (de gauche à droite, hauteur du milieu de la ligne).
+    struct TextBox {
+        float left, right, y;
+        std::string text;
+    };
+    std::vector<TextBox> boxes;
+
+    /// Deux textes d'une même ligne se chevauchent.
+    bool overlapping() const {
+        for (std::size_t i = 0; i < boxes.size(); ++i)
+            for (std::size_t j = i + 1; j < boxes.size(); ++j) {
+                const TextBox &a = boxes[i], &b = boxes[j];
+                if (std::fabs(a.y - b.y) < 0.5f && a.left < b.right - 0.01f && b.left < a.right - 0.01f) return true;
+            }
+        return false;
+    }
 
     /// Un texte dessiné contient `part`.
     bool drew(const std::string& part) const {
@@ -1131,14 +1153,14 @@ void testRaster() {
     {
         Image image(64, 64);
         Painter painter(image, 1.0f);
-        painter.box({10.25f, 8.5f, 20.5f, 13.25f, 0.0f, Gradient::solid(white), false, {}, 1.0f, {}});
+        painter.box({10.25f, 8.5f, 20.5f, 13.25f, 0.0f, Gradient::solid(white), false, {}, 1.0f, {}, -1.0f});
         // Calé sur les pixels, comme dans un navigateur : de 10 à 31 et de 9 à 22, bords nets.
         CHECK(channelSum(image, 3, 0, 0, 64, 64) == 21.0 * 13.0 && image.pixel(10, 9)[3] == 1.0f && image.pixel(31, 9)[3] == 0.0f);
     }
     {
         Image image(80, 80);
         Painter painter(image, 2.0f);  // densité 2 : un cercle de rayon 15 (30 pixels physiques)
-        painter.box({5.0f, 5.0f, 30.0f, 30.0f, 15.0f, Gradient::solid(white), false, {}, 1.0f, {}});
+        painter.box({5.0f, 5.0f, 30.0f, 30.0f, 15.0f, Gradient::solid(white), false, {}, 1.0f, {}, -1.0f});
         const double area = 3.14159265358979 * 30.0 * 30.0;
         CHECK(std::fabs(channelSum(image, 3, 0, 0, 80, 80) - area) / area < 0.005);
     }
@@ -1147,7 +1169,7 @@ void testRaster() {
         Image image(120, 60);
         Painter painter(image, 1.0f);
         painter.box({10.0f, 20.0f, 20.0f, 20.0f, 4.0f, Gradient::solid({0, 0, 0, 0}), false,
-                     {{60.0f, 0.0f, 10.0f, 0.0f, rgb255(0, 0, 0, 1.0f), false}}, 1.0f, {}});
+                     {{60.0f, 0.0f, 10.0f, 0.0f, rgb255(0, 0, 0, 1.0f), false}}, 1.0f, {}, -1.0f});
         const double mass = channelSum(image, 3, 50, 0, 120, 60);
         const double area = 20.0 * 20.0 - (4.0 - 3.14159265) * 4.0 * 4.0;  // carré aux coins arrondis de rayon 4
         CHECK(std::fabs(mass - area) / area < 0.02);
@@ -1158,7 +1180,7 @@ void testRaster() {
         Image image(100, 100);
         Painter painter(image, 1.0f);
         painter.box({0.0f, 0.0f, 100.0f, 100.0f, 0.0f, Gradient::solid(white), false,
-                     {{0.0f, 0.0f, 8.0f, 0.0f, rgb255(0, 0, 0, 0.5f), true}}, 1.0f, {}});
+                     {{0.0f, 0.0f, 8.0f, 0.0f, rgb255(0, 0, 0, 0.5f), true}}, 1.0f, {}, -1.0f});
         CHECK(image.pixel(50, 50)[0] == 1.0f && image.pixel(0, 50)[0] < 0.8f && image.pixel(0, 50)[0] > 0.5f);
     }
     {
@@ -1166,7 +1188,7 @@ void testRaster() {
         Image image(10, 101);
         Painter painter(image, 1.0f);
         painter.box({0.0f, 0.0f, 10.0f, 101.0f, 0.0f,
-                     Gradient::linear(180.0f, {{rgb255(0, 0, 0), 0.0f}, {rgb255(200, 100, 50), 0.5f}, {rgb255(0, 0, 0), 1.0f}}), false, {}, 1.0f, {}});
+                     Gradient::linear(180.0f, {{rgb255(0, 0, 0), 0.0f}, {rgb255(200, 100, 50), 0.5f}, {rgb255(0, 0, 0), 1.0f}}), false, {}, 1.0f, {}, -1.0f});
         const std::vector<std::uint8_t> px = image.toRgba8(false);
         const std::size_t mid = (50 * 10 + 5) * 4;
         CHECK(std::abs(px[mid] - 200) <= 1 && std::abs(px[mid + 1] - 100) <= 1 && std::abs(px[mid + 2] - 50) <= 1);
@@ -1179,7 +1201,7 @@ void testRaster() {
         const Grain grain;
         Image image(500, 500);
         Painter painter(image, 1.0f, &grain);
-        painter.box({0.0f, 0.0f, 500.0f, 500.0f, 0.0f, Gradient::solid(rgb255(0, 0, 0, 0.0f)), true, {}, 1.0f, {}});
+        painter.box({0.0f, 0.0f, 500.0f, 500.0f, 0.0f, Gradient::solid(rgb255(0, 0, 0, 0.0f)), true, {}, 1.0f, {}, -1.0f});
         const std::vector<std::uint8_t> px = image.toRgba8(true);
         double sum = 0.0, squares = 0.0, neighbour = 0.0, seam = 0.0;
         for (int y = 0; y < 500; ++y)
@@ -1204,12 +1226,12 @@ void testRaster() {
         Image image(100, 100);
         Painter painter(image, 1.0f);
         painter.box({0.0f, 0.0f, 100.0f, 100.0f, 0.0f, Gradient::ellipse(0.5f, 0.0f, 1.2f, 0.9f, {{rgb255(200, 0, 0), 0.0f}, {rgb255(0, 0, 0), 1.0f}}),
-                     false, {}, 1.0f, {}});
+                     false, {}, 1.0f, {}, -1.0f});
         const double t = std::sqrt(std::pow(49.5 / 120.0, 2.0) + std::pow(50.5 / 90.0, 2.0));
         CHECK(std::fabs(red(image, 0, 50) - 200.0 * (1.0 - t)) < 0.6 && red(image, 50, 0) > 198.0);
         Image round(10, 10);
         Painter circle(round, 1.0f);
-        circle.box({0.0f, 0.0f, 10.0f, 10.0f, 0.0f, Gradient::circle(0.4f, 0.35f, {{rgb255(200, 0, 0), 0.0f}, {rgb255(0, 0, 0), 1.0f}}), false, {}, 1.0f, {}});
+        circle.box({0.0f, 0.0f, 10.0f, 10.0f, 0.0f, Gradient::circle(0.4f, 0.35f, {{rgb255(200, 0, 0), 0.0f}, {rgb255(0, 0, 0), 1.0f}}), false, {}, 1.0f, {}, -1.0f});
         const double far = std::sqrt(6.0 * 6.0 + 6.5 * 6.5), at = std::sqrt(5.5 * 5.5 + 6.0 * 6.0) / far;
         CHECK(std::fabs(red(round, 9, 9) - 200.0 * (1.0 - at)) < 0.6);
     }
@@ -1247,8 +1269,429 @@ void testRaster() {
     }
 }
 
+void testRasterPrimitives() {
+    // Les pièces des commandes : anneau à dégradés coniques (masque radial, secteur), boîte tournée, trait et polygone
+    // lissés, flou, ombre d'un calque, composition, découpe arrondie, filtres de couleur.
+    using namespace kbve::viz;
+    const Rgba white = rgb255(255, 255, 255);
+    {
+        Image image(40, 40);
+        Ring r;
+        r.cx = 20.0f;
+        r.cy = 20.0f;
+        r.radius = 15.0f;
+        r.thickness = 4.0f;
+        r.layers = {{0.0f, {{white, 0.0f}, {white, 360.0f}}, false}};
+        Painter(image, 1.0f).ring(r);
+        // Plein dans l'épaisseur, vide au centre et au-dehors.
+        CHECK(image.pixel(20, 7)[3] > 0.99f && image.pixel(20, 20)[3] == 0.0f && image.pixel(20, 3)[3] < 0.01f);
+        Image sector(40, 40);
+        r.sectorStart = 0.0f;  // de midi à trois heures, sens des aiguilles d'une montre
+        r.sectorSpan = 90.0f;
+        Painter(sector, 1.0f).ring(r);
+        CHECK(sector.pixel(29, 11)[3] > 0.9f && sector.pixel(20, 32)[3] == 0.0f && sector.pixel(7, 20)[3] == 0.0f);
+    }
+    {
+        // Une barre couchée tournée d'un quart de tour autour de son centre : debout.
+        Image image(40, 40);
+        Box bar;
+        bar.x = 10.0f;
+        bar.y = 18.0f;
+        bar.w = 20.0f;
+        bar.h = 4.0f;
+        bar.background = Gradient::solid(white);
+        Painter(image, 1.0f).box(bar, 90.0f, {20.0f, 20.0f});
+        CHECK(image.pixel(19, 12)[3] > 0.9f && image.pixel(12, 19)[3] < 0.05f);
+        CHECK(std::fabs(channelSum(image, 3, 0, 0, 40, 40) - 80.0) < 2.0);  // l'aire ne change pas
+    }
+    {
+        // Polygone : l'aire exacte ; trait de 2 px aux bouts ronds : 20 × 2 plus un disque de rayon 1.
+        Image square(40, 40), line(40, 40);
+        Painter(square, 1.0f).polygon({{10.0f, 10.0f}, {30.0f, 10.0f}, {30.0f, 30.0f}, {10.0f, 30.0f}}, white);
+        CHECK(std::fabs(channelSum(square, 3, 0, 0, 40, 40) - 400.0) < 4.0);
+        Painter(line, 1.0f).stroke({{10.0f, 20.0f}, {30.0f, 20.0f}}, 2.0f, white);
+        CHECK(std::fabs(channelSum(line, 3, 0, 0, 40, 40) - (40.0 + 3.14159265)) < 1.5);
+    }
+    {
+        // Flou et ombre d'un calque : la masse se garde ; composition avec une opacité ; découpe ; filtres.
+        Image image(40, 40);
+        Painter(image, 1.0f).polygon({{18.0f, 18.0f}, {22.0f, 18.0f}, {22.0f, 22.0f}, {18.0f, 22.0f}}, white);
+        const Image shadow = dropShadow(image, 5.0f, 0.0f, 1.0f, rgb255(0, 0, 0, 1.0f));
+        CHECK(std::fabs(channelSum(shadow, 3, 0, 0, 40, 40) - 16.0) < 0.3 && shadow.pixel(25, 20)[3] > shadow.pixel(20, 20)[3]);
+        blur(image, 2.0f);
+        CHECK(std::fabs(channelSum(image, 3, 0, 0, 40, 40) - 16.0) < 0.2 && image.pixel(20, 20)[3] < 0.5f);
+        Image source(4, 4), target(10, 10);
+        Painter(source, 1.0f).polygon({{0.0f, 0.0f}, {4.0f, 0.0f}, {4.0f, 4.0f}, {0.0f, 4.0f}}, rgb255(255, 0, 0));
+        composite(target, source, 3, 3, 0.5f);
+        CHECK(std::fabs(target.pixel(4, 4)[3] - 0.5f) < 1e-5f && std::fabs(target.pixel(4, 4)[0] - 0.5f) < 1e-5f && target.pixel(0, 0)[3] == 0.0f);
+        grayscale(target, 1.0f);
+        CHECK(std::fabs(target.pixel(4, 4)[0] - target.pixel(4, 4)[1]) < 1e-5f && std::fabs(target.pixel(4, 4)[1] - target.pixel(4, 4)[2]) < 1e-5f);
+        brightness(target, 10.0f);
+        CHECK(target.pixel(4, 4)[0] <= target.pixel(4, 4)[3] + 1e-6f);  // prémultiplié : jamais plus que l'opacité
+        opacity(target, 0.5f);
+        CHECK(std::fabs(target.pixel(4, 4)[3] - 0.25f) < 1e-5f);
+        Image full(40, 40);
+        Painter(full, 1.0f).polygon({{0.0f, 0.0f}, {40.0f, 0.0f}, {40.0f, 40.0f}, {0.0f, 40.0f}}, white);
+        clipToRoundedRect(full, 1.0f, 10.0f, 10.0f, 20.0f, 20.0f, 0.0f);
+        CHECK(std::fabs(channelSum(full, 3, 0, 0, 40, 40) - 400.0) < 2.0 && full.pixel(5, 5)[3] == 0.0f);
+        Image pill(40, 40);
+        Painter(pill, 1.0f).polygon({{0.0f, 0.0f}, {40.0f, 0.0f}, {40.0f, 40.0f}, {0.0f, 40.0f}}, white);
+        clipToRoundedRect(pill, 1.0f, 0.0f, 10.0f, 40.0f, 20.0f, 999.0f);  // rayon ramené à la moitié de la hauteur
+        CHECK(std::fabs(channelSum(pill, 3, 0, 0, 40, 40) - (20.0 * 20.0 + 3.14159265 * 100.0)) < 4.0);
+    }
+}
+
+namespace ui {
+
+using namespace kbve::viz;
+
+PointerEvent press(PointerAction action, Point at, int clicks = 1, bool shift = false) {
+    PointerEvent e;
+    e.action = action;
+    e.at = at;
+    e.clicks = clicks;
+    e.modifiers.shift = shift;
+    return e;
+}
+/// Un clic : appui puis relâchement au même endroit.
+void click(Surface& s, Point at, int clicks = 1) {
+    s.pointer(press(PointerAction::Down, at, clicks));
+    s.pointer(press(PointerAction::Up, at, clicks));
+}
+KeyEvent keyOf(Key key, char32_t character = 0, bool shift = false) {
+    KeyEvent e;
+    e.key = key;
+    e.character = character;
+    e.modifiers.shift = shift;
+    return e;
+}
+void type(Surface& s, const char* ascii) {
+    for (const char* p = ascii; *p != '\0'; ++p) s.key(keyOf(Key::Character, static_cast<char32_t>(*p)));
+}
+WheelEvent wheelOf(Point at, float steps, bool shift = false) {
+    WheelEvent e;
+    e.at = at;
+    e.steps = steps;
+    e.modifiers.shift = shift;
+    return e;
+}
+bool approx(double a, double b) { return std::fabs(a - b) < 1e-9; }
+
+}  // namespace ui
+
+void testControls() {
+    using namespace kbve::viz;
+    using namespace ui;
+    {
+        // Potard : toute la course en 180 px, 900 px avec Maj (pris en route sans saut), au-delà la butée ; double-clic :
+        // la valeur du preset ; un seul geste (début, fin) par glisser.
+        Surface s;
+        Knob k(Knob::Size::M);
+        k.frame = {0.0f, 0.0f, Knob::columnWidth(Knob::Size::M), Knob::columnHeight(Knob::Size::M)};
+        s.add(k);
+        int begins = 0, ends = 0, changes = 0;
+        k.onBegin = [&] { ++begins; };
+        k.onEnd = [&] { ++ends; };
+        k.onChange = [&](double n) {
+            ++changes;
+            k.setValue(n);  // le propriétaire confirme
+        };
+        k.setValue(0.0);
+        k.setPreset(0.7);
+        const Point c = k.dialCenter();
+        s.pointer(press(PointerAction::Down, c));
+        s.pointer(press(PointerAction::Move, {c.x, c.y - 90.0f}));
+        CHECK(approx(k.value(), 0.5) && begins == 1 && ends == 0);
+        s.pointer(press(PointerAction::Move, {c.x + 200.0f, c.y - 400.0f}));  // hors du potard : la capture suit
+        CHECK(k.value() == 1.0);
+        s.pointer(press(PointerAction::Up, {c.x + 200.0f, c.y - 400.0f}));
+        CHECK(begins == 1 && ends == 1);
+        k.setValue(0.0);
+        s.pointer(press(PointerAction::Down, c));
+        s.pointer(press(PointerAction::Move, {c.x, c.y - 18.0f}));
+        s.pointer(press(PointerAction::Move, {c.x, c.y - 18.0f}, 1, true));  // Maj prise en route : pas de saut
+        CHECK(approx(k.value(), 0.1));
+        s.pointer(press(PointerAction::Move, {c.x, c.y - 108.0f}, 1, true));
+        CHECK(approx(k.value(), 0.2));
+        s.pointer(press(PointerAction::Up, {c.x, c.y - 108.0f}, 1, true));
+        click(s, c, 2);
+        CHECK(approx(k.value(), 0.7) && begins == 3 && ends == 3);
+
+        // Molette : 1 % par cran, 0,2 % avec Maj ; un réglage par pas avance d'un pas par cran entier.
+        k.setValue(0.5);
+        CHECK(s.wheel(wheelOf(c, 1.0f)) && approx(k.value(), 0.51));
+        CHECK(s.wheel(wheelOf(c, -1.0f, true)) && approx(k.value(), 0.508));
+        CHECK(!s.wheel(wheelOf({500.0f, 500.0f}, 1.0f)));  // hors des commandes : à l'hôte (défilement)
+        k.setSteps(4);
+        k.setValue(0.5);
+        s.wheel(wheelOf(c, 0.5f));
+        CHECK(k.value() == 0.5);
+        s.wheel(wheelOf(c, 0.5f));
+        CHECK(k.value() == 0.75);
+        k.setSteps(0);
+
+        // Clavier : la tabulation donne le focus (montré) ; flèches 1 %, 0,1 % avec Maj ; Page 10 % ; Début, Fin.
+        // Espace ne règle pas un potard : elle revient à l'hôte (lecture, arrêt).
+        CHECK(s.key(keyOf(Key::Tab)));
+        k.setValue(0.5);
+        s.key(keyOf(Key::Up));
+        CHECK(approx(k.value(), 0.51));
+        s.key(keyOf(Key::Down, 0, true));
+        CHECK(approx(k.value(), 0.509));
+        s.key(keyOf(Key::PageDown));
+        CHECK(approx(k.value(), 0.409));
+        s.key(keyOf(Key::End));
+        CHECK(k.value() == 1.0);
+        s.key(keyOf(Key::Home));
+        CHECK(k.value() == 0.0);
+        CHECK(!s.key(keyOf(Key::Space, U' ')));
+
+        // Saisie : un clic sur la valeur ouvre le champ, texte tout sélectionné ; Entrée valide, Échap annule, un clic
+        // ailleurs valide ; une saisie illisible ne change rien.
+        k.parse = [](const std::string& text) {
+            char* end = nullptr;
+            const double v = std::strtod(text.c_str(), &end);
+            return end != text.c_str() ? v / 100.0 : std::nan("");
+        };
+        k.setEditText("70");
+        const Point value = {0.5f * k.frame.w, 25.3f + 2.0f + 84.0f + 14.0f + 2.0f + 9.0f};
+        CHECK(k.cursor(value) == Cursor::Text);
+        click(s, value);
+        CHECK(s.editing(k) && s.cursor() == Cursor::Text);
+        type(s, "25");
+        CHECK(s.key(keyOf(Key::Enter)) && !s.editing() && approx(k.value(), 0.25));
+        click(s, value);
+        type(s, "90");
+        s.key(keyOf(Key::Escape));
+        CHECK(!s.editing() && approx(k.value(), 0.25));
+        click(s, value);
+        type(s, "40");
+        s.pointer(press(PointerAction::Down, {500.0f, 500.0f}));
+        s.pointer(press(PointerAction::Up, {500.0f, 500.0f}));
+        CHECK(!s.editing() && approx(k.value(), 0.4));
+        click(s, value);
+        type(s, "abc");
+        s.key(keyOf(Key::Enter));
+        CHECK(approx(k.value(), 0.4));
+
+        // Aller-retour par l'hôte au dernier bit près : pas de glissade (rien à redessiner).
+        k.animate(1.0, false);  // la glissade de la dernière saisie se termine
+        k.setValue(0.4 + 1e-12);
+        CHECK(!k.animate(0.05, false));
+        // Une valeur venue de l'hôte glisse en 0,2 s ; mouvements réduits : elle saute.
+        k.setValue(0.9);
+        CHECK(k.animate(0.05, false) && k.animate(0.2, false) && !k.animate(0.05, false));
+        s.setReducedMotion(true);
+        k.setValue(0.1);
+        CHECK(!k.animate(0.05, true));
+        s.setReducedMotion(false);
+
+        // Sans effet : ne se règle plus, sort de l'ordre de tabulation ; son « ? » a sa bulle même bulles coupées.
+        k.setDisabled(true, "Pourquoi");
+        const double before = k.value();
+        s.pointer(press(PointerAction::Down, c));
+        s.pointer(press(PointerAction::Move, {c.x, c.y - 90.0f}));
+        s.pointer(press(PointerAction::Up, {c.x, c.y - 90.0f}));
+        CHECK(k.value() == before && !s.wheel(wheelOf(c, 1.0f)) && !s.key(keyOf(Key::Tab)));
+        RecordingCanvas canvas;
+        k.draw(canvas, 1.0f);
+        const TipRequest why = k.tipAt({0.5f * k.frame.w + 28.0f + 2.0f + 6.5f, value.y});
+        CHECK(why.always && why.tip.body == "Pourquoi");
+    }
+    {
+        // Commande cachée : ni touchée ni tabulée ; cachée en plein glisser, son geste se termine (fin chez l'hôte).
+        Surface s;
+        Knob a(Knob::Size::S), b(Knob::Size::S);
+        a.frame = b.frame = {0.0f, 0.0f, Knob::columnWidth(Knob::Size::S), Knob::columnHeight(Knob::Size::S)};
+        s.add(a);
+        s.add(b);
+        int endsA = 0, changesB = 0;
+        a.onEnd = [&] { ++endsA; };
+        b.onChange = [&](double) { ++changesB; };
+        b.setVisible(false);
+        const Point c = a.dialCenter();
+        s.pointer(press(PointerAction::Down, c));
+        s.pointer(press(PointerAction::Move, {c.x, c.y - 30.0f}));
+        CHECK(changesB == 0 && a.value() > 0.0);
+        a.setVisible(false);
+        CHECK(endsA == 1);
+        s.pointer(press(PointerAction::Up, c));
+        CHECK(endsA == 1);
+        b.setVisible(true);
+        CHECK(s.key(keyOf(Key::Tab)) && s.key(keyOf(Key::Up)) && changesB == 1);  // seul b reçoit le focus
+    }
+    {
+        // Interrupteur : un clic bascule ; après un clic, Espace revient à l'hôte ; mené au clavier (tabulation), Espace
+        // et Entrée basculent.
+        Surface s;
+        Switch sw;
+        sw.frame = {0.0f, 0.0f, sw.width(), sw.height()};
+        s.add(sw);
+        int toggles = 0;
+        bool state = false;
+        sw.onToggle = [&](bool on) {
+            ++toggles;
+            state = on;
+        };
+        sw.setOn(false);
+        click(s, {10.0f, 10.0f});
+        CHECK(toggles == 1 && state);
+        CHECK(!s.key(keyOf(Key::Space, U' ')) && toggles == 1);
+        CHECK(s.key(keyOf(Key::Tab)) && s.key(keyOf(Key::Space, U' ')) && toggles == 2 && !state);
+        CHECK(s.key(keyOf(Key::Enter)) && toggles == 3 && state);
+        // La calotte glisse 0,3 s, puis plus rien ne bouge.
+        CHECK(sw.animate(0.1, false) && sw.animate(0.25, false) && !sw.animate(0.1, false));
+        sw.setDisabled(true);
+        click(s, {10.0f, 10.0f});
+        CHECK(toggles == 3);
+    }
+    {
+        // Bouton marche, sélecteur (choix au clic, flèches au clavier), sélecteur de notes.
+        Surface s;
+        PowerButton power;
+        power.frame = {0.0f, 0.0f, power.diameter(), power.diameter()};
+        Selector selector({"Fixe", "Suit la voix"});
+        selector.frame = {60.0f, 0.0f, 200.0f, Selector::kHeight};
+        NotePicker notes({"Do", "Do#", "R\xC3\xA9", "R\xC3\xA9#", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "La#", "Si"});
+        notes.frame = {0.0f, 60.0f, 300.0f, NotePicker::kHeight};
+        s.add(power);
+        s.add(selector);
+        s.add(notes);
+        bool on = false;
+        int chosen = -1, toggled = -1;
+        power.onToggle = [&](bool v) { on = v; };
+        selector.onSelect = [&](int i) { chosen = i; };
+        notes.onToggle = [&](int i) { toggled = i; };
+        RecordingCanvas canvas;
+        s.draw(canvas, 400.0f, 120.0f, 1.0f);  // le sélecteur place ses choix en se dessinant
+        click(s, {21.5f, 21.5f});
+        CHECK(on);
+        float second = -1.0f;
+        for (float x = selector.frame.x; x < selector.frame.x + selector.frame.w && second < 0.0f; x += 1.0f)
+            if (selector.part({x, 16.0f}) == 2) second = x + 4.0f;
+        CHECK(second > 0.0f);
+        click(s, {second, 16.0f});
+        CHECK(chosen == 1);
+        CHECK(s.key(keyOf(Key::Left)) && chosen == 0);  // le focus est resté au sélecteur après le clic
+        click(s, {notes.frame.x + 25.0f * 4.0f + 2.0f, 70.0f});
+        CHECK(toggled == 4);
+        CHECK(!s.key(keyOf(Key::Space, U' ')));  // focus non montré : Espace reste à l'hôte
+        CHECK(s.key(keyOf(Key::Right)) && s.key(keyOf(Key::Enter)) && toggled == 5);
+    }
+    {
+        // Curseur : la calotte suit le pointeur (butées), double-clic : la valeur neutre ; molette et flèches : un pas ;
+        // Page : dix pas.
+        Surface s;
+        Slider slider(-12.0, 12.0, 0.5, 0.0, 0.0);
+        slider.frame = {0.0f, 0.0f, 200.0f, 30.0f};
+        s.add(slider);
+        int begins = 0, ends = 0;
+        slider.onBegin = [&] { ++begins; };
+        slider.onEnd = [&] { ++ends; };
+        slider.onChange = [&](double v) { slider.setValue(v); };
+        s.pointer(press(PointerAction::Down, {190.0f, 15.0f}));
+        s.pointer(press(PointerAction::Move, {400.0f, 15.0f}));
+        CHECK(slider.value() == 12.0);
+        s.pointer(press(PointerAction::Up, {400.0f, 15.0f}));
+        CHECK(begins == 1 && ends == 1);
+        click(s, {100.0f, 15.0f}, 2);
+        CHECK(slider.value() == 0.0);
+        s.wheel(wheelOf({100.0f, 15.0f}, 1.0f));
+        CHECK(slider.value() == 0.5);
+        s.key(keyOf(Key::PageUp));
+        CHECK(slider.value() == 5.5);
+        s.key(keyOf(Key::Left));
+        CHECK(slider.value() == 5.0);
+    }
+    {
+        // Vu-mètre : graduation non linéaire ; moyenne sur 300 ms ; écrêtage : voyant allumé jusqu'au clic ; au repos
+        // (plus de mesures, crête retombée), plus rien à redessiner.
+        CHECK(Meter::position(-60.0) == 0.0 && Meter::position(0.0) == 1.0 && std::fabs(Meter::position(-24.0) - 0.51) < 1e-12);
+        CHECK(std::fabs(Meter::position(-30.0) - 0.425) < 1e-12 && Meter::position(-90.0) == 0.0);
+        CHECK(Meter::defaultFormat(-12.34) == "\xE2\x88\x92" "12,3\xC2\xA0" "dB" && Meter::defaultFormat(-12.34, '.') == "\xE2\x88\x92" "12.3\xC2\xA0" "dB");
+        CHECK(Meter::defaultFormat(-0.01) == "0,0\xC2\xA0" "dB" && Meter::defaultFormat(-80.0) == "\xE2\x80\x94\xC2\xA0" "dB");
+        Surface s;
+        Meter out("OUT", true);
+        out.frame = {0.0f, 0.0f, 240.0f, Meter::kHeight};
+        s.add(out);
+        out.prepare(48000.0);
+        kbve::LevelFrame f;
+        f.frames = 480;
+        f.samples = 960;
+        f.outputSidePeak = {0.5f, 0.25f};
+        f.outputSideSquares = {0.1f * 480.0f, 0.1f * 480.0f};  // −10 dB de moyenne
+        const std::uint64_t r0 = s.revision();
+        out.push(f);
+        CHECK(s.revision() != r0 && !out.clipLatched());
+        RecordingCanvas canvas;
+        s.draw(canvas, 300.0f, 100.0f, 1.0f);
+        CHECK(canvas.drew("\xE2\x88\x92" "10,0\xC2\xA0" "dB") && !canvas.overlapping());
+        // Plus étroit, rien ne se chevauche : le niveau perd son unité, puis disparaît ; la graduation garde ses bornes.
+        bool clean = true, shortened = false, dropped = false;
+        for (float w = 60.0f; w <= 300.0f; w += 2.0f) {
+            out.frame.w = w;
+            RecordingCanvas narrow;
+            out.draw(narrow, 1.0f);
+            const bool zero = std::any_of(narrow.boxes.begin(), narrow.boxes.end(), [](const auto& b) { return b.text == "0"; });
+            clean = clean && !narrow.overlapping() && narrow.drew("\xE2\x88\x92" "60") && zero;
+            const bool full = narrow.drew("10,0\xC2\xA0" "dB"), number = narrow.drew("10,0");
+            shortened = shortened || (number && !full);
+            dropped = dropped || !number;
+        }
+        CHECK(clean && shortened && dropped);
+        out.frame.w = 240.0f;
+        f.outputSidePeak = {1.0f, 0.25f};  // 0 dB : écrêtage
+        out.push(f);
+        s.animate(0.03);
+        CHECK(out.clipLatched());
+        float clip = -1.0f;
+        for (float x = 0.0f; x < out.frame.w && clip < 0.0f; x += 1.0f)
+            if (out.cursor({x, 8.0f}) == Cursor::Pointer) clip = x + 3.0f;
+        f.outputSidePeak = {0.1f, 0.1f};
+        f.outputSideSquares = {0.0f, 0.0f};
+        for (int k = 0; k < 40; ++k) out.push(f);  // 400 ms plus calmes : la crête retombe sous l'écrêtage
+        s.animate(0.03);
+        CHECK(clip > 0.0f && out.clipLatched());
+        click(s, {clip, 8.0f});
+        CHECK(!out.clipLatched());
+        f.outputSidePeak = {0.0f, 0.0f};
+        for (int k = 0; k < 40; ++k) out.push(f);  // silence
+        for (int k = 0; k < 200; ++k) s.animate(0.03);  // 6 s : la crête tenue est retombée
+        const std::uint64_t still = s.revision();
+        out.push(f);
+        CHECK(!s.animate(0.03) && s.revision() == still);
+    }
+    {
+        // Bulles : au survol, après le fondu (0,12 s) ; coupées par la préférence, sauf celles qu'on demande.
+        Surface s;
+        Switch sw;
+        sw.frame = {100.0f, 100.0f, sw.width(), sw.height()};
+        sw.setTip({"Ping-pong", "Les échos passent d'un côté à l'autre.", {"oui / non"}});
+        s.add(sw);
+        s.pointer(press(PointerAction::Move, {110.0f, 110.0f}));
+        CHECK(s.animate(0.2));
+        RecordingCanvas shown;
+        s.draw(shown, 400.0f, 300.0f, 1.0f);
+        CHECK(shown.drew("Ping-pong") && shown.drew("oui / non"));
+        CHECK(!s.animate(0.05));  // fondu terminé : plus rien ne bouge
+        s.setHoverTips(false);
+        s.animate(0.2);
+        RecordingCanvas hidden;
+        s.draw(hidden, 400.0f, 300.0f, 1.0f);
+        CHECK(!hidden.drew("Ping-pong"));
+        s.setHoverTips(true);
+        s.leave();
+        s.animate(0.2);
+        RecordingCanvas gone;
+        s.draw(gone, 400.0f, 300.0f, 1.0f);
+        CHECK(!gone.drew("Ping-pong") && s.cursor() == Cursor::Default);
+    }
+}
+
 int main() {
     testRaster();
+    testRasterPrimitives();
+    testControls();
     testQueue();
     testTelemetryLeavesSoundUnchanged();
     testPitchViewMatchesEngine();
