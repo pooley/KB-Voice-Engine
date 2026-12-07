@@ -4,6 +4,7 @@
 
 #include "VstguiCanvas.h"
 #include "kbve/viz/PresetView.h"
+#include "kbve/viz/Raster.h"
 #include "public.sdk/source/vst/vstguieditor.h"
 #include "vstgui/lib/cview.h"
 #include "vstgui/lib/cvstguitimer.h"
@@ -15,8 +16,8 @@ class Controller;
 /// La vue du plugin : une seule vue VSTGUI qui dessine les vues de kbve/viz sur la surface VstguiCanvas. Une
 /// minuterie (30 images par seconde) lit le modèle du contrôleur et ses mesures ; rien n'est redessiné au repos.
 ///
-/// Jalon 4, lot 1 : la vue Preset (identité du preset, ce qu'on entend, modules actifs, réglages rapides, niveaux
-/// d'entrée et de sortie en direct).
+/// Jalon 4 : le boîtier en matière du kit (lot 2) ; dessus, la vue Preset (lot 1 : identité du preset, ce qu'on
+/// entend, modules actifs, réglages rapides, niveaux d'entrée et de sortie en direct).
 class EngineView final : public VSTGUI::CView {
 public:
     EngineView(const VSTGUI::CRect& size, Controller& controller);
@@ -29,7 +30,8 @@ private:
 
     Controller& controller_;
     kbve::viz::PresetView preset_;
-    CanvasFonts fonts_;
+    CanvasResources resources_;
+    kbve::viz::Image frame_;  ///< le boîtier, à la taille et à la densité du dernier dessin
     VSTGUI::SharedPointer<VSTGUI::CVSTGUITimer> timer_;
     std::uint64_t drawnRevision_ = ~std::uint64_t{0};
     double sampleRate_ = 0.0;

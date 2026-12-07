@@ -18,6 +18,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "qt-canvas.h"
 
+#include "kbve/viz/Raster.h"
+
+#include <QImage>
 #include <QPen>
 #include <QPolygonF>
 #include <QVector>
@@ -181,4 +184,16 @@ void QtCanvas::clip(float x, float y, float w, float h)
 void QtCanvas::resetClip()
 {
 	painter_.setClipping(false);
+}
+
+void QtCanvas::image(float x, float y, float w, float h, const kbve::viz::Image &image)
+{
+	// Matière calculée (Raster.h) : convertie en 8 bits à chaque dessin (à mettre en cache le jour où le panneau
+	// d'OBS s'en sert pour de bon).
+	if (image.empty())
+		return;
+	const std::vector<std::uint8_t> pixels = image.toRgba8(true);
+	const QImage view(pixels.data(), image.width(), image.height(), image.width() * 4,
+			  QImage::Format_RGBA8888_Premultiplied);
+	painter_.drawImage(QRectF(x, y, w, h), view);
 }

@@ -4,6 +4,8 @@
 
 namespace kbve::viz {
 
+class Image;  // Raster.h
+
 struct Color {
     std::uint8_t r = 0, g = 0, b = 0, a = 255;
 };
@@ -50,6 +52,11 @@ public:
     /// Ce qui suit n'est dessiné que dans ce rectangle, jusqu'à resetClip().
     virtual void clip(float x, float y, float w, float h) = 0;
     virtual void resetClip() = 0;
+
+    /// Pose une image calculée (Raster.h : pixels physiques, couleurs prémultipliées) dans le rectangle (x, y, w, h) en
+    /// pixels logiques : les matières de l'interface. L'hôte peut garder sa copie tant que l'image ne change pas
+    /// (Image::serial, Image::version).
+    virtual void image(float x, float y, float w, float h, const Image& image) = 0;
 };
 
 }  // namespace kbve::viz

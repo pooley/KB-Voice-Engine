@@ -1,8 +1,8 @@
 # Plugin VST3
 
 Le moteur de KB Voice Engine en plugin VST3, pour les logiciels audio (Audacity 4 par exemple). En construction pour
-la version 0.3.0 : sa fenêtre montre pour l'instant la vue Preset ; ses réglages se règlent par les curseurs du
-logiciel audio.
+la version 0.3.0 : sa fenêtre montre pour l'instant la vue Preset, posée sur le boîtier du kit d'interface ; ses
+réglages se règlent par les curseurs du logiciel audio.
 
 ## Ce que l'hôte voit
 
@@ -29,14 +29,23 @@ Pour l'instant, la vue Preset : le preset choisi, ce qu'on entend, les modules 
 niveaux d'entrée et de sortie en direct. Les composants (potards, curseurs, interrupteurs), la chaîne et les modules
 suivent (jalon 4).
 
+Le boîtier de la fenêtre, et bientôt chaque pièce du kit (touches, interrupteurs, écrans, modules de la chaîne), est
+fait des matières de la maquette de l'interface : dégradés, reliefs, creux, ombres douces et grain. Elles sont
+calculées en C++ (`viz/include/kbve/viz/Materials.h`), à la densité de l'écran (une maille de grain par pixel), puis
+posées par VSTGUI pixel pour pixel. Elles ne sont recalculées que si la taille de la fenêtre ou la densité de l'écran
+change (le boîtier : environ 17 ms en 760 × 440 à 150 %).
+
 Polices intégrées au paquet (`resource/fonts`, dans `Resources/Fonts` du plugin) : Manrope, Oxanium et Doto, sous
 licence SIL Open Font License 1.1 (textes à côté des fichiers).
 
 `kbve_vst3_snapshot` dessine la fenêtre hors écran, avec les polices du paquet, et l'écrit en PNG (dans ctest, il
-vérifie qu'elle se dessine) :
+vérifie qu'elle se dessine). Avec `planche`, il dessine la planche des matières : chaque pièce du kit, sur le boîtier
+puis dans le panneau du module en thème sombre et en thème clair (`sans-grain` en dernier argument retire le grain,
+pour comparer les formes au pixel près) :
 
 ```
 kbve_vst3_snapshot "build/vst3/VST3/Release/KB Voice Engine.vst3" fenetre.png 760 440 2 geant
+kbve_vst3_snapshot "build/vst3/VST3/Release/KB Voice Engine.vst3" planche.png planche 2
 ```
 
 ## Mesures

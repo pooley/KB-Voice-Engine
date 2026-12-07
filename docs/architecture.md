@@ -87,7 +87,15 @@ réglages d'ensemble : intensité (mélange avec la voix d'origine) et volume.
 ## Les vues
 
 Les vues (`viz/`) ne connaissent pas Qt : elles dessinent sur une surface abstraite (`Canvas.h`), et chaque hôte
-fournit la sienne. Le panneau d'OBS la dessine avec Qt ; le plugin VST3 reprendra les mêmes vues.
+fournit la sienne. Le panneau d'OBS la dessine avec Qt, le plugin VST3 avec VSTGUI.
+
+Les matières de l'interface (`Raster.h`, `Materials.h`) sont calculées pixel par pixel, sans bibliothèque graphique,
+comme un navigateur dessine les boîtes CSS de la maquette : rectangles arrondis lissés et calés sur les pixels de
+l'écran, dégradés linéaires et radiaux, ombres portées et intérieures (flou gaussien calculé exactement), grain (le
+bruit `feTurbulence` du SVG, porté du code de référence du W3C). L'hôte affiche l'image obtenue (`Canvas::image`) et
+la garde tant qu'elle ne change pas. Comparée au rendu d'un navigateur, une planche de toutes les pièces s'en écarte
+de moins d'un niveau sur 255 en moyenne. Seule différence voulue : le grain garde une maille par pixel de l'écran,
+il est donc plus fin sur un écran à haute densité.
 
 Quand une vue dessine une formule d'un module (la courbe de la saturation, la porteuse du modulateur en anneau, les
 niveaux du bitcrusher, la durée des résonances, le temps de l'écho, la bande des sifflantes du de-esser), elle appelle
@@ -109,7 +117,8 @@ au bit près, que s'ils étaient faits sur place.
   - le moteur à 48 kHz et en 6 canaux ;
   - les entrées invalides ;
   - les modules coupés puis rallumés en pleine voix ;
-  - les vues et la chaîne d'ombre.
+  - les vues et la chaîne d'ombre ;
+  - le moteur des matières (aires exactes, ombres, dégradés, grain conforme à celui du navigateur).
 - **Empreintes du son** : `tests/golden_presets.inc` garde une empreinte de la sortie des 30 presets d'usine, à
   44,1 et 48 kHz. Toute correction ou optimisation doit les laisser intactes. Elles dépendent de la bibliothèque
   mathématique et ne sont donc vérifiées qu'avec MSVC x64. On ne les régénère (`kbve_tests --print-golden`) que pour

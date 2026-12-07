@@ -67,6 +67,7 @@ public:
 	float lineHeight(kbve::viz::TextStyle style) override;
 	void clip(float x, float y, float w, float h) override;
 	void resetClip() override;
+	void image(float x, float y, float w, float h, const kbve::viz::Image &image) override;
 
 private:
 	const QFont &font(kbve::viz::TextStyle style) const;

@@ -1,11 +1,13 @@
 #include "Editor.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "Controller.h"
 #include "Texts.h"
 #include "ViewTexts.h"
 #include "kbve/Presets.h"
+#include "kbve/viz/Materials.h"
 #include "kbve/viz/Theme.h"
 #include "vstgui/lib/cdrawcontext.h"
 #include "vstgui/lib/cframe.h"
@@ -73,11 +75,22 @@ void EngineView::tick() {
 
 void EngineView::draw(CDrawContext* context) {
     const CRect r = getViewSize();
-    const kbve::viz::Theme theme = kbve::viz::Theme::dark();
-    context->setFillColor(CColor(theme.surface.r, theme.surface.g, theme.surface.b, theme.surface.a));
-    context->drawRect(r, kDrawFilled);
-    VstguiCanvas canvas(*context, fonts_, r.getTopLeft());
-    preset_.draw(canvas, static_cast<float>(r.getWidth()), static_cast<float>(r.getHeight()), theme, ViewTexts::instance().preset());
+    const float w = static_cast<float>(r.getWidth()), h = static_cast<float>(r.getHeight());
+    const double scale = context->getScaleFactor();
+    // Le boîtier (matière du cadre : dégradé, grain, liseré) en pixels de l'écran, recalculé si la taille ou la
+    // densité de l'écran change.
+    const int pw = static_cast<int>(std::lround(w * scale)), ph = static_cast<int>(std::lround(h * scale));
+    if (frame_.width() != pw || frame_.height() != ph) {
+        frame_ = kbve::viz::Image(pw, ph);
+        kbve::viz::Painter painter(frame_, static_cast<float>(scale), &kbve::viz::material::grain());
+        painter.box(kbve::viz::material::frame(w, h));
+    }
+    VstguiCanvas canvas(*context, resources_, r.getTopLeft());
+    canvas.image(0.0f, 0.0f, w, h, frame_);
+    kbve::viz::Theme theme = kbve::viz::Theme::dark();
+    theme.surface.a = 0;  // la surface des vues est le boîtier, déjà posé
+    preset_.draw(canvas, w, h, theme, ViewTexts::instance().preset());
+    resources_.forgetUnused();
     drawnRevision_ = preset_.revision();
     setDirty(false);
 }

@@ -7,6 +7,7 @@
 #include "vstgui/lib/cgraphicspath.h"
 #include "vstgui/lib/clinestyle.h"
 #include "vstgui/lib/cstring.h"
+#include "vstgui/lib/platform/iplatformbitmap.h"
 
 namespace kbve::vst3 {
 
@@ -25,16 +26,58 @@ constexpr struct {
 
 }  // namespace
 
-CanvasFonts::CanvasFonts() {
+CanvasResources::CanvasResources() {
     for (int k = 0; k < 4; ++k) fonts_[k] = makeOwned<CFontDesc>("Manrope", kRoles[k].size, kRoles[k].style);
 }
 
-CFontRef CanvasFonts::font(kbve::viz::TextStyle style) const {
+CFontRef CanvasResources::font(kbve::viz::TextStyle style) const {
     return fonts_[static_cast<int>(style)];
 }
 
-VstguiCanvas::VstguiCanvas(CDrawContext& context, const CanvasFonts& fonts, CPoint origin)
-    : context_(context), fonts_(fonts), origin_(origin) {
+CBitmap* CanvasResources::bitmap(const kbve::viz::Image& image, double scale) {
+    Entry& entry = bitmaps_[image.serial()];
+    entry.used = true;
+    if (entry.bitmap && entry.version == image.version() && entry.scale == scale) return entry.bitmap;
+    // Copie en pixels physiques, prémultipliée, dans l'ordre des octets de la plateforme.
+    entry.bitmap = makeOwned<CBitmap>(static_cast<CCoord>(image.width()), static_cast<CCoord>(image.height()));
+    entry.version = image.version();
+    entry.scale = scale;
+    if (auto platform = entry.bitmap->getPlatformBitmap()) {
+        platform->setScaleFactor(scale);
+        if (auto access = platform->lockPixels(true)) {
+            const std::vector<std::uint8_t> rgba = image.toRgba8(true);
+            int order[4] = {0, 1, 2, 3};  // position de R, V, B, A dans un pixel de la plateforme
+            switch (access->getPixelFormat()) {
+                case IPlatformBitmapPixelAccess::kARGB: order[0] = 1, order[1] = 2, order[2] = 3, order[3] = 0; break;
+                case IPlatformBitmapPixelAccess::kRGBA: break;
+                case IPlatformBitmapPixelAccess::kABGR: order[0] = 3, order[1] = 2, order[2] = 1, order[3] = 0; break;
+                case IPlatformBitmapPixelAccess::kBGRA: order[0] = 2, order[1] = 1, order[2] = 0, order[3] = 3; break;
+            }
+            for (int y = 0; y < image.height(); ++y) {
+                std::uint8_t* row = access->getAddress() + static_cast<std::size_t>(y) * access->getBytesPerRow();
+                for (int x = 0; x < image.width(); ++x) {
+                    const std::uint8_t* src = rgba.data() + (static_cast<std::size_t>(y) * image.width() + x) * 4;
+                    for (int c = 0; c < 4; ++c) row[x * 4 + order[c]] = src[c];
+                }
+            }
+        }
+    }
+    return entry.bitmap;
+}
+
+void CanvasResources::forgetUnused() {
+    for (auto it = bitmaps_.begin(); it != bitmaps_.end();) {
+        if (!it->second.used) {
+            it = bitmaps_.erase(it);
+        } else {
+            it->second.used = false;
+            ++it;
+        }
+    }
+}
+
+VstguiCanvas::VstguiCanvas(CDrawContext& context, CanvasResources& resources, CPoint origin)
+    : context_(context), resources_(resources), origin_(origin) {
     context_.getClipRect(clipAtStart_);
     context_.setDrawMode(kAntiAliasing | kNonIntegralMode);
 }
@@ -98,7 +141,7 @@ void VstguiCanvas::dot(kbve::viz::Point center, float radius, kbve::viz::Color c
 void VstguiCanvas::text(float x, float y, const char* utf8, kbve::viz::Color color, kbve::viz::Align align,
                         kbve::viz::TextStyle style) {
     if (utf8 == nullptr || *utf8 == '\0') return;
-    context_.setFont(fonts_.font(style));
+    context_.setFont(resources_.font(style));
     context_.setFontColor(toColor(color));
     const UTF8String s(utf8);
     const double w = context_.getStringWidth(s.getPlatformString());
@@ -113,7 +156,7 @@ void VstguiCanvas::text(float x, float y, const char* utf8, kbve::viz::Color col
 
 float VstguiCanvas::textWidth(const char* utf8, kbve::viz::TextStyle style) {
     if (utf8 == nullptr || *utf8 == '\0') return 0.0f;
-    context_.setFont(fonts_.font(style));
+    context_.setFont(resources_.font(style));
     // DirectWrite ne compte pas les espaces de fin : ajoutées ici (les vues mesurent « nom + espace »).
     std::string text(utf8);
     std::size_t trailing = 0;
@@ -131,7 +174,7 @@ float VstguiCanvas::textWidth(const char* utf8, kbve::viz::TextStyle style) {
 }
 
 float VstguiCanvas::lineHeight(kbve::viz::TextStyle style) {
-    return static_cast<float>(std::ceil(fonts_.font(style)->getSize() * 1.35));
+    return static_cast<float>(std::ceil(resources_.font(style)->getSize() * 1.35));
 }
 
 void VstguiCanvas::clip(float x, float y, float w, float h) {
@@ -143,6 +186,19 @@ void VstguiCanvas::clip(float x, float y, float w, float h) {
 
 void VstguiCanvas::resetClip() {
     context_.setClipRect(clipAtStart_);
+}
+
+void VstguiCanvas::image(float x, float y, float w, float h, const kbve::viz::Image& image) {
+    if (image.empty() || w <= 0.0f || h <= 0.0f) return;
+    // Calculée à la densité de l'écran (à un pixel près, l'arrondi de la taille) : posée pixel pour pixel, sans
+    // rééchantillonnage ; sinon, étirée au rectangle.
+    double scale = static_cast<double>(image.width()) / w;
+    const double device = context_.getScaleFactor();
+    if (std::fabs(image.width() - w * device) <= 1.0 && std::fabs(image.height() - h * device) <= 1.0) scale = device;
+    CBitmap* bitmap = resources_.bitmap(image, scale);
+    if (bitmap == nullptr) return;
+    const CPoint p = at(x, y);
+    context_.drawBitmap(bitmap, CRect(p.x, p.y, p.x + w, p.y + h));
 }
 
 }  // namespace kbve::vst3

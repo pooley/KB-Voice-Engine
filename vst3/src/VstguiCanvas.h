@@ -1,26 +1,43 @@
 #pragma once
+#include <cstdint>
+#include <unordered_map>
+
 #include "kbve/viz/Canvas.h"
+#include "kbve/viz/Raster.h"
+#include "vstgui/lib/cbitmap.h"
 #include "vstgui/lib/cdrawcontext.h"
 #include "vstgui/lib/cfont.h"
 
 namespace kbve::vst3 {
 
-/// Polices des rôles de texte (TextStyle), dans la famille du plugin (Manrope, intégrée au paquet ; à défaut, la
-/// police du système). Créées une fois, gardées par la vue.
-class CanvasFonts {
+/// Ce que la surface de dessin garde d'une image à l'autre, tenu par la vue : les polices des rôles de texte
+/// (Manrope, intégrée au paquet ; à défaut, la police du système) et les copies VSTGUI des images calculées
+/// (refaites seulement quand l'image change).
+class CanvasResources {
 public:
-    CanvasFonts();
+    CanvasResources();
     VSTGUI::CFontRef font(kbve::viz::TextStyle style) const;
+    /// La copie VSTGUI d'une image calculée, affichée à la densité `scale` (pixels physiques par pixel logique).
+    VSTGUI::CBitmap* bitmap(const kbve::viz::Image& image, double scale);
+    /// Oublie les copies dont aucune image ne s'est servie depuis l'appel précédent (après chaque dessin).
+    void forgetUnused();
 
 private:
+    struct Entry {
+        std::uint64_t version = 0;
+        double scale = 1.0;
+        VSTGUI::SharedPointer<VSTGUI::CBitmap> bitmap;
+        bool used = false;
+    };
     VSTGUI::SharedPointer<VSTGUI::CFontDesc> fonts_[4];
+    std::unordered_map<std::uint64_t, Entry> bitmaps_;
 };
 
 /// La surface de dessin des vues (kbve/viz/Canvas.h) sur un contexte de dessin VSTGUI (Direct2D sous Windows) :
-/// traits et formes lissés, texte des rôles avec CanvasFonts. Coordonnées en pixels logiques de la vue.
+/// traits et formes lissés, texte des rôles, images calculées. Coordonnées en pixels logiques de la vue.
 class VstguiCanvas final : public kbve::viz::Canvas {
 public:
-    VstguiCanvas(VSTGUI::CDrawContext& context, const CanvasFonts& fonts, VSTGUI::CPoint origin);
+    VstguiCanvas(VSTGUI::CDrawContext& context, CanvasResources& resources, VSTGUI::CPoint origin);
 
     void fillRect(float x, float y, float w, float h, kbve::viz::Color color) override;
     void strokeRect(float x, float y, float w, float h, kbve::viz::Color color, float width) override;
@@ -35,13 +52,14 @@ public:
     float lineHeight(kbve::viz::TextStyle style) override;
     void clip(float x, float y, float w, float h) override;
     void resetClip() override;
+    void image(float x, float y, float w, float h, const kbve::viz::Image& image) override;
 
 private:
     VSTGUI::CPoint at(float x, float y) const { return {origin_.x + x, origin_.y + y}; }
     void stroke(kbve::viz::Color color, float width, bool dashed);
 
     VSTGUI::CDrawContext& context_;
-    const CanvasFonts& fonts_;
+    CanvasResources& resources_;
     VSTGUI::CPoint origin_;
     VSTGUI::CRect clipAtStart_;
 };

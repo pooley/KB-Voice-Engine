@@ -7,10 +7,12 @@ add_library(kbve_viz STATIC
   src/DeEsserView.cpp
   src/EchoView.cpp
   src/EnvelopeView.cpp
+  src/Materials.cpp
   src/ModuleViews.cpp
   src/PerformanceView.cpp
   src/PitchView.cpp
   src/PresetView.cpp
+  src/Raster.cpp
   src/ReverbView.cpp
   src/ResponseView.cpp
   src/ScopeView.cpp

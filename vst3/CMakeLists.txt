@@ -130,12 +130,13 @@ set_source_files_properties(tests/test_host.cpp PROPERTIES COMPILE_OPTIONS "${_k
 add_dependencies(kbve_vst3_host_tests kbve_vst3)
 add_test(NAME kbve_vst3_host COMMAND kbve_vst3_host_tests "${_kbve_package}")
 
-# Image de la fenêtre, dessinée hors écran avec les polices du paquet (Windows) : pour la regarder ; ctest vérifie
-# qu'elle se dessine.
+# Images de la fenêtre et de la planche des matières, dessinées hors écran avec les polices du paquet (Windows) : pour
+# les regarder ; ctest vérifie qu'elles se dessinent (la planche à une densité d'écran de 150 %).
 if(WIN32)
   add_executable(kbve_vst3_snapshot tests/snapshot.cpp tests/module_handle.cpp)
   target_link_libraries(kbve_vst3_snapshot PRIVATE kbve_vst3_impl)
   set_source_files_properties(tests/snapshot.cpp PROPERTIES COMPILE_OPTIONS "${_kbve_strict}")
   add_dependencies(kbve_vst3_snapshot kbve_vst3)
   add_test(NAME kbve_vst3_snapshot COMMAND kbve_vst3_snapshot "${_kbve_package}" "${CMAKE_CURRENT_BINARY_DIR}/fenetre.png")
+  add_test(NAME kbve_vst3_planche COMMAND kbve_vst3_snapshot "${_kbve_package}" "${CMAKE_CURRENT_BINARY_DIR}/planche.png" planche 1.5)
 endif()

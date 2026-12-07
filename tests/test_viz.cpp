@@ -9,6 +9,8 @@
 //   dernière phrase gardée, recalcul au retour de la vue.
 // - Le dessin passe à toutes les tailles, sans valeur non finie.
 // - Version 0.2 : vue du de-esser (la baisse des sifflantes), pastilles des nouveaux réglages, vue Latence et CPU.
+// - Version 0.3 : le moteur des matières (formes, ombres, dégradés, grain conforme à la maquette) et les matières du
+//   kit d'interface.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -21,10 +23,12 @@
 #include "kbve/Engine.h"
 #include "kbve/Presets.h"
 #include "kbve/Telemetry.h"
+#include "kbve/viz/Materials.h"
 #include "kbve/viz/ModuleViews.h"
 #include "kbve/viz/PerformanceView.h"
 #include "kbve/viz/PitchView.h"
 #include "kbve/viz/PresetView.h"
+#include "kbve/viz/Raster.h"
 #include "kbve/viz/ShadowChain.h"
 #include "kbve/viz/SpectrumView.h"
 
@@ -307,6 +311,7 @@ public:
     float lineHeight(Style style) override { return scale(style) * 14.0f; }
     void clip(float, float, float, float) override {}
     void resetClip() override {}
+    void image(float x, float y, float w, float h, const kbve::viz::Image&) override { check(x, y, w, h); }
 
     /// Un texte dessiné contient `part`.
     bool drew(const std::string& part) const {
@@ -1110,7 +1115,140 @@ void testModuleViewRegistry() {
 
 }  // namespace
 
+/// Somme d'un canal d'une image (prémultiplié), sur un rectangle de pixels.
+double channelSum(const kbve::viz::Image& image, int channel, int x0, int y0, int x1, int y1) {
+    double sum = 0.0;
+    for (int y = y0; y < y1; ++y)
+        for (int x = x0; x < x1; ++x) sum += image.pixel(x, y)[channel];
+    return sum;
+}
+
+void testRaster() {
+    // Moteur des matières (Raster.h) : formes lissées à l'aire exacte, ombres floues qui gardent leur masse, ombres
+    // intérieures nulles loin des bords, dégradés justes à leurs arrêts, grain conforme à celui de Chrome.
+    using namespace kbve::viz;
+    const Rgba white = rgb255(255, 255, 255);
+    {
+        Image image(64, 64);
+        Painter painter(image, 1.0f);
+        painter.box({10.25f, 8.5f, 20.5f, 13.25f, 0.0f, Gradient::solid(white), false, {}, 1.0f, {}});
+        // Calé sur les pixels, comme dans un navigateur : de 10 à 31 et de 9 à 22, bords nets.
+        CHECK(channelSum(image, 3, 0, 0, 64, 64) == 21.0 * 13.0 && image.pixel(10, 9)[3] == 1.0f && image.pixel(31, 9)[3] == 0.0f);
+    }
+    {
+        Image image(80, 80);
+        Painter painter(image, 2.0f);  // densité 2 : un cercle de rayon 15 (30 pixels physiques)
+        painter.box({5.0f, 5.0f, 30.0f, 30.0f, 15.0f, Gradient::solid(white), false, {}, 1.0f, {}});
+        const double area = 3.14159265358979 * 30.0 * 30.0;
+        CHECK(std::fabs(channelSum(image, 3, 0, 0, 80, 80) - area) / area < 0.005);
+    }
+    {
+        // Ombre portée loin de sa boîte (décalée de 60) : floue, elle garde l'aire de la boîte, centrée là où il faut.
+        Image image(120, 60);
+        Painter painter(image, 1.0f);
+        painter.box({10.0f, 20.0f, 20.0f, 20.0f, 4.0f, Gradient::solid({0, 0, 0, 0}), false,
+                     {{60.0f, 0.0f, 10.0f, 0.0f, rgb255(0, 0, 0, 1.0f), false}}, 1.0f, {}});
+        const double mass = channelSum(image, 3, 50, 0, 120, 60);
+        const double area = 20.0 * 20.0 - (4.0 - 3.14159265) * 4.0 * 4.0;  // carré aux coins arrondis de rayon 4
+        CHECK(std::fabs(mass - area) / area < 0.02);
+        CHECK(std::fabs(channelSum(image, 3, 50, 0, 80, 60) - channelSum(image, 3, 80, 0, 110, 60)) < 1.0);  // symétrique
+    }
+    {
+        // Ombre intérieure floue : nulle au centre d'une grande boîte, forte au bord.
+        Image image(100, 100);
+        Painter painter(image, 1.0f);
+        painter.box({0.0f, 0.0f, 100.0f, 100.0f, 0.0f, Gradient::solid(white), false,
+                     {{0.0f, 0.0f, 8.0f, 0.0f, rgb255(0, 0, 0, 0.5f), true}}, 1.0f, {}});
+        CHECK(image.pixel(50, 50)[0] == 1.0f && image.pixel(0, 50)[0] < 0.8f && image.pixel(0, 50)[0] > 0.5f);
+    }
+    {
+        // Dégradé à trois arrêts : les couleurs aux arrêts, au niveau près.
+        Image image(10, 101);
+        Painter painter(image, 1.0f);
+        painter.box({0.0f, 0.0f, 10.0f, 101.0f, 0.0f,
+                     Gradient::linear(180.0f, {{rgb255(0, 0, 0), 0.0f}, {rgb255(200, 100, 50), 0.5f}, {rgb255(0, 0, 0), 1.0f}}), false, {}, 1.0f, {}});
+        const std::vector<std::uint8_t> px = image.toRgba8(false);
+        const std::size_t mid = (50 * 10 + 5) * 4;
+        CHECK(std::abs(px[mid] - 200) <= 1 && std::abs(px[mid + 1] - 100) <= 1 && std::abs(px[mid + 2] - 50) <= 1);
+        CHECK(px[0] <= 2 && px[(100 * 10) * 4] <= 2);
+    }
+    {
+        // Grain : la tuile de la maquette posée sur du noir a la moyenne et l'écart type mesurés sur Chrome (73,8 et
+        // 15,9 sur le rouge, à 1 et 0,5 près), et la même grosseur (voisins peu corrélés) ; deux calculs donnent la même
+        // tuile ; ses bords se raccordent (raccord comparable à l'écart entre voisins).
+        const Grain grain;
+        Image image(500, 500);
+        Painter painter(image, 1.0f, &grain);
+        painter.box({0.0f, 0.0f, 500.0f, 500.0f, 0.0f, Gradient::solid(rgb255(0, 0, 0, 0.0f)), true, {}, 1.0f, {}});
+        const std::vector<std::uint8_t> px = image.toRgba8(true);
+        double sum = 0.0, squares = 0.0, neighbour = 0.0, seam = 0.0;
+        for (int y = 0; y < 500; ++y)
+            for (int x = 0; x < 500; ++x) {
+                const double v = px[(static_cast<std::size_t>(y) * 500 + x) * 4];
+                sum += v;
+                squares += v * v;
+                if (x > 0) neighbour += std::fabs(v - px[(static_cast<std::size_t>(y) * 500 + x - 1) * 4]);
+            }
+        for (int y = 0; y < 500; ++y)
+            seam += std::fabs(static_cast<double>(px[(static_cast<std::size_t>(y) * 500) * 4]) - px[(static_cast<std::size_t>(y) * 500 + 499) * 4]);
+        const double mean = sum / 250000.0, sd = std::sqrt(squares / 250000.0 - mean * mean);
+        CHECK(std::fabs(mean - 73.8) < 1.0 && std::fabs(sd - 15.9) < 0.5);
+        CHECK(seam / 500.0 < 2.0 * neighbour / (500.0 * 499.0));
+        const Grain again;
+        CHECK(std::memcmp(grain.at(123, 45), again.at(123, 45), 4 * sizeof(float)) == 0 && grain.at(623, 545)[0] == grain.at(123, 45)[0]);
+    }
+    {
+        // Dégradés radiaux, comme en CSS : ellipse « 120% 90% at 50% 0% » (rayons en fractions de la boîte) ; cercle
+        // « circle at 40% 35% », jusqu'au coin le plus éloigné. Rouge de 200 à 0 sur le rayon : 200 × (1 − t).
+        const auto red = [](const Image& image, int x, int y) { return 255.0 * image.pixel(x, y)[0]; };
+        Image image(100, 100);
+        Painter painter(image, 1.0f);
+        painter.box({0.0f, 0.0f, 100.0f, 100.0f, 0.0f, Gradient::ellipse(0.5f, 0.0f, 1.2f, 0.9f, {{rgb255(200, 0, 0), 0.0f}, {rgb255(0, 0, 0), 1.0f}}),
+                     false, {}, 1.0f, {}});
+        const double t = std::sqrt(std::pow(49.5 / 120.0, 2.0) + std::pow(50.5 / 90.0, 2.0));
+        CHECK(std::fabs(red(image, 0, 50) - 200.0 * (1.0 - t)) < 0.6 && red(image, 50, 0) > 198.0);
+        Image round(10, 10);
+        Painter circle(round, 1.0f);
+        circle.box({0.0f, 0.0f, 10.0f, 10.0f, 0.0f, Gradient::circle(0.4f, 0.35f, {{rgb255(200, 0, 0), 0.0f}, {rgb255(0, 0, 0), 1.0f}}), false, {}, 1.0f, {}});
+        const double far = std::sqrt(6.0 * 6.0 + 6.5 * 6.5), at = std::sqrt(5.5 * 5.5 + 6.0 * 6.0) / far;
+        CHECK(std::fabs(red(round, 9, 9) - 200.0 * (1.0 - at)) < 0.6);
+    }
+    {
+        // Matières du kit (Materials.h) : le cadre couvre toute la fenêtre, plus clair en haut ; le panneau clair est
+        // plus clair que le sombre ; la tuile choisie se lève de 2 px ; un voyant allumé luit autour de lui, éteint non.
+        namespace m = kbve::viz::material;
+        const Grain grain;
+        Image window(200, 120);
+        Painter painter(window, 1.0f, &grain);
+        painter.box(m::frame(200.0f, 120.0f));
+        bool opaque = true;
+        for (int y = 0; y < 120; ++y)
+            for (int x = 0; x < 200; ++x) opaque = opaque && window.pixel(x, y)[3] > 0.999f;
+        CHECK(opaque && channelSum(window, 1, 0, 10, 200, 20) > channelSum(window, 1, 0, 100, 200, 110));
+        Image light(60, 60), dark(60, 60);
+        Painter(light, 1.0f).box(m::modulePanel(10.0f, 10.0f, 40.0f, 40.0f, m::Tokens::light()));
+        Painter(dark, 1.0f).box(m::modulePanel(10.0f, 10.0f, 40.0f, 40.0f, m::Tokens::dark()));
+        CHECK(light.pixel(30, 30)[1] > 0.6f && dark.pixel(30, 30)[1] < 0.25f);
+        CHECK(m::tile(10.0f, 10.0f, 68.0f, 68.0f, m::TileState::Selected).y == 8.0f && m::tile(10.0f, 10.0f, 68.0f, 68.0f, m::TileState::Normal).y == 10.0f);
+        Image on(30, 30), off(30, 30);
+        Painter(on, 1.0f).box(m::led(15.0f, 15.0f, 7.0f, true));
+        Painter(off, 1.0f).box(m::led(15.0f, 15.0f, 7.0f, false));
+        CHECK(on.pixel(21, 15)[3] > 0.05f && off.pixel(21, 15)[3] < 0.005f);
+        // Temps de calcul : la tuile de grain (une fois par programme), puis le boîtier de la fenêtre du plugin (760 × 440
+        // à 150 %), refait à chaque redimensionnement.
+        const auto t0 = std::chrono::steady_clock::now();
+        const Grain& shared = m::grain();
+        const auto t1 = std::chrono::steady_clock::now();
+        Image plugin(1140, 660);
+        Painter(plugin, 1.5f, &shared).box(m::frame(760.0f, 440.0f));
+        const auto t2 = std::chrono::steady_clock::now();
+        std::printf("   (matières : %.1f ms pour la tuile de grain, %.1f ms pour le boîtier de la fenêtre, 760 × 440 à 150 %%)\n",
+                    std::chrono::duration<double, std::milli>(t1 - t0).count(), std::chrono::duration<double, std::milli>(t2 - t1).count());
+    }
+}
+
 int main() {
+    testRaster();
     testQueue();
     testTelemetryLeavesSoundUnchanged();
     testPitchViewMatchesEngine();
