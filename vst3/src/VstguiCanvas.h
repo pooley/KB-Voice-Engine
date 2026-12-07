@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <string>
 #include <unordered_map>
 
 #include "kbve/viz/Canvas.h"
@@ -9,6 +10,15 @@
 #include "vstgui/lib/cfont.h"
 
 namespace kbve::vst3 {
+
+/// Le dossier des ressources du paquet, barre finale comprise, d'après le chemin du binaire du plugin
+/// (…/KB Voice Engine.vst3/Contents/x86_64-win/KB Voice Engine.vst3 → …/Contents/Resources/) ; vide si le chemin est trop
+/// court.
+std::string bundleResources(const std::string& binaryPath);
+/// Les polices du paquet (Contents/Resources/Fonts) pour VSTGUI, d'après le chemin du binaire du plugin. Le SDK donne
+/// déjà ce dossier à VSTGUI à l'ouverture du module, mais sans la barre finale : VSTGUI y colle « Fonts » et cherche
+/// alors « ResourcesFonts », puis se rabat sur les polices du système. Windows seulement (ailleurs, rien à faire).
+void useBundleFonts(const std::string& binaryPath);
 
 /// Ce que la surface de dessin garde d'une image à l'autre, tenu par la vue : les polices des rôles de texte
 /// (Manrope, intégrée au paquet ; à défaut, la police du système) et les copies VSTGUI des images calculées

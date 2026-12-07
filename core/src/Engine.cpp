@@ -145,7 +145,7 @@ void Engine::setParams(const EngineParams& requested) noexcept {
     reverb_.setParams(reverb);
 }
 
-void Engine::run(float* const* channels, int numChannels, int numFrames, float* const* stages) noexcept {
+void Engine::run(float* const* channels, int numChannels, int numFrames, float* const* stages, float* carrierPhase) noexcept {
     const int nch = std::min(numChannels, static_cast<int>(dry_.size()));
     if (nch <= 0 || numFrames <= 0) return;
     const int chainChannels = std::min(numChannels, kMaxChannels);
@@ -159,6 +159,7 @@ void Engine::run(float* const* channels, int numChannels, int numFrames, float* 
             for (int k = 0; k < kStages; ++k) stageBlock[k] = stages[k] + start;
         for (int c = 0; c < nch; ++c)
             for (int i = 0; i < n; ++i) dry_[static_cast<std::size_t>(c)][(dryWrite_ + static_cast<std::size_t>(i)) % size] = block[c][i];
+        ringModulator_.setPhaseTap(carrierPhase != nullptr ? carrierPhase + start : nullptr);
         chain_.process(block, chainChannels, n, stages != nullptr ? stageBlock : nullptr);
         // Filet de sécurité : une sortie non finie (ce qu'une entrée assainie ne devrait jamais produire) rend le
         // sous-bloc muet et remet le moteur à zéro, au lieu de rester empoisonnée pour toujours.
@@ -186,6 +187,7 @@ void Engine::run(float* const* channels, int numChannels, int numFrames, float* 
         }
         dryWrite_ = (dryWrite_ + static_cast<std::size_t>(n)) % size;
     }
+    ringModulator_.setPhaseTap(nullptr);
 }
 
 void Engine::sanitize(float* const* channels, int numChannels, int numFrames) noexcept {

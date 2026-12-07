@@ -37,16 +37,31 @@ C'est celle de la maquette validée (`src/PluginWindow.h`) :
 - **panneau du module ouvert**, relié à son module par une encoche qui glisse vers lui : icône, nom et phrase, bouton
   marche, retouches du module et « Rétablir le module », mode avancé (le plugin s'ouvre en mode simple, qui cache les
   réglages avancés et compte leurs retouches). Le modulateur en anneau a la composition de la maquette (porteuse fixe
-  ou qui suit la voix, dosage ; en avancé, la forme de la porteuse) ; les dix autres modules, une composition
-  générique (réglages principaux, puis avancés). Les écrans des modules sont « à concevoir » : celui du modulateur en
-  anneau arrive au lot 5, les autres au jalon 5 ;
+  ou qui suit la voix, dosage ; en avancé, la forme de la porteuse sur une période) et son écran, la voix réelle et sa
+  porteuse puis le résultat (voir plus bas) ; les dix autres modules ont une composition générique (réglages
+  principaux, puis avancés), et leur écran est « à concevoir » jusqu'au jalon 5 ;
 - **pied** : latence exacte, charge du processeur (moyenne sur une seconde).
 
 Les largeurs suivent la maquette : sous 1000 px, plus de graduation sous les réglages rapides et une chaîne
 resserrée ; sous 840 px, la chaîne ne garde que les icônes (sauf le module ouvert), les réglages rapides passent sous
 les vu-mètres et l'écran au-dessus des réglages ; sous 760 px (plus étroit que la maquette), les séparateurs et la
-touche A → B de la barre du haut s'effacent. Une zone trop haute défile (molette, barre de défilement) et s'efface vers
+touche A → B de la barre du haut s'effacent. Une zone trop haute défile (molette, barre de défilement) et s'efface vers
 le haut et vers le bas.
+
+L'écran du modulateur en anneau a deux parties. En haut, une bande en direct montre le niveau de la voix qui entre
+dans le plugin, comme les vu-mètres d'entrée (crête et niveau efficace de chaque tranche de 10 ms, de −60 à 0 dB),
+dessiné comme une piste. Elle ne défile pas : un curseur la balaie de gauche à droite en 6 s et y écrit le son, et ce
+qui est écrit ne bouge plus ; lecture arrêtée, le curseur s'arrête. En dessous, le zoom montre 32 ms de la voix réelle
+au ralenti ×1/100 (une seconde à l'écran, 10 ms de son) : en haut la voix et la porteuse superposées (celle de droite,
+décalée par l'écart stéréo, en pointillés), en bas le résultat. La voix est un extrait du son le plus récent (le
+passage le plus fort de la dernière seconde de voix), pris à l'entrée du module dans la chaîne d'ombre : elle a passé
+les modules placés avant lui, avec les réglages en cours. La porteuse est celle que le moteur a réellement multipliée
+avec la voix (le module note sa phase pour les vues, sans effet sur le son), et le résultat est calculé avec les
+formules du module. Un extrait défile pendant 4 s, puis s'efface et un autre apparaît ; un repère sur la bande montre
+d'où il vient. Un réglage qui change le recalcule sur place, la porteuse gardant sa phase au milieu de l'écran. Si le
+système demande moins d'animations, l'écran est figé (la bande montre sa dernière traversée complète, remplacée d'un
+coup à la fin de la suivante) ; sans voix, le zoom l'attend. Les calculs de la
+chaîne d'ombre tournent dans un fil de travail, seulement quand l'écran est ouvert : ils ne figent jamais la fenêtre.
 
 Chaque commande agit sur le réglage de l'hôte, en un geste que l'hôte enregistre comme tel (automatisation comprise),
 et suit les changements venus de l'hôte ; « Rétablir » rend en un seul geste les valeurs du preset à tous les réglages
@@ -76,7 +91,9 @@ posées par VSTGUI pixel pour pixel. Elles ne sont recalculées que si la taille
 change (le boîtier : environ 17 ms en 760 × 440 à 150 %).
 
 Polices intégrées au paquet (`resource/fonts`, dans `Resources/Fonts` du plugin) : Manrope, Oxanium et Doto, sous
-licence SIL Open Font License 1.1 (textes à côté des fichiers).
+licence SIL Open Font License 1.1 (textes à côté des fichiers). Le plugin donne lui-même ce dossier à VSTGUI au
+chargement du module (`useBundleFonts`) : celui que donne le SDK n'a pas de barre finale, et VSTGUI se rabattait alors
+sur les polices du système. L'outil d'images ci-dessous passe par la même fonction.
 
 `kbve_vst3_snapshot` dessine la fenêtre hors écran, avec les polices du paquet, et l'écrit en PNG (dans ctest, il
 vérifie qu'elle se dessine). Avec `planche`, il dessine la planche des matières : chaque pièce du kit, sur le boîtier
@@ -86,8 +103,10 @@ bipolaire), les interrupteurs, le sélecteur, le sélecteur de notes, puis les v
 (`sans-grain` en dernier argument retire le grain, pour comparer les formes au pixel près) :
 
 Pour la fenêtre : largeur, hauteur, échelle et preset, puis `module=<identifiant>` (module ouvert), `avance` (mode
-avancé), `sombre` (thème du panneau) et des retouches `<réglage>=<valeur>`, dans l'unité du réglage
-(`ringmod.mix=0.4`) :
+avancé), `sombre` (thème du panneau), des retouches `<réglage>=<valeur>`, dans l'unité du réglage
+(`ringmod.mix=0.4`), `muet` (sans voix : l'écran du modulateur en anneau l'attend ; sinon, il montre la voix de
+démonstration de la maquette passée dans le moteur), `voix=<fichier.wav>` (le début d'une vraie voix, 6 s au
+plus, canaux mélangés) et `ralenti=<secondes>` (l'écran a défilé autant de secondes) :
 
 ```
 kbve_vst3_snapshot "build/vst3/VST3/Release/KB Voice Engine.vst3" fenetre.png 1120 780 2 geant module=ringmod avance

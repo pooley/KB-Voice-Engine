@@ -25,11 +25,15 @@ void RingModulator::setStartPhase(double cycles) noexcept {
     startPhase_ = cycles - std::floor(cycles);
 }
 
+void RingModulator::designHighPass(Biquad& highPass, double sampleRate) noexcept {
+    highPass.design(Biquad::Type::HighPass, sampleRate, kHighPassHz, kButterworthQ);
+}
+
 void RingModulator::prepare(const ProcessSpec& spec) {
     sampleRate_ = spec.sampleRate;
     for (SmoothedValue* s : {&frequency_, &bias_, &rectify_, &spread_, &mix_}) s->prepare(sampleRate_, kSmoothingSeconds);
     highPasses_.assign(static_cast<std::size_t>(std::max(1, spec.numChannels)), Biquad{});
-    for (Biquad& hp : highPasses_) hp.design(Biquad::Type::HighPass, sampleRate_, kHighPassHz, kButterworthQ);
+    for (Biquad& hp : highPasses_) designHighPass(hp, sampleRate_);
     setParams(params_);
     reset();
 }
@@ -54,9 +58,13 @@ void RingModulator::process(float* const* channels, int numChannels, int numFram
     for (int i = 0; i < numFrames; ++i) {
         if (tracking && pitchBus_[i] > 0.0f) frequency_.setTarget(params_.trackRatio * pitchBus_[i]);
         if (mix_.current() == 0.0) {
-            if (mix_.target() == 0.0) continue;  // coupé : la voix telle quelle
-            restart();                           // la porteuse repart de la dernière hauteur suivie
+            if (mix_.target() == 0.0) {  // coupé : la voix telle quelle
+                if (phaseTap_ != nullptr) phaseTap_[i] = -1.0f;
+                continue;
+            }
+            restart();  // la porteuse repart de la dernière hauteur suivie
         }
+        if (phaseTap_ != nullptr) phaseTap_[i] = static_cast<float>(phase_);
         const double increment = frequency_.next() / sampleRate_;
         const double bias = bias_.next();
         const double rectify = rectify_.next();

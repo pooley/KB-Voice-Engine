@@ -8,6 +8,10 @@
 #include "vstgui/lib/clinestyle.h"
 #include "vstgui/lib/cstring.h"
 #include "vstgui/lib/platform/iplatformbitmap.h"
+#if defined(_WIN32)
+#include "vstgui/lib/platform/platformfactory.h"
+#include "vstgui/lib/platform/win32/win32factory.h"
+#endif
 
 namespace kbve::vst3 {
 
@@ -34,6 +38,26 @@ constexpr struct {
     {"Oxanium", 10.0, kBoldFace},   {"Doto", 17.0, kBoldFace},      {"Doto", 16.0, kBoldFace}};
 
 }  // namespace
+
+std::string bundleResources(const std::string& binaryPath) {
+    std::string path = binaryPath;
+    for (int k = 0; k < 2; ++k) {  // le binaire, puis le dossier de l'architecture
+        const std::size_t slash = path.find_last_of("\\/");
+        if (slash == std::string::npos || slash == 0) return {};
+        path.erase(slash);
+    }
+    return path + "\\Resources\\";
+}
+
+void useBundleFonts(const std::string& binaryPath) {
+#if defined(_WIN32)
+    const std::string resources = bundleResources(binaryPath);
+    if (resources.empty()) return;
+    if (auto factory = getPlatformFactory().asWin32Factory()) factory->setResourceBasePath(UTF8String(resources));
+#else
+    (void)binaryPath;
+#endif
+}
 
 CanvasResources::CanvasResources() {
     for (int k = 0; k < kbve::viz::kTextStyles; ++k)

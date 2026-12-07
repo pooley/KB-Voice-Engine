@@ -32,6 +32,31 @@ Box make(float x, float y, float w, float h, float radius, Gradient background, 
     return b;
 }
 
+/// Le dégradé du panneau du module s'arrête aux trois quarts de sa hauteur.
+constexpr float kPanelStop = 0.75f;
+
+/// Le panneau du module à la fraction `f` de sa hauteur.
+Rgba panelAt(const Tokens& t, float f) {
+    const float s = std::clamp(f / kPanelStop, 0.0f, 1.0f);
+    const Rgba& a = t.panelTop;
+    const Rgba& b = t.panelBottom;
+    return {a.r + s * (b.r - a.r), a.g + s * (b.g - a.g), a.b + s * (b.b - a.b), 1.0f};
+}
+
+/// Entre `a` et `b` à la fraction `s`, en alpha prémultiplié (comme un dégradé CSS).
+Rgba mix(Rgba a, Rgba b, float s) {
+    const float alpha = a.a + s * (b.a - a.a);
+    if (alpha <= 0.0f) return {0.0f, 0.0f, 0.0f, 0.0f};
+    const auto c = [&](float x, float y) { return (x * a.a + s * (y * b.a - x * a.a)) / alpha; };
+    return {c(a.r, b.r), c(a.g, b.g), c(a.b, b.b), alpha};
+}
+
+/// `top` posée sur `under` (opaque) : la couleur vue à travers une matière translucide.
+Rgba over(Rgba top, Rgba under) {
+    const auto c = [&](float x, float y) { return x * top.a + y * (1.0f - top.a); };
+    return {c(top.r, under.r), c(top.g, under.g), c(top.b, under.b), 1.0f};
+}
+
 /// Gradient radial des écrans : plus clair en haut, au centre.
 Gradient screenLight() { return Gradient::ellipse(0.5f, 0.0f, 1.2f, 0.9f, {{hex(0x1B2026), 0.0f}, {hex(0x0D0F12), 0.75f}}); }
 
@@ -54,7 +79,7 @@ Tokens Tokens::dark() {
     t.panelTop = hex(0x323843);
     t.panelBottom = hex(0x0F1114);
     t.panelEdge = {in(0, 1, 0, 0, white(0.1f)), out(0, 0, 0, 1, black(0.6f)), out(0, 12, 30, 0, black(0.45f))};
-    t.cardTop = white(0.05f);
+    t.cardTop = white(0.05f);  // un voile : la carte prend la couleur du panneau à sa hauteur, éclaircie
     t.cardBottom = white(0.015f);
     t.cardEdge = {in(0, 1, 0, 0, white(0.07f)), out(0, 0, 0, 1, black(0.45f)), out(0, 2, 6, 0, black(0.25f))};
     t.keyTop = hex(0x3A404A);
@@ -111,11 +136,22 @@ Box frame(float w, float h) {
 }
 
 Box modulePanel(float x, float y, float w, float h, const Tokens& t) {
-    return make(x, y, w, h, 14, Gradient::linear(180.0f, {{t.panelTop, 0.0f}, {t.panelBottom, 0.75f}}), true, t.panelEdge);
+    return make(x, y, w, h, 14, Gradient::linear(180.0f, {{t.panelTop, 0.0f}, {t.panelBottom, kPanelStop}}), true, t.panelEdge);
 }
 
-Box card(float x, float y, float w, float h, const Tokens& t) {
-    return make(x, y, w, h, 11, downward(t.cardTop, t.cardBottom), false, t.cardEdge);
+Box card(float x, float y, float w, float h, const Tokens& t, float panelY, float panelH) {
+    // Opaque dans les deux thèmes, avec son grain (la texture est celle du panneau, partout) ; sa couleur est celle de
+    // la maquette : sa matière posée sur le panneau à sa hauteur. Entre deux arrêts, l'écart à ce mélange reste sous
+    // 1/255 ; un arrêt de plus là où le dégradé du panneau s'arrête, s'il tombe sur la carte.
+    std::vector<float> at{0.0f, 1.0f};
+    const float stop = h > 0.0f ? (panelY + kPanelStop * panelH - y) / h : 0.0f;
+    if (stop > 0.0f && stop < 1.0f) at.insert(at.begin() + 1, stop);
+    std::vector<Gradient::Stop> stops;
+    for (const float s : at) {
+        const float f = panelH > 0.0f ? (y + s * h - panelY) / panelH : 0.0f;
+        stops.push_back({over(mix(t.cardTop, t.cardBottom, s), panelAt(t, f)), s});
+    }
+    return make(x, y, w, h, 11, Gradient::linear(180.0f, std::move(stops)), true, t.cardEdge);
 }
 
 Box plate(float x, float y, float w, float h, const Tokens& t, bool large) {

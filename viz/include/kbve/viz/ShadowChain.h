@@ -6,6 +6,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "kbve/Engine.h"
@@ -15,7 +16,8 @@ namespace kbve::viz {
 
 /// Copies du moteur pour les vues : la voix d'entrée des dernières secondes, passée dans le moteur avec les
 /// valeurs enregistrées du preset et avec le réglage en cours. Le signal est gardé après chaque module : une
-/// vue montre ce qui entre dans son module et ce qui en sort, calculé par le code même du moteur.
+/// vue montre ce qui entre dans son module et ce qui en sort, calculé par le code même du moteur. La phase de la
+/// porteuse du modulateur en anneau est gardée aussi.
 ///
 /// - Un réglage qui change recalcule la voix concernée sur toute la voix gardée (au plus quatre fois par
 ///   seconde : un curseur qu'on tire ne fige pas l'affichage) ; seule la voix dont le réglage a changé est
@@ -57,6 +59,10 @@ public:
 
     double sampleRate() const noexcept { return sampleRate_; }
     long long received() const noexcept { return received_; }  ///< échantillons gardés
+    /// Échantillons reçus par push(), silences non gardés compris : la position dans le flux de la voix.
+    long long pushed() const noexcept { return pushed_; }
+    /// Position dans le flux (silences compris, comme pushed()) de l'échantillon gardé `index`.
+    long long streamIndex(long long index) const noexcept;
     /// Échantillons traités par les deux copies (le signal des deux voix est valable jusque-là).
     long long processed() const noexcept { return std::min(processed_[0], processed_[1]); }
     long long oldest() const noexcept;                           ///< plus ancien échantillon encore gardé
@@ -69,6 +75,9 @@ public:
     void copy(Which which, int stage, long long begin, std::size_t count, float* out) const noexcept;
     /// Fondamentale de la voix produite par le module de hauteur vers l'indice `index` (Hz ; 0 non voisée).
     float pitchHz(Which which, long long index) const noexcept;
+    /// Phase de la porteuse du modulateur en anneau à l'indice `index` (cycles, 0..1, celle que le moteur a multipliée
+    /// avec la voix) ; -1 si le module était coupé ou si rien n'a encore été calculé.
+    float carrierPhase(Which which, long long index) const noexcept;
 
     const EngineParams& params(Which which) const noexcept { return params_[which]; }
     /// Augmente à chaque recalcul complet de cette voix (repris) : les vues refont alors leurs mesures.
@@ -99,6 +108,7 @@ private:
         long long begin = 0, end = 0;
         std::vector<float> input;
         std::vector<float> stages[kStages];
+        std::vector<float> phase;  ///< phase de la porteuse
         Copy copy;
     };
 
@@ -118,7 +128,12 @@ private:
     bool active_ = false;
     std::vector<float> input_;
     std::vector<float> stages_[2][kStages];
+    std::vector<float> phase_[2];  ///< phase de la porteuse, même anneau
     long long received_ = 0, lastVoiced_ = -1;
+    long long pushed_ = 0;
+    /// Décalages entre le flux et la voix gardée, qui changent à chaque silence écarté : (premier indice gardé,
+    /// position dans le flux moins indice gardé), du plus ancien au plus récent.
+    std::vector<std::pair<long long, long long>> offsets_;
     long long processed_[2] = {0, 0};
 
     Copy copies_[2];

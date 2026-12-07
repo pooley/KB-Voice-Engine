@@ -3,9 +3,13 @@
 // Usage :
 //   kbve_vst3_snapshot "<paquet .vst3>" "<image.png>" [largeur hauteur échelle preset [options]]   la fenêtre du plugin
 //     options : module=<identifiant> (module ouvert), avance (mode avancé), sombre (thème du panneau),
-//               <réglage>=<valeur> (une retouche, dans l'unité du réglage : ringmod.mix=40)
+//               <réglage>=<valeur> (une retouche, dans l'unité du réglage : ringmod.mix=40), muet (sans voix : l'écran
+//               du modulateur en anneau attend la voix ; sinon il montre la voix de démonstration de la maquette),
+//               voix=<fichier.wav> (une vraie voix : son début, canaux mélangés, à sa fréquence d'échantillonnage),
+//               ralenti=<secondes> (l'écran a défilé autant de secondes)
 //   kbve_vst3_snapshot "<paquet .vst3>" "<image.png>" planche [échelle] [sans-grain]      la planche des matières
 //   kbve_vst3_snapshot "<paquet .vst3>" "<image.png>" commandes [échelle] [sans-grain]    la planche des commandes
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -22,6 +26,7 @@
 #include "Programs.h"
 #include "Texts.h"
 #include "VstguiCanvas.h"
+#include "WavFile.h"
 #include "kbve/ParameterValues.h"
 #include "kbve/Telemetry.h"
 #include "kbve/viz/Controls.h"
@@ -44,6 +49,20 @@ using namespace VSTGUI;
 namespace {
 
 namespace m = kbve::viz::material;
+
+/// La voix de démonstration de la maquette (fondamentale qui glisse autour de 150 Hz, huit harmoniques, syllabes à
+/// 4,2 par seconde), à l'instant `t` (secondes).
+float demoVoice(double t) {
+    constexpr double tau = 6.283185307179586;
+    const double phase = 150.0 * t - (45.0 / (tau * 0.23)) * std::cos(tau * 0.23 * t) - (18.0 / (tau * 1.3)) * std::cos(tau * 1.3 * t);
+    constexpr double harmonics[] = {1.0, 0.55, 0.42, 0.5, 0.33, 0.16, 0.12, 0.07};
+    constexpr double offsets[] = {0.0, 0.3, 0.55, 0.15, 0.7, 0.4, 0.85, 0.2};
+    const double syllable = 0.5 - 0.5 * std::cos(tau * 4.2 * t);
+    const double envelope = 0.3 + 0.7 * std::pow(syllable, 0.6);
+    double sum = 0.0;
+    for (int k = 0; k < 8; ++k) sum += harmonics[k] * std::sin(tau * ((k + 1) * phase + offsets[k]));
+    return static_cast<float>(0.2 * envelope * sum);
+}
 
 /// Écrit en PNG ce que `paint` dessine sur un contexte hors écran de `width` × `height` pixels logiques.
 template <typename Paint>
@@ -70,13 +89,21 @@ bool windowSnapshot(const char* path, int width, int height, double scale, const
     controller->initialize(nullptr);
     const int index = kbve::vst3::presetIndexOf(preset);
     if (index > 0) controller->setParamNormalized(kbve::vst3::kProgramId, kbve::vst3::presetNormalized(index));
-    bool dark = false;
+    bool dark = false, voice = true;
+    double slowSeconds = 0.0;
+    std::string voiceFile;
     for (const std::string& option : options) {
         const std::size_t equal = option.find('=');
         if (option == "avance") {
             controller->window.advanced = true;
         } else if (option == "sombre") {
             dark = true;
+        } else if (option == "muet") {
+            voice = false;
+        } else if (option.rfind("voix=", 0) == 0) {
+            voiceFile = option.substr(5);
+        } else if (option.rfind("ralenti=", 0) == 0) {
+            slowSeconds = std::atof(option.c_str() + 8);
         } else if (option.rfind("module=", 0) == 0) {
             for (int k = 0; k < kbve::kModuleCount; ++k)
                 if (option.substr(7) == kbve::kModules[k].id) controller->window.module = k;
@@ -94,7 +121,26 @@ bool windowSnapshot(const char* path, int width, int height, double scale, const
     }
     // Une voix qui passe : niveaux d'entrée et de sortie, comme les enverrait le traitement.
     kbve::vst3::MeasureReceiver& measures = controller->measures();
-    measures.sampleRate.store(44100.0);
+    // La voix d'entrée, pour la bande en direct et la chaîne d'ombre des écrans : celle d'un fichier (6 s au plus, une
+    // traversée de la bande), ou 1,4 s de la voix de démonstration de la maquette.
+    std::vector<float> samples;
+    double rate = 44100.0;
+    if (voice && !voiceFile.empty()) {
+        kbve::cli::AudioFile file;
+        std::string error;
+        if (!kbve::cli::readWav(voiceFile, file, error) || file.frames() == 0) {
+            std::fprintf(stderr, "Voix illisible : %s\n", error.c_str());
+            return false;
+        }
+        rate = file.sampleRate;
+        samples.assign(std::min<std::size_t>(file.frames(), static_cast<std::size_t>(kbve::viz::LiveBand::kSweepSeconds * rate)), 0.0f);
+        for (const auto& channel : file.channels)
+            for (std::size_t i = 0; i < samples.size(); ++i) samples[i] += channel[i] / static_cast<float>(file.channels.size());
+    } else if (voice) {
+        samples.resize(static_cast<std::size_t>(1.4 * rate));
+        for (std::size_t i = 0; i < samples.size(); ++i) samples[i] = demoVoice(static_cast<double>(i) / rate);
+    }
+    measures.sampleRate.store(rate);
     for (int k = 0; k < 40; ++k) {
         kbve::LevelFrame f;
         f.frames = 512;
@@ -112,7 +158,12 @@ bool windowSnapshot(const char* path, int width, int height, double scale, const
         measures.load.push({0.0004f, 512});  // 3,4 % d'un bloc de 11,6 ms
     }
     auto* view = new kbve::vst3::EngineView(CRect(0, 0, width, height), *controller);
+    // La voix, par paquets comme le tic de la vue les reçoit (la file du traitement n'en tiendrait pas 6 s).
+    for (std::size_t at = 0; at < samples.size(); at += 1024)
+        view->window().pushVoice(samples.data() + at, std::min<std::size_t>(1024, samples.size() - at));
     if (dark) view->window().setLight(false);
+    view->window().settle();  // les calculs de la chaîne d'ombre, finis avant l'image
+    for (double t = 0.0; t < slowSeconds - 1e-9; t += 1.0 / 30.0) view->window().animate(std::min(1.0 / 30.0, slowSeconds - t));
     const bool written = writePng(path, width, height, scale, [view](CDrawContext& context) { view->draw(&context); });
     view->forget();
     controller->terminate();
@@ -152,7 +203,7 @@ std::vector<kbve::viz::Box> boardBoxes() {
         const m::Tokens& t = k == 0 ? dark : light;
         const float x = k == 0 ? 16.0f : 388.0f, y = 180.0f;
         boxes.push_back(m::modulePanel(x, y, 356, 340, t));
-        boxes.push_back(m::card(x + 14, y + 14, 150, 96, t));
+        boxes.push_back(m::card(x + 14, y + 14, 150, 96, t, y, 340));
         boxes.push_back(m::plate(x + 178, y + 14, 164, 120, t, true));
         boxes.push_back(m::screen(x + 184, y + 20, 152, 108, true));
         boxes.push_back(m::screenGlass(x + 184, y + 20, 152, 108));
@@ -346,7 +397,7 @@ int main(int argc, char** argv) {
     if (argc < 3) {
         std::fprintf(stderr,
                      "Usage : kbve_vst3_snapshot <paquet .vst3> <image.png> [largeur hauteur échelle preset [options]]\n"
-                     "        options : module=<identifiant> avance sombre <réglage>=<valeur>\n"
+                     "        options : module=<identifiant> avance sombre <réglage>=<valeur> muet voix=<fichier.wav> ralenti=<secondes>\n"
                      "        kbve_vst3_snapshot <paquet .vst3> <image.png> planche [échelle] [sans-grain]\n"
                      "        kbve_vst3_snapshot <paquet .vst3> <image.png> commandes [échelle] [sans-grain]\n");
         return 2;
@@ -356,8 +407,8 @@ int main(int argc, char** argv) {
 
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);  // comme chez un hôte : les images de Windows (WIC) en ont besoin
     VSTGUI::init(GetModuleHandleW(nullptr));
-    // Les polices du paquet, comme dans le plugin (Resources\Fonts).
-    getPlatformFactory().asWin32Factory()->setResourceBasePath(std::string(argv[1]) + "\\Contents\\Resources\\");
+    // Les polices du paquet, par la fonction même du plugin, depuis le chemin de son binaire.
+    kbve::vst3::useBundleFonts(std::string(argv[1]) + "\\Contents\\x86_64-win\\KB Voice Engine.vst3");
     bool written;
     if (board || controls) {
         const double scale = argc > 4 ? std::atof(argv[4]) : 2.0;

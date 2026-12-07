@@ -19,12 +19,13 @@ double rmsDb(const float* x, std::size_t n) {
     return 10.0 * std::log10(sum / static_cast<double>(std::max<std::size_t>(1, n)) + 1e-20);
 }
 
-/// Passe `n` échantillons (n <= kBlock) dans le moteur et rend le signal après chaque module.
-void processBlock(Engine& engine, float* block, std::size_t n, float (&stage)[Engine::kStages][kBlock]) {
+/// Passe `n` échantillons (n <= kBlock) dans le moteur et rend le signal après chaque module, et la phase de la
+/// porteuse du modulateur en anneau.
+void processBlock(Engine& engine, float* block, std::size_t n, float (&stage)[Engine::kStages][kBlock], float (&phase)[kBlock]) {
     float* stagePointers[Engine::kStages];
     for (int s = 0; s < Engine::kStages; ++s) stagePointers[s] = stage[s];
     float* channels[1] = {block};
-    engine.processStages(channels, 1, static_cast<int>(n), stagePointers);
+    engine.processStages(channels, 1, static_cast<int>(n), stagePointers, phase);
 }
 }  // namespace
 
@@ -38,6 +39,7 @@ void ShadowChain::prepare(double sampleRate, double historySeconds) {
     input_.assign(capacity, 0.0f);
     for (auto& which : stages_)
         for (auto& stage : which) stage.assign(capacity, 0.0f);
+    for (auto& phase : phase_) phase.assign(capacity, -1.0f);
     pitchCapacity_ = capacity / static_cast<std::size_t>(Pitch::kHop) + 16;
     clear();
 }
@@ -45,6 +47,8 @@ void ShadowChain::prepare(double sampleRate, double historySeconds) {
 void ShadowChain::clear() {
     received_ = 0;
     lastVoiced_ = -1;
+    pushed_ = 0;
+    offsets_.clear();
     {
         std::lock_guard<std::mutex> lock(mutex_);
         ++epoch_;  // recalculs lancés avant : ignorés à leur reprise
@@ -133,6 +137,12 @@ long long ShadowChain::oldest() const noexcept {
     return std::max(0LL, received_ - static_cast<long long>(input_.size()));
 }
 
+long long ShadowChain::streamIndex(long long index) const noexcept {
+    for (auto it = offsets_.rbegin(); it != offsets_.rend(); ++it)
+        if (it->first <= index) return index + it->second;
+    return offsets_.empty() ? index : index + offsets_.front().second;
+}
+
 bool ShadowChain::paused() const noexcept {
     return lastVoiced_ >= 0 && static_cast<double>(received_ - lastVoiced_) > kPauseSeconds * sampleRate_;
 }
@@ -142,11 +152,17 @@ void ShadowChain::push(const float* samples, std::size_t count) {
     for (std::size_t start = 0; start < count; start += kVoiceBlock) {
         const std::size_t n = std::min(kVoiceBlock, count - start);
         const bool voiced = rmsDb(samples + start, n) > kVoiceDb;
-        if (paused() && !voiced) continue;  // le silence effacerait la dernière phrase
+        if (paused() && !voiced) {  // le silence effacerait la dernière phrase
+            pushed_ += static_cast<long long>(n);
+            continue;
+        }
+        if (offsets_.empty() || offsets_.back().second != pushed_ - received_) offsets_.emplace_back(received_, pushed_ - received_);
         for (std::size_t i = 0; i < n; ++i) input_[ring(received_ + static_cast<long long>(i))] = samples[start + i];
         received_ += static_cast<long long>(n);
+        pushed_ += static_cast<long long>(n);
         if (voiced) lastVoiced_ = received_;
     }
+    while (offsets_.size() > 1 && offsets_[1].first <= oldest()) offsets_.erase(offsets_.begin());
     if (!active_) return;
     for (int w = 0; w < 2; ++w)
         if (copies_[w].engine) processUpTo(w, received_);
@@ -213,13 +229,16 @@ void ShadowChain::compute(Job& job) {
     newEngine(job.copy, job.sampleRate);
     const auto length = static_cast<std::size_t>(job.end - job.begin);
     for (auto& s : job.stages) s.resize(length);
+    job.phase.resize(length);
     float block[kBlock];
     float stage[kStages][kBlock];
+    float phase[kBlock];
     for (std::size_t at = 0; at < length; at += kBlock) {
         const std::size_t n = std::min(kBlock, length - at);
         std::copy(job.input.begin() + static_cast<std::ptrdiff_t>(at), job.input.begin() + static_cast<std::ptrdiff_t>(at + n), block);
-        processBlock(*job.copy.engine, block, n, stage);
+        processBlock(*job.copy.engine, block, n, stage, phase);
         for (int s = 0; s < kStages; ++s) std::copy(stage[s], stage[s] + n, job.stages[s].begin() + static_cast<std::ptrdiff_t>(at));
+        std::copy(phase, phase + n, job.phase.begin() + static_cast<std::ptrdiff_t>(at));
         drainPitch(job.copy);
     }
 }
@@ -266,9 +285,11 @@ void ShadowChain::adopt(int which) {
         // puis il rattrape la voix arrivée pendant le calcul.
         std::swap(copies_[which], job.copy);
         job.copy.engine.reset();  // l'ancienne copie ne sert plus
-        for (long long i = std::max(job.begin, oldest()); i < job.end; ++i)
-            for (int s = 0; s < kStages; ++s)
-                stages_[which][s][ring(i)] = job.stages[s][static_cast<std::size_t>(i - job.begin)];
+        for (long long i = std::max(job.begin, oldest()); i < job.end; ++i) {
+            const auto k = static_cast<std::size_t>(i - job.begin);
+            for (int s = 0; s < kStages; ++s) stages_[which][s][ring(i)] = job.stages[s][k];
+            phase_[which][ring(i)] = job.phase[k];
+        }
         processed_[which] = job.end;
         ++generation_[which];
         if (active_) processUpTo(which, received_);
@@ -287,12 +308,14 @@ void ShadowChain::processUpTo(int which, long long end) {
     }
     float block[kBlock];
     float stage[kStages][kBlock];
+    float phase[kBlock];
     for (long long at = processed_[which]; at < end; at += static_cast<long long>(kBlock)) {
         const auto n = static_cast<std::size_t>(std::min<long long>(static_cast<long long>(kBlock), end - at));
         for (std::size_t i = 0; i < n; ++i) block[i] = input_[ring(at + static_cast<long long>(i))];
-        processBlock(*copy.engine, block, n, stage);
+        processBlock(*copy.engine, block, n, stage, phase);
         for (int s = 0; s < kStages; ++s)
             for (std::size_t i = 0; i < n; ++i) stages_[which][s][ring(at + static_cast<long long>(i))] = stage[s][i];
+        for (std::size_t i = 0; i < n; ++i) phase_[which][ring(at + static_cast<long long>(i))] = phase[i];
         drainPitch(copy);
     }
     processed_[which] = end;
@@ -305,6 +328,11 @@ float ShadowChain::at(Which which, int stage, long long index) const noexcept {
 
 void ShadowChain::copy(Which which, int stage, long long begin, std::size_t count, float* out) const noexcept {
     for (std::size_t i = 0; i < count; ++i) out[i] = at(which, stage, begin + static_cast<long long>(i));
+}
+
+float ShadowChain::carrierPhase(Which which, long long index) const noexcept {
+    if (phase_[which].empty() || index < oldest() || index >= processed_[which]) return -1.0f;
+    return phase_[which][ring(index)];
 }
 
 float ShadowChain::pitchHz(Which which, long long index) const noexcept {

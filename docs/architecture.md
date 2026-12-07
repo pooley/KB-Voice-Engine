@@ -108,7 +108,12 @@ lents et continus, et figés si le système demande moins d'animations.
 
 Les pièces de la fenêtre (`Chrome.h` : touche, afficheur du preset, module de la chaîne, barre de défilement) suivent
 le même contrat, avec leurs icônes (`Icons.h` : les tracés SVG de la maquette et le monogramme, lus et peints sans
-bibliothèque). La composition de la fenêtre, propre au plugin, est dans `vst3/src/PluginWindow.h`.
+bibliothèque). La composition de la fenêtre, propre au plugin, est dans `vst3/src/PluginWindow.h`. L'écran du
+modulateur en anneau y montre, en haut, la voix reçue en direct (`LiveBand.h` : le niveau de chaque tranche de 10 ms,
+écrit par un curseur qui balaie la bande sans la faire défiler), et en dessous la voix réelle au ralenti
+(`RingScope.h`) : un extrait du son le plus récent pris dans la chaîne d'ombre à l'entrée du module, repéré sur la
+bande, la porteuse dont le moteur a noté la phase, et le résultat recalculé avec les formules du module (porteuse,
+passe-haut), égal à sa sortie gauche.
 
 Quand une vue dessine une formule d'un module (la courbe de la saturation, la porteuse du modulateur en anneau, les
 niveaux du bitcrusher, la durée des résonances, le temps de l'écho, la bande des sifflantes du de-esser), elle appelle
@@ -117,9 +122,12 @@ s'écarter du son.
 
 La chaîne d'ombre (`ShadowChain.h`) garde les dernières secondes de la voix d'entrée et les passe dans deux copies du
 moteur : l'une avec les valeurs enregistrées du preset, l'autre avec le réglage en cours. Le signal est gardé après
-chaque module : une vue montre ce qui entre dans son module et ce qui en sort, calculé par le code même du moteur.
-Dans OBS, ces recalculs tournent dans un fil de travail, pour ne jamais figer l'interface. Le résultat est le même,
-au bit près, que s'ils étaient faits sur place.
+chaque module : une vue montre ce qui entre dans son module et ce qui en sort, calculé par le code même du moteur. La
+phase de la porteuse du modulateur en anneau est gardée aussi (`Engine::processStages` la demande au module,
+`RingModulator::setPhaseTap`, sans effet sur le son). Elle écarte le silence après une seconde de voix tue, et sait
+replacer chaque échantillon gardé dans le flux reçu (`streamIndex`) : c'est ce qui place sur la bande en direct le
+repère d'un extrait. Dans OBS et dans le plugin, ces recalculs tournent dans un fil de travail, pour ne jamais figer
+l'interface. Le résultat est le même, au bit près, que s'ils étaient faits sur place.
 
 ## Tests
 
@@ -130,7 +138,8 @@ au bit près, que s'ils étaient faits sur place.
   - le moteur à 48 kHz et en 6 canaux ;
   - les entrées invalides ;
   - les modules coupés puis rallumés en pleine voix ;
-  - les vues et la chaîne d'ombre ;
+  - les vues et la chaîne d'ombre (dont l'écran du modulateur en anneau : résultat égal au module, ralenti, fondus ;
+    sa bande en direct : curseur sans à-coups, arrêt avec le son, figée page par page) ;
   - les commandes (gestes de la souris et du clavier, focus, bulles d'aide, rien à redessiner au repos) ;
   - le moteur des matières (aires exactes, ombres, dégradés, grain conforme à celui du navigateur).
 - **Empreintes du son** : `tests/golden_presets.inc` garde une empreinte de la sortie des 30 presets d'usine, à

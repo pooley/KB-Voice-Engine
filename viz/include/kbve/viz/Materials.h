@@ -24,7 +24,7 @@ struct Tokens {
     Rgba drop, capDrop;            ///< ombres portées d'un socle, d'une calotte
     Rgba panelTop, panelBottom;    ///< panneau du module
     std::vector<Shadow> panelEdge;
-    Rgba cardTop, cardBottom;      ///< carte posée sur le panneau
+    Rgba cardTop, cardBottom;      ///< matière d'une carte, posée sur le panneau (pleine, ou un voile translucide)
     std::vector<Shadow> cardEdge;
     Rgba keyTop, keyBottom;        ///< faces des touches
     std::vector<Shadow> keyEdge, keyDown;
@@ -59,8 +59,10 @@ inline constexpr Rgba kWellInk{174.0f / 255.0f, 179.0f / 255.0f, 189.0f / 255.0f
 Box frame(float w, float h);
 /// Panneau du module (rayon 14) : la grande surface claire (ou sombre) sous les réglages.
 Box modulePanel(float x, float y, float w, float h, const Tokens& t);
-/// Carte posée sur le panneau (rayon 11) : un groupe de réglages.
-Box card(float x, float y, float w, float h, const Tokens& t);
+/// Carte posée sur le panneau (rayon 11) : un groupe de réglages. `panelY`, `panelH` : le panneau dessous (mêmes
+/// coordonnées). Opaque et grainée dans les deux thèmes, comme le panneau (la texture est uniforme) ; sa couleur est sa
+/// matière posée sur le panneau à sa hauteur : la couleur pleine du thème clair, le voile translucide du thème sombre.
+Box card(float x, float y, float w, float h, const Tokens& t, float panelY, float panelH);
 
 /// Socle en relief d'un écran ou d'un vu-mètre : `large` pour l'écran du module (rayon 14), sinon le socle d'une
 /// forme ou d'un vu-mètre (rayon 11).

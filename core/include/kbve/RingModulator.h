@@ -56,6 +56,14 @@ public:
     /// Phase de la porteuse au premier échantillon après reset(), en cycles (pour les comparaisons).
     void setStartPhase(double cycles) noexcept;
 
+    /// Pour les vues : la phase de la porteuse (cycles, 0..1, sans le déphasage stéréo) de chaque échantillon du bloc
+    /// traité est écrite dans `tap` ; -1 quand le module est coupé (il ne calcule pas). nullptr : rien n'est écrit.
+    /// Sans effet sur le son.
+    void setPhaseTap(float* tap) noexcept { phaseTap_ = tap; }
+
+    /// Le passe-haut appliqué au signal modulé (Butterworth d'ordre 2 à 15 Hz), à cette fréquence d'échantillonnage.
+    static void designHighPass(Biquad& highPass, double sampleRate) noexcept;
+
     void prepare(const ProcessSpec& spec) override;
     void reset() noexcept override;
     void process(float* const* channels, int numChannels, int numFrames) noexcept override;
@@ -71,6 +79,7 @@ private:
     SmoothedValue frequency_, bias_, rectify_, spread_, mix_;
     std::vector<Biquad> highPasses_;  ///< un par canal
     const float* pitchBus_ = nullptr;
+    float* phaseTap_ = nullptr;
 };
 
 }  // namespace kbve

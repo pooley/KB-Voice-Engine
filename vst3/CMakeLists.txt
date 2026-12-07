@@ -141,7 +141,8 @@ add_test(NAME kbve_vst3_host COMMAND kbve_vst3_host_tests "${_kbve_package}")
 # dessinées hors écran avec les polices du paquet (Windows) : pour les regarder ; ctest vérifie qu'elles se dessinent
 # (les planches à une densité d'écran de 150 %).
 if(WIN32)
-  add_executable(kbve_vst3_snapshot tests/snapshot.cpp tests/module_handle.cpp)
+  add_executable(kbve_vst3_snapshot tests/snapshot.cpp tests/module_handle.cpp ${PROJECT_SOURCE_DIR}/cli/src/WavFile.cpp)
+  target_include_directories(kbve_vst3_snapshot PRIVATE ${PROJECT_SOURCE_DIR}/cli/src)  # voix=<fichier.wav>
   target_link_libraries(kbve_vst3_snapshot PRIVATE kbve_vst3_impl)
   set_source_files_properties(tests/snapshot.cpp PROPERTIES COMPILE_OPTIONS "${_kbve_strict}")
   add_dependencies(kbve_vst3_snapshot kbve_vst3)

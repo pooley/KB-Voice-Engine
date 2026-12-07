@@ -12,7 +12,11 @@
 // - Version 0.3 : le moteur des matières (formes, ombres, dégradés, grain conforme à la maquette ; anneaux coniques,
 //   rotation, flou, ombre d'un calque, découpe, filtres de couleur), les matières du kit d'interface, et ses
 //   commandes menées par des événements simulés (glisser, réglage fin, double-clic, molette, clavier, saisie,
-//   tabulation, interrupteurs, sélecteur, curseur, notes, vu-mètre, bulles, commandes cachées).
+//   tabulation, interrupteurs, sélecteur, curseur, notes, vu-mètre, bulles, commandes cachées) ; l'écran du
+//   modulateur en anneau (phase de la porteuse notée par le moteur sans changer le son, résultat égal au module,
+//   ralenti, arrêt sur image, fondu entre deux extraits, recalcul qui garde la phase) ; sa bande en direct (tranches
+//   de la voix reçue, curseur qui suit le son sans à-coups et s'arrête avec lui, figée page par page, repère d'un
+//   passage) et la place, dans le flux de la voix, des échantillons que la chaîne d'ombre garde.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -25,17 +29,20 @@
 #include "kbve/Engine.h"
 #include "kbve/Modules.h"
 #include "kbve/Presets.h"
+#include "kbve/RingModulator.h"
 #include "kbve/Telemetry.h"
 #include "kbve/viz/Chrome.h"
 #include "kbve/viz/Controls.h"
 #include "kbve/viz/Events.h"
 #include "kbve/viz/Icons.h"
+#include "kbve/viz/LiveBand.h"
 #include "kbve/viz/Materials.h"
 #include "kbve/viz/ModuleViews.h"
 #include "kbve/viz/PerformanceView.h"
 #include "kbve/viz/PitchView.h"
 #include "kbve/viz/PresetView.h"
 #include "kbve/viz/Raster.h"
+#include "kbve/viz/RingScope.h"
 #include "kbve/viz/ShadowChain.h"
 #include "kbve/viz/SpectrumView.h"
 
@@ -1886,6 +1893,299 @@ void testChrome() {
     }
 }
 
+void testCarrierPhase() {
+    // La phase de la porteuse notée pour les vues : sans effet sur le son, elle avance de f / fe à chaque échantillon,
+    // -1 quand le module est coupé ; la chaîne d'ombre garde exactement celle du moteur.
+    kbve::EngineParams params;
+    params.ringModulatorEnabled = true;
+    params.ringModulator.trackRatio = 0.0;
+    params.ringModulator.frequencyHz = 70.0;
+    const std::vector<float> input = voice(static_cast<int>(1.0 * kRate));
+    const auto render = [&](const kbve::EngineParams& p, std::vector<float>* phase) {
+        kbve::Engine engine;
+        engine.setParams(p);
+        engine.prepare({kRate, 480, 1});
+        std::vector<float> out = input;
+        std::vector<std::vector<float>> stages(kbve::Engine::kStages, std::vector<float>(input.size()));
+        float* s[kbve::Engine::kStages];
+        for (int k = 0; k < kbve::Engine::kStages; ++k) s[k] = stages[static_cast<std::size_t>(k)].data();
+        float* channels[1] = {out.data()};
+        if (phase != nullptr) phase->assign(input.size(), 0.0f);
+        engine.processStages(channels, 1, static_cast<int>(out.size()), s, phase != nullptr ? phase->data() : nullptr);
+        return out;
+    };
+    std::vector<float> phase;
+    const std::vector<float> plain = render(params, nullptr), tapped = render(params, &phase);
+    CHECK(std::memcmp(plain.data(), tapped.data(), plain.size() * sizeof(float)) == 0);
+    bool steady = phase[0] == 0.0f;  // la porteuse part de sa phase de départ (0)
+    for (std::size_t i = 1; i < phase.size(); ++i) {
+        double step = static_cast<double>(phase[i]) - phase[i - 1];
+        step -= std::floor(step);
+        steady = steady && std::fabs(step - 70.0 / kRate) < 1e-6;
+    }
+    CHECK(steady);
+
+    kbve::EngineParams off = params;
+    off.ringModulatorEnabled = false;
+    std::vector<float> offPhase;
+    render(off, &offPhase);
+    CHECK(std::all_of(offPhase.begin(), offPhase.end(), [](float p) { return p == -1.0f; }));
+
+    using kbve::viz::ShadowChain;
+    ShadowChain chain;
+    chain.prepare(kRate);
+    CHECK(chain.carrierPhase(ShadowChain::Current, 0) == -1.0f);  // rien de calculé
+    chain.setActive(true);
+    chain.setSettings(params, off);
+    for (std::size_t start = 0; start < input.size(); start += 1470)
+        chain.push(input.data() + start, std::min<std::size_t>(1470, input.size() - start));
+    chain.update(1.0);
+    bool same = true, initialOff = true;
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        same = same && chain.carrierPhase(ShadowChain::Current, static_cast<long long>(i)) == phase[i];
+        initialOff = initialOff && chain.carrierPhase(ShadowChain::Initial, static_cast<long long>(i)) == -1.0f;
+    }
+    CHECK(same && initialOff);
+    CHECK(chain.carrierPhase(ShadowChain::Current, static_cast<long long>(input.size())) == -1.0f);  // pas encore reçu
+}
+
+void testRingScope() {
+    // L'écran du modulateur en anneau : un extrait de la dernière phrase, la porteuse du moteur, et un résultat égal à
+    // la sortie gauche du module ; défilement au ralenti, arrêt sur image, fondu entre deux extraits (jamais deux
+    // passages sans rapport à la suite, à l'écran), recalcul qui garde la phase au milieu de l'écran.
+    using kbve::viz::RingScope;
+    using kbve::viz::ShadowChain;
+    kbve::EngineParams params;
+    params.ringModulatorEnabled = true;
+    params.ringModulator.trackRatio = 0.0;
+    params.ringModulator.frequencyHz = 70.0;
+    params.ringModulator.spread = 0.3;
+    const std::vector<float> input = voice(static_cast<int>(2.0 * kRate));
+    ShadowChain chain;
+    chain.prepare(kRate);
+    chain.setActive(true);
+    chain.setSettings(params, params);
+
+    RingScope scope;
+    scope.prepare(kRate);
+    CHECK(!scope.update(chain, params, 0.1, false) && !scope.hasVoice() && scope.shownIndex() == -1);  // en attente
+
+    for (std::size_t start = 0; start < input.size(); start += 1470)
+        chain.push(input.data() + start, std::min<std::size_t>(1470, input.size() - start));
+    chain.update(1.0);
+    CHECK(scope.update(chain, params, 0.0, false));
+    CHECK(scope.hasVoice() && scope.opacity() == 0.0);  // il apparaît en fondu
+    CHECK(std::fabs(scope.carrierHz() - 70.0) < 0.01);
+    const long long shown = scope.shownIndex();
+    CHECK(shown >= chain.lastVoiced() - static_cast<long long>(1.5 * kRate) && shown < chain.processed());
+
+    // Le résultat est la sortie gauche du module (porteuse en avance de l'écart stéréo), à l'entrée du module près.
+    const int stage = kbve::stageOf("ringmod") - 1;
+    std::vector<float> left(static_cast<std::size_t>(chain.processed())), right;
+    for (std::size_t i = 0; i < left.size(); ++i) left[i] = chain.at(ShadowChain::Current, stage, static_cast<long long>(i));
+    right = left;
+    kbve::RingModulator ring;
+    ring.setParams(params.ringModulator);
+    ring.prepare({kRate, static_cast<int>(left.size()), 2});
+    float* lr[2] = {left.data(), right.data()};
+    ring.process(lr, 2, static_cast<int>(left.size()));
+    const auto window = static_cast<long long>(std::lround(RingScope::kWindowSeconds * kRate));
+    double worst = 0.0;
+    for (long long i = shown; i < shown + window; ++i)
+        worst = std::max(worst, static_cast<double>(std::fabs(scope.resultAt(i) - left[static_cast<std::size_t>(i)])));
+    CHECK(worst < 2e-3);
+
+    // Au ralenti ×1/100 : une seconde à l'écran, 10 ms de son ; figé, rien ne bouge.
+    scope.update(chain, params, 1.0, false);
+    CHECK(scope.shownIndex() - shown == static_cast<long long>(kRate / RingScope::kSlowdown));
+    CHECK(scope.opacity() == 1.0);
+    const long long moved = scope.shownIndex();
+    scope.update(chain, params, 1.0, true);
+    CHECK(scope.shownIndex() == moved && !scope.update(chain, params, 1.0, true));
+
+    // La forme de la porteuse change : le résultat suit aussitôt, sans attendre la chaîne d'ombre.
+    const long long probe = moved + window / 3;
+    const float before = scope.resultAt(probe);
+    kbve::EngineParams biased = params;
+    biased.ringModulator.bias = 0.6;
+    CHECK(scope.update(chain, biased, 0.0, true) && scope.resultAt(probe) != before);
+
+    // Une autre fréquence : la chaîne recalcule, l'extrait est relu au même endroit, la phase du milieu de l'écran
+    // est gardée.
+    kbve::EngineParams faster = biased;
+    faster.ringModulator.frequencyHz = 90.0;
+    const long long middle = scope.shownIndex() + window / 2;
+    const double phaseMiddle = scope.carrierPhaseAt(middle);
+    chain.setSettings(faster, params);
+    chain.update(1.0);
+    CHECK(scope.update(chain, faster, 0.0, true));
+    CHECK(scope.shownIndex() == moved && std::fabs(scope.carrierHz() - 90.0) < 0.01);
+    CHECK(std::fabs(scope.carrierPhaseAt(middle) - phaseMiddle) < 1e-9);
+
+    // Module coupé : la voix passe telle quelle, la porteuse est reconstituée à la fréquence réglée.
+    kbve::EngineParams off = faster;
+    off.ringModulatorEnabled = false;
+    chain.setSettings(off, params);
+    chain.update(1.0);
+    scope.update(chain, off, 0.0, true);
+    CHECK(std::fabs(scope.carrierHz() - 90.0) < 0.01);
+    CHECK(scope.resultAt(probe) == chain.at(ShadowChain::Current, stage, probe));
+
+    // Au fil des secondes : l'extrait s'efface, un autre apparaît ; il ne change que courbes effacées.
+    chain.setSettings(params, params);
+    chain.update(1.0);
+    scope.update(chain, params, 0.0, false);
+    bool calm = true, faded = false, replaced = false;
+    long long last = scope.shownIndex();
+    double lastOpacity = scope.opacity();
+    for (int frame = 0; frame < 30 * 16; ++frame) {
+        scope.update(chain, params, 1.0 / 30.0, false);
+        const long long index = scope.shownIndex();
+        const long long step = index - last;
+        if (step < 0 || step > 20) {  // un autre extrait (ou le même, repris au début) : il arrive effacé
+            replaced = true;
+            calm = calm && lastOpacity < 0.1 && scope.opacity() == 0.0;
+        }
+        faded = faded || scope.opacity() < 1.0;
+        last = index;
+        lastOpacity = scope.opacity();
+    }
+    CHECK(calm && faded && replaced);
+
+    // Le dessin : deux plans, leurs noms, rien de non fini ; sans voix, seulement les repères.
+    RecordingCanvas canvas;
+    scope.draw(canvas, {10.0f, 20.0f, 460.0f, 300.0f}, RingScope::Labels{}, false);
+    CHECK(canvas.polylines >= 4 && canvas.finite && canvas.drew("RESULT") && canvas.drew("RIGHT DASHED"));
+    RecordingCanvas dimmed;
+    scope.draw(dimmed, {0.0f, 0.0f, 120.0f, 40.0f}, RingScope::Labels{}, true);
+    CHECK(dimmed.finite);
+    RingScope empty;
+    empty.prepare(kRate);
+    RecordingCanvas waiting;
+    empty.draw(waiting, {0.0f, 0.0f, 300.0f, 200.0f}, RingScope::Labels{}, false);
+    CHECK(waiting.polylines == 0 && waiting.lines == 3 && waiting.texts == 0);
+    for (const double rectify : {-1.0, 0.0, 1.0}) {
+        kbve::RingModulatorParams shape = params.ringModulator;
+        shape.rectify = rectify;
+        shape.bias = 1.0;
+        RecordingCanvas small;
+        RingScope::drawShape(small, {0.0f, 0.0f, 10.0f, 8.0f}, shape, rectify > 0.0);
+        CHECK(small.finite && small.polylines > 0);
+    }
+}
+
+void testStreamIndex() {
+    // La chaîne d'ombre écarte le silence après une seconde de voix tue ; elle sait où chaque échantillon gardé se
+    // trouve dans le flux reçu (celui de la bande en direct).
+    kbve::viz::ShadowChain chain;
+    chain.prepare(kRate);
+    std::vector<float> tone(static_cast<std::size_t>(1.5 * kRate)), silence(static_cast<std::size_t>(3.0 * kRate), 0.0f);
+    for (std::size_t i = 0; i < tone.size(); ++i) tone[i] = static_cast<float>(0.3 * std::sin(2.0 * kPi * 220.0 * static_cast<double>(i) / kRate));
+    chain.push(tone.data(), tone.size());
+    CHECK(chain.pushed() == chain.received() && chain.streamIndex(1000) == 1000);
+    chain.push(silence.data(), silence.size());
+    const long long kept = chain.received();
+    const auto before = static_cast<long long>(tone.size() + silence.size());
+    CHECK(chain.pushed() == before && kept < before && kept > static_cast<long long>(tone.size()));
+    chain.push(tone.data(), tone.size());
+    CHECK(chain.pushed() == before + static_cast<long long>(tone.size()) && chain.received() == kept + static_cast<long long>(tone.size()));
+    // La voix revenue est à sa place dans le flux ; le silence gardé avant aussi.
+    CHECK(chain.streamIndex(kept) == before && chain.streamIndex(kept + 500) == before + 500);
+    CHECK(chain.streamIndex(kept - 1) == kept - 1);
+    chain.clear();
+    CHECK(chain.pushed() == 0 && chain.streamIndex(10) == 10);
+}
+
+void testLiveBand() {
+    using kbve::viz::LiveBand;
+    LiveBand band;
+    band.prepare(kRate);
+    CHECK(!band.update(1.0 / 30.0, false) && band.cursor() < 0.0);  // rien reçu, rien à dessiner
+
+    // Une sinusoïde de crête 0,5, par paquets.
+    long long pushed = 0;
+    double phase = 0.0;
+    float amplitude = 0.5f;
+    std::vector<float> block;
+    const auto feed = [&](long long count) {
+        block.resize(static_cast<std::size_t>(count));
+        for (float& x : block) {
+            x = amplitude * static_cast<float>(std::sin(phase));
+            phase += 2.0 * kPi * 200.0 / kRate;
+        }
+        pushed += count;
+        band.push(block.data(), block.size(), pushed);
+    };
+    for (int k = 0; k < 172; ++k) feed(512);  // 2 s
+
+    // Premier son : le curseur se place en retrait du son reçu ; les tranches derrière lui sont écrites.
+    CHECK(band.update(1.0 / 30.0, false));
+    CHECK(std::fabs(band.cursor() - (static_cast<double>(pushed) - LiveBand::kLagSeconds * kRate)) < 1.0);
+    float peak = 0.0f, rms = 0.0f;
+    CHECK(band.sliceAt(std::llround(1.0 * kRate), peak, rms) && std::fabs(peak - 0.5f) < 0.01f && std::fabs(rms - 0.3536f) < 0.01f);
+    CHECK(!band.sliceAt(pushed - 10, peak, rms));  // devant le curseur : pas encore écrit
+
+    // Au fil du son, qui arrive par gros paquets (4096 échantillons, un toutes les 2 à 3 images) : le curseur avance à
+    // chaque image d'à peu près le son d'une image, sans à-coups, jamais au-delà du son reçu.
+    const double frame = kRate / 30.0;
+    double clock = 0.0, last = band.cursor(), minStep = 1e9, maxStep = 0.0;
+    bool behind = true;
+    for (int k = 0; k < 150; ++k) {
+        clock += 1.0 / 30.0;
+        while (pushed + 4096 <= std::llround((2.0 + clock) * kRate)) feed(4096);
+        band.update(1.0 / 30.0, false);
+        minStep = std::min(minStep, band.cursor() - last);
+        maxStep = std::max(maxStep, band.cursor() - last);
+        last = band.cursor();
+        behind = behind && band.cursor() <= static_cast<double>(pushed);
+    }
+    CHECK(behind && minStep > 0.4 * frame && maxStep < 1.6 * frame);
+    CHECK(static_cast<double>(pushed) - band.cursor() < 0.25 * kRate);
+
+    // Ce qui est montré : la dernière traversée, moins l'espace vide devant le curseur.
+    CHECK(band.sliceAt(std::llround(band.cursor() - 5.7 * kRate), peak, rms));
+    CHECK(!band.sliceAt(std::llround(band.cursor() - 5.9 * kRate), peak, rms));
+
+    // Le repère d'un passage : à sa place dans la traversée ; rien pour ce qui n'est pas encore écrit.
+    const kbve::viz::Rect area{10.0f, 20.0f, 600.0f, 60.0f};
+    const double sweep = LiveBand::kSweepSeconds * kRate;
+    const long long recent = std::llround(band.cursor() - 1.0 * kRate);
+    float x0 = 0.0f, x1 = 0.0f;
+    CHECK(band.span(recent, recent + 1411, area, x0, x1) && x0 >= area.x && x1 <= area.x + area.w && x1 > x0);
+    CHECK(std::fabs(x0 - (area.x + area.w * static_cast<float>(std::fmod(static_cast<double>(recent), sweep) / sweep))) < 0.01f);
+    CHECK(!band.span(std::llround(band.cursor()) + 100, std::llround(band.cursor()) + 1000, area, x0, x1));
+    RecordingCanvas canvas(800.0f, 200.0f);
+    band.draw(canvas, area, "IN");
+    band.drawMarker(canvas, area, recent, recent + 1411, 1.0f);
+    CHECK(canvas.finite && canvas.polygons >= 3 && canvas.drew("IN"));
+
+    // Lecture arrêtée : le curseur rejoint le son reçu, puis plus rien n'est redessiné.
+    int moving = 0;
+    for (int k = 0; k < 60; ++k) moving += band.update(1.0 / 30.0, false) ? 1 : 0;
+    CHECK(band.cursor() == static_cast<double>(pushed) && moving > 0 && moving < 20);
+    CHECK(!band.update(1.0 / 30.0, false));
+
+    // Un silence s'écrit à plat (sous le bas de l'échelle).
+    amplitude = 0.0f;
+    for (int k = 0; k < 20; ++k) feed(512);
+    band.update(1.0, false);
+    CHECK(band.sliceAt(pushed - std::llround(0.15 * kRate), peak, rms) && peak == 0.0f && rms == 0.0f);
+
+    // Figé : la dernière traversée complète, entière, remplacée d'un coup à la fin de la suivante.
+    CHECK(band.update(1.0 / 30.0, true));
+    const double page = band.cursor();
+    CHECK(std::fmod(page, sweep) == 0.0 && page <= static_cast<double>(pushed) && static_cast<double>(pushed) - page < sweep);
+    CHECK(band.sliceAt(std::llround(page - 5.95 * kRate), peak, rms) && !band.sliceAt(std::llround(page) + 10, peak, rms));
+    CHECK(!band.update(1.0 / 30.0, true));
+    while (static_cast<double>(pushed) < page + sweep) feed(1024);
+    CHECK(band.update(1.0 / 30.0, true) && band.cursor() == page + sweep);
+    RecordingCanvas frozen(800.0f, 200.0f);
+    band.draw(frozen, area, "IN");
+    CHECK(frozen.finite && frozen.lines == 1);  // la ligne du milieu, pas de curseur
+    // De retour : le curseur repart en retrait du son reçu.
+    CHECK(band.update(1.0 / 30.0, false) && std::fabs(band.cursor() - (static_cast<double>(pushed) - LiveBand::kLagSeconds * kRate)) < 1.0);
+}
+
 int main() {
     testIcons();
     testChrome();
@@ -1899,6 +2199,10 @@ int main() {
     testExplain();
     testStages();
     testShadowChainBackground();
+    testCarrierPhase();
+    testRingScope();
+    testStreamIndex();
+    testLiveBand();
     testSpectrum();
     testModuleViews();
     testPauseKeepsLastPhrase();

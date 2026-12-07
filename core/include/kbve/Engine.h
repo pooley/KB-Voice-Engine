@@ -47,7 +47,7 @@ public:
         if (levelTelemetry_ != nullptr)
             measure(channels, numChannels, numFrames, level.inputPeak, level.inputSquares, level.inputSidePeak,
                     level.inputSideSquares);
-        run(channels, numChannels, numFrames, nullptr);
+        run(channels, numChannels, numFrames, nullptr, nullptr);
         if (levelTelemetry_ != nullptr) {
             measure(channels, numChannels, numFrames, level.outputPeak, level.outputSquares, level.outputSidePeak,
                     level.outputSideSquares);
@@ -66,11 +66,14 @@ public:
     const char* chainModule(int k) const noexcept { return chain_.moduleId(static_cast<std::size_t>(k)); }
 
     /// Comme process(), en recopiant le premier canal après chaque module : stages[k] reçoit la sortie du module
-    /// stageModule(k). Pour les vues, qui montrent ce qui entre dans un module et ce qui en sort.
-    void processStages(float* const* channels, int numChannels, int numFrames, float* const* stages) noexcept {
+    /// stageModule(k). Pour les vues, qui montrent ce qui entre dans un module et ce qui en sort. `carrierPhase`
+    /// (facultatif, numFrames valeurs) : la phase de la porteuse du modulateur en anneau à chaque échantillon (voir
+    /// RingModulator::setPhaseTap).
+    void processStages(float* const* channels, int numChannels, int numFrames, float* const* stages,
+                       float* carrierPhase = nullptr) noexcept {
         if (!prepared_) return;
         sanitize(channels, numChannels, numFrames);
-        run(channels, numChannels, numFrames, stages);
+        run(channels, numChannels, numFrames, stages, carrierPhase);
     }
 
     /// Entrée assainie, en place : un échantillon non fini (NaN) devient 0, un échantillon au-delà de ±kMaxSample (dont
@@ -112,7 +115,7 @@ private:
     /// La chaîne, puis le mélange avec la voix d'origine et le volume (MasterParams). La voix d'origine est
     /// toujours gardée (retardée de la latence de la chaîne) : passer d'un dosage à l'autre ne fait pas de clic.
     /// Dosage complet et volume à 0 dB : la sortie de la chaîne passe telle quelle.
-    void run(float* const* channels, int numChannels, int numFrames, float* const* stages) noexcept;
+    void run(float* const* channels, int numChannels, int numFrames, float* const* stages, float* carrierPhase) noexcept;
 
     AudioTelemetry* inputTelemetry_ = nullptr;
     LevelTelemetry* levelTelemetry_ = nullptr;

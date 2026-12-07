@@ -10,6 +10,7 @@ add_library(kbve_viz STATIC
   src/EchoView.cpp
   src/EnvelopeView.cpp
   src/Icons.cpp
+  src/LiveBand.cpp
   src/Materials.cpp
   src/ModuleViews.cpp
   src/PerformanceView.cpp
@@ -18,7 +19,9 @@ add_library(kbve_viz STATIC
   src/Raster.cpp
   src/ReverbView.cpp
   src/ResponseView.cpp
+  src/RingScope.cpp
   src/ScopeView.cpp
+  src/ScreenStyle.cpp
   src/ShadowChain.cpp
   src/Spectrum.cpp
   src/SpectrumView.cpp

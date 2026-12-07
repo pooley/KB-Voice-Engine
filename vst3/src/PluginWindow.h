@@ -12,6 +12,9 @@
 #include "kbve/Telemetry.h"
 #include "kbve/viz/Chrome.h"
 #include "kbve/viz/Controls.h"
+#include "kbve/viz/LiveBand.h"
+#include "kbve/viz/RingScope.h"
+#include "kbve/viz/ShadowChain.h"
 
 namespace kbve::vst3 {
 
@@ -27,8 +30,10 @@ class Controller;
 ///   sortie, qui s'éclaire avec le niveau d'entrée.
 /// - Panneau du module ouvert, relié à son module par une encoche : en-tête (icône, nom, phrase, bouton marche,
 ///   retouches et « Rétablir le module », mode avancé), écran, réglages. Le modulateur en anneau a la composition de
-///   la maquette ; les dix autres modules, une composition générique (réglages principaux, puis avancés). Les écrans
-///   sont « à concevoir » jusqu'au lot 5 (modulateur en anneau) et au jalon 5 (les autres).
+///   la maquette et son écran : la voix réelle et sa porteuse, puis le résultat, au ralenti (RingScope.h), calculés
+///   par la chaîne d'ombre (ShadowChain.h, recalculs dans un fil de travail) ; en mode avancé, la forme de la porteuse
+///   sur une période. Les dix autres modules ont une composition générique (réglages principaux, puis avancés), et
+///   leur écran est « à concevoir » jusqu'au jalon 5.
 /// - Pied : latence exacte, charge du processeur.
 /// - Largeurs : celles de la maquette (sous 1000 px, réglages rapides sans graduation et chaîne resserrée ; sous 840 px,
 ///   chaîne en icônes, réglages rapides sous les vu-mètres, écran au-dessus des réglages). Une zone trop haute défile.
@@ -48,6 +53,10 @@ public:
     void prepare(double sampleRate);
     void push(const kbve::LevelFrame& frame);
     void pushLoad(const kbve::LoadFrame& frame);
+    /// Voix d'entrée du moteur (canaux mélangés), pour l'écran du modulateur en anneau.
+    void pushVoice(const float* samples, std::size_t count);
+    /// Attend les calculs de la chaîne d'ombre en cours et les montre (instantanés et tests).
+    void settle();
 
     /// Panneau du module sur le thème clair (par défaut) ou sombre.
     void setLight(bool light);
@@ -118,6 +127,8 @@ private:
     void drawFades(kbve::viz::Canvas& c, float scale);
     /// Position de l'encoche à l'image en cours (elle glisse vers le module choisi).
     float notchShown() const;
+    /// Le modulateur en anneau est ouvert : son écran se sert de la chaîne d'ombre.
+    bool ringShown() const;
 
     Controller& controller_;
     kbve::Language language_;
@@ -154,11 +165,17 @@ private:
     std::string word_, retouchOne_, retouchMany_, hiddenOne_, hiddenMany_, advancedLabel_, todoKind_, todoTitle_, todoBody_;
     std::string mainTitle_, advancedTitle_, carrierTitle_, shapeTitle_, shapeKind_, shapePeriod_, notesTitle_;
     std::string latencyLabel_, cpuLabel_, modifiedPattern_, presetNote_;
+    std::string ringKind_, ringSlow_, ringFrozen_, ringFixed_, ringTrack_, ringWaiting_, ringWaitingBody_;
+    kbve::viz::RingScope::Labels ringLabels_;
+    std::string liveLabel_;
     // Textes du moment.
     std::string description_, retouchText_, hiddenText_, latencyText_, cpuText_;
 
     // Mesures.
     double sampleRate_ = 0.0;
+    kbve::viz::ShadowChain shadow_;  ///< la voix reçue, passée dans des copies du moteur
+    kbve::viz::RingScope scope_;
+    kbve::viz::LiveBand band_;  ///< la voix reçue, en direct (silences compris)
     std::deque<kbve::LoadFrame> loads_;  ///< blocs de la dernière seconde
     double loadSeconds_ = 0.0, loadFrames_ = 0.0, cpuShownAt_ = -1.0, clock_ = 0.0;
 
@@ -186,7 +203,7 @@ private:
     float scrollOffset_ = 0.0f;
     float notchX_ = -1.0f, notchFrom_ = 0.0f, notchTime_ = -1.0f;
     bool notchGlide_ = false;
-    kbve::viz::Art brandArt_, wireArt_, panelArt_, notchArt_, iconArt_, screenArt_, shapeArt_, fadeTopArt_, fadeBottomArt_;
+    kbve::viz::Art brandArt_, wireArt_, panelArt_, notchArt_, iconArt_, screenArt_, glassArt_, shapeArt_, fadeTopArt_, fadeBottomArt_;
     std::vector<kbve::viz::Art> cardArts_;
 };
 

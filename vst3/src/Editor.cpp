@@ -101,8 +101,8 @@ void EngineView::tick() {
     const PluginState& m = controller_.model();
     MeasureReceiver& measures = controller_.measures();
 
-    // Mesures reçues du traitement : niveaux pour les vu-mètres, coût des blocs pour la charge ; le reste, gardé pour les
-    // vues des modules, est vidé.
+    // Mesures reçues du traitement : niveaux pour les vu-mètres, coût des blocs pour la charge, voix d'entrée pour la
+    // chaîne d'ombre (l'écran du modulateur en anneau) ; les estimations de hauteur sont vidées.
     const double rate = measures.sampleRate.load(std::memory_order_relaxed);
     if (rate > 0.0 && rate != sampleRate_) {
         sampleRate_ = rate;
@@ -111,10 +111,10 @@ void EngineView::tick() {
     kbve::LevelFrame level;
     while (measures.levels.pop(level))
         if (sampleRate_ > 0.0) window_.push(level);
-    float scrap[1024];
-    while (measures.voice.pop(scrap, 1024) > 0) {
-    }
-    kbve::PitchFrame pitch;
+    float voice[1024];
+    for (std::size_t n; (n = measures.voice.pop(voice, 1024)) > 0;)
+        if (sampleRate_ > 0.0) window_.pushVoice(voice, n);
+    kbve::PitchFrame pitch;  // la chaîne d'ombre mesure la hauteur de ses copies du moteur
     while (measures.pitch.pop(pitch)) {
     }
     kbve::LoadFrame load;

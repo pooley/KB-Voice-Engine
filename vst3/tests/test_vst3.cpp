@@ -19,6 +19,7 @@
 #include "Processor.h"
 #include "Programs.h"
 #include "Texts.h"
+#include "VstguiCanvas.h"
 #include "kbve/ParameterValues.h"
 #include "kbve/Presets.h"
 #include "State.h"
@@ -569,6 +570,15 @@ void testLatency() {
     }
 }
 
+void testBundleFonts() {
+    // Le dossier des polices du paquet, d'après le chemin du binaire, barre finale comprise (VSTGUI y colle « Fonts »).
+    CHECK(kbve::vst3::bundleResources("C:\\Program Files\\Common Files\\VST3\\KB Voice Engine.vst3\\Contents\\x86_64-win\\KB Voice Engine.vst3") ==
+          "C:\\Program Files\\Common Files\\VST3\\KB Voice Engine.vst3\\Contents\\Resources\\");
+    CHECK(kbve::vst3::bundleResources("D:/x/KB Voice Engine.vst3/Contents/x86_64-win/KB Voice Engine.vst3") ==
+          "D:/x/KB Voice Engine.vst3/Contents\\Resources\\");
+    CHECK(kbve::vst3::bundleResources("KB Voice Engine.vst3").empty());
+}
+
 }  // namespace
 
 int main() {
@@ -580,6 +590,7 @@ int main() {
     testEditorAndModel();
     testAllowedNotes();
     testLatency();
+    testBundleFonts();
     if (g_failures == 0) std::printf("Tous les tests du plugin passent (%d vérifications).\n", g_checks);
     else std::fprintf(stderr, "%d échec(s) sur %d vérifications.\n", g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;
