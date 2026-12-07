@@ -94,9 +94,14 @@ target_link_libraries(kbve_vst3 PRIVATE kbve_vst3_impl)
 target_compile_definitions(kbve_vst3 PRIVATE KBVE_VST3_VERSION="${KBVE_VST3_VERSION}")
 set_source_files_properties(src/Factory.cpp PROPERTIES COMPILE_OPTIONS "${_kbve_strict}")
 
-# Polices de l'interface (licence OFL, textes à côté) : dans Resources/Fonts du paquet, où VSTGUI les charge.
+# Polices de l'interface (licence OFL, textes à côté) : dans Resources/Fonts du paquet, où VSTGUI les charge. Copiées
+# après l'édition de liens, à côté du binaire (Contents/x86_64-win/../Resources/Fonts) : la fonction de ressources
+# du SDK passe par une macro de MSBuild et échoue dans l'intégration continue.
 file(GLOB _kbve_fonts "${CMAKE_CURRENT_SOURCE_DIR}/resource/fonts/*")
-smtg_target_add_plugin_resources(kbve_vst3 RESOURCES ${_kbve_fonts} OUTPUT_SUBDIRECTORY Fonts)
+add_custom_command(TARGET kbve_vst3 POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:kbve_vst3>/../Resources/Fonts"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_kbve_fonts} "$<TARGET_FILE_DIR:kbve_vst3>/../Resources/Fonts"
+  VERBATIM)
 
 # Le validator du SDK sur le plugin compilé, aussi dans ctest.
 get_target_property(_kbve_package kbve_vst3 SMTG_PLUGIN_PACKAGE_PATH)
