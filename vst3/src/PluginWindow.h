@@ -1,0 +1,193 @@
+#pragma once
+#include <array>
+#include <cstdint>
+#include <deque>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "State.h"
+#include "kbve/Modules.h"
+#include "kbve/ParameterValues.h"
+#include "kbve/Telemetry.h"
+#include "kbve/viz/Chrome.h"
+#include "kbve/viz/Controls.h"
+
+namespace kbve::vst3 {
+
+class Controller;
+
+/// La fenêtre du plugin, celle de la maquette validée (jalon 4, lot 4), dessinée par le kit (kbve/viz).
+///
+/// - Barre du haut : bibliothèque, logo, preset précédent et suivant autour de l'afficheur (famille, nom, retouches),
+///   enregistrer, rétablir le preset ; annuler, rétablir, A/B, paramètres. Bibliothèque, enregistrer, annuler et
+///   rétablir, A/B et paramètres arrivent avec le jalon 5 : leurs touches sont là, grisées.
+/// - Baie : vu-mètres d'entrée et de sortie, réglages rapides, les onze modules de la chaîne dans l'ordre du traitement
+///   (un clic ouvre le module, son voyant le coupe ou le rallume), le fil du signal de la prise d'entrée à la prise de
+///   sortie, qui s'éclaire avec le niveau d'entrée.
+/// - Panneau du module ouvert, relié à son module par une encoche : en-tête (icône, nom, phrase, bouton marche,
+///   retouches et « Rétablir le module », mode avancé), écran, réglages. Le modulateur en anneau a la composition de
+///   la maquette ; les dix autres modules, une composition générique (réglages principaux, puis avancés). Les écrans
+///   sont « à concevoir » jusqu'au lot 5 (modulateur en anneau) et au jalon 5 (les autres).
+/// - Pied : latence exacte, charge du processeur.
+/// - Largeurs : celles de la maquette (sous 1000 px, réglages rapides sans graduation et chaîne resserrée ; sous 840 px,
+///   chaîne en icônes, réglages rapides sous les vu-mètres, écran au-dessus des réglages). Une zone trop haute défile.
+///
+/// Les commandes montrent le modèle du contrôleur (sync, à chaque image) et lui rendent les gestes comme le veut le
+/// SDK : beginEdit, puis setParamNormalized et performEdit à chaque valeur, endEdit.
+class PluginWindow {
+public:
+    explicit PluginWindow(Controller& controller);
+    ~PluginWindow();
+    PluginWindow(const PluginWindow&) = delete;
+    PluginWindow& operator=(const PluginWindow&) = delete;
+
+    /// Met la fenêtre à jour : réglages en cours, valeurs du preset de référence, réglages rapides.
+    void sync(const PluginState& model, const kbve::EngineParams& reference);
+    /// Mesures du traitement : fréquence d'échantillonnage (vu-mètres, latence), niveaux, coût des blocs.
+    void prepare(double sampleRate);
+    void push(const kbve::LevelFrame& frame);
+    void pushLoad(const kbve::LoadFrame& frame);
+
+    /// Panneau du module sur le thème clair (par défaut) ou sombre.
+    void setLight(bool light);
+    /// Avance les mouvements (commandes, encoche) ; vrai s'il faut redessiner.
+    bool animate(double seconds);
+    /// Molette : d'abord à la commande survolée, sinon la zone qui défile sous le pointeur. Vrai si elle est prise.
+    bool wheel(const kbve::viz::WheelEvent& e);
+    /// Dessine la fenêtre (sur le boîtier déjà posé), à la taille de la vue (pixels logiques).
+    void draw(kbve::viz::Canvas& c, float width, float height, float scale);
+
+    kbve::viz::Surface& surface() { return surface_; }
+    /// Change dès qu'il y a quelque chose à redessiner.
+    std::uint64_t revision() const { return surface_.revision() + revision_; }
+
+private:
+    /// Un réglage du module ouvert : sa commande (potard, interrupteur ou sélecteur de notes), ses textes fixes, sa
+    /// carte et sa place.
+    struct Item;
+    /// Une carte du panneau : son titre, son repère (« calculé »), sa place.
+    struct Card {
+        std::string title, kind;
+        kbve::viz::Rect box;
+        float titleHeight = 26.0f;  ///< ligne du titre (celle de la porteuse porte son sélecteur, plus haut)
+        float titleRight = 0.0f;    ///< bord droit du titre (le repère le suit)
+    };
+    /// Un réglage rapide : son curseur, son nom (court, en capitales, et entier pour la bulle), sa valeur, sa graduation.
+    struct Quick {
+        const kbve::QuickRange* range = nullptr;
+        kbve::viz::Slider slider;
+        std::string label, title, help, rangeText, value;
+        std::string first, zero, last;
+        explicit Quick(const kbve::QuickRange& r);
+    };
+
+    // Gestes.
+    void begin(unsigned id);
+    void perform(unsigned id, double normalized);
+    void end(unsigned id);
+    void edit(unsigned id, double normalized);
+    void stepPreset(int direction);
+    void select(int module);
+    void setModuleOn(int module, bool on);
+    /// Valeurs du preset pour un module (nullptr : tous les réglages).
+    void restore(const kbve::ModuleInfo* module);
+
+    // Contenu.
+    void rebuild();
+    void buildItems();
+    Item& addItem(const kbve::Parameter& p, int card, kbve::viz::Knob::Size size);
+    void syncItem(Item& item, bool bypassed);
+    int retouchesOf(const kbve::ModuleInfo* module, bool advancedOnly) const;
+    std::vector<std::string> retouchLines(const kbve::ModuleInfo* module) const;
+    std::string keyValue(int module) const;
+    std::string shortLabel(const kbve::Parameter& p) const;
+    std::string format(const kbve::Parameter& p, double value) const;
+    const kbve::ModuleInfo& selected() const;
+
+    // Mise en page et dessin.
+    void layout(kbve::viz::Canvas& c, float width, float height);
+    void layoutTopBar(kbve::viz::Canvas& c, float width);
+    float layoutRack(kbve::viz::Canvas& c, float width);
+    void layoutEditor(kbve::viz::Canvas& c, float width, float top, float bottom);
+    float layoutCards(kbve::viz::Canvas& c, float x, float y, float width);
+    void drawEditor(kbve::viz::Canvas& c, float scale);
+    void drawScreen(kbve::viz::Canvas& c, float scale);
+    void drawCards(kbve::viz::Canvas& c, float scale);
+    void drawWire(kbve::viz::Canvas& c, float scale);
+    void drawFades(kbve::viz::Canvas& c, float scale);
+    /// Position de l'encoche à l'image en cours (elle glisse vers le module choisi).
+    float notchShown() const;
+
+    Controller& controller_;
+    kbve::Language language_;
+    kbve::viz::Surface surface_;
+    std::uint64_t revision_ = 0;
+
+    // Barre du haut.
+    kbve::viz::Keycap library_, previous_, next_, save_, revert_, undo_, redo_, slotA_, slotB_, copy_, settings_;
+    kbve::viz::Display display_;
+    // Baie.
+    kbve::viz::Meter in_, out_;
+    std::vector<std::unique_ptr<Quick>> quick_;
+    std::array<kbve::viz::Tile, kbve::kModuleCount> tiles_;
+    // Panneau du module.
+    kbve::viz::PowerButton power_;
+    kbve::viz::Keycap revertModule_;
+    kbve::viz::Switch advanced_;
+    std::unique_ptr<kbve::viz::Control> retouchHint_, hiddenHint_;  ///< bulles des retouches (on les demande)
+    std::vector<std::unique_ptr<Item>> items_;
+    std::unique_ptr<kbve::viz::Selector> carrier_;  ///< porteuse fixe ou qui suit la voix (modulateur en anneau)
+    std::vector<Card> cards_;
+    kbve::viz::ScrollBar scroll_;
+
+    // Modèle montré.
+    kbve::EngineParams values_, reference_;
+    int program_ = 0;
+    double lastTrack_ = 0.0;  ///< multiple de la voix repris quand la porteuse suit de nouveau la voix
+    bool light_ = true;
+    int builtModule_ = -1;
+    int hiddenCount_ = 0;  ///< retouches cachées du module ouvert (mode simple)
+    bool builtAdvanced_ = false;
+
+    // Textes fixes.
+    std::string word_, retouchOne_, retouchMany_, hiddenOne_, hiddenMany_, advancedLabel_, todoKind_, todoTitle_, todoBody_;
+    std::string mainTitle_, advancedTitle_, carrierTitle_, shapeTitle_, shapeKind_, shapePeriod_, notesTitle_;
+    std::string latencyLabel_, cpuLabel_, modifiedPattern_, presetNote_;
+    // Textes du moment.
+    std::string description_, retouchText_, hiddenText_, latencyText_, cpuText_;
+
+    // Mesures.
+    double sampleRate_ = 0.0;
+    std::deque<kbve::LoadFrame> loads_;  ///< blocs de la dernière seconde
+    double loadSeconds_ = 0.0, loadFrames_ = 0.0, cpuShownAt_ = -1.0, clock_ = 0.0;
+
+    // Mise en page (au dernier dessin).
+    struct Layout {
+        float width = 0.0f, height = 0.0f;
+        bool compact = false, narrow = false;
+        float monogramX = 0.0f, wordX = 0.0f, barCenter = 0.0f;
+        bool word = true, separators = true;
+        float separator[2] = {0.0f, 0.0f};
+        float quickHeadY = 0.0f;
+        bool quickScale = true;
+        std::vector<kbve::viz::Point> wire;
+        kbve::viz::Rect panel, viewport, screen;
+        float notchTarget = 0.0f;
+        bool notch = true;
+        float iconX = 0.0f, iconY = 0.0f, titleX = 0.0f, titleY = 0.0f;
+        std::vector<std::string> description;
+        float descriptionY = 0.0f;
+        float retouchX = 0.0f, hiddenX = 0.0f, modeLabelX = 0.0f, headCenter = 0.0f;
+        float contentHeight = 0.0f, contentTop = 0.0f;
+        kbve::viz::Rect shape;  ///< écran de la forme de la porteuse (mode avancé du modulateur en anneau)
+        float footY = 0.0f;
+    } lay_;
+    float scrollOffset_ = 0.0f;
+    float notchX_ = -1.0f, notchFrom_ = 0.0f, notchTime_ = -1.0f;
+    bool notchGlide_ = false;
+    kbve::viz::Art brandArt_, wireArt_, panelArt_, notchArt_, iconArt_, screenArt_, shapeArt_, fadeTopArt_, fadeBottomArt_;
+    std::vector<kbve::viz::Art> cardArts_;
+};
+
+}  // namespace kbve::vst3

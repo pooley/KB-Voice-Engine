@@ -23,10 +23,13 @@
 #include <vector>
 
 #include "kbve/Engine.h"
+#include "kbve/Modules.h"
 #include "kbve/Presets.h"
 #include "kbve/Telemetry.h"
+#include "kbve/viz/Chrome.h"
 #include "kbve/viz/Controls.h"
 #include "kbve/viz/Events.h"
+#include "kbve/viz/Icons.h"
 #include "kbve/viz/Materials.h"
 #include "kbve/viz/ModuleViews.h"
 #include "kbve/viz/PerformanceView.h"
@@ -1688,7 +1691,204 @@ void testControls() {
     }
 }
 
+/// Icônes : tracés SVG (relatifs, répétés sans lettre, arcs, fermeture), les 11 modules, le monogramme.
+void testIcons() {
+    using kbve::viz::Point;
+    using kbve::viz::parsePath;
+    const auto near = [](Point a, float x, float y) { return std::fabs(a.x - x) < 1e-4f && std::fabs(a.y - y) < 1e-4f; };
+    // « l » répété : une ligne brisée de trois points ; H et v.
+    auto lines = parsePath("M15 6l-6 6 6 6");
+    CHECK(lines.size() == 1 && lines[0].size() == 3 && near(lines[0][1], 9, 12) && near(lines[0][2], 15, 18));
+    lines = parsePath("M3 19h4v-4h4");
+    CHECK(lines.size() == 1 && lines[0].size() == 4 && near(lines[0][3], 11, 15));
+    // Deux sous-tracés ; la fermeture revient au départ.
+    lines = parsePath("M4 6h16M4 12h16");
+    CHECK(lines.size() == 2 && near(lines[1][0], 4, 12));
+    lines = parsePath("M0 0L10 0L10 10Z");
+    CHECK(lines.size() == 1 && near(lines[0].back(), 0, 0));
+    // Arc à drapeaux collés (« 010 7 ») : demi-cercle de rayon 5, extrémité exacte, milieu à 5 du centre.
+    lines = parsePath("M9 8.5a5 5 0 010 7");
+    CHECK(lines.size() == 1 && near(lines[0].back(), 9, 15.5f));
+    {
+        // Petit arc (large = 0) dans le sens horaire : sur le cercle de rayon 5 dont le centre est à gauche de la corde,
+        // il passe à droite (le sommet à 5 du centre, sur l'horizontale y = 12).
+        const float cx = 9.0f - std::sqrt(25.0f - 3.5f * 3.5f);
+        bool onCircle = true, right = true;
+        float top = 0.0f;
+        for (Point p : lines[0]) {
+            onCircle = onCircle && std::fabs(std::hypot(p.x - cx, p.y - 12.0f) - 5.0f) < 0.01f;
+            right = right && p.x >= 9.0f - 1e-3f;
+            top = std::max(top, p.x);
+        }
+        CHECK(onCircle && right && std::fabs(top - (cx + 5.0f)) < 0.02f);
+    }
+    // Courbe de Bézier : départ et arrivée exacts.
+    lines = parsePath("M3 19c4 0 5-11 9-11h9");
+    CHECK(lines.size() == 1 && near(lines[0].front(), 3, 19) && near(lines[0].back(), 21, 8));
+    // Nombres collés (« 1.5-3.4 », « .5 ») et exposant.
+    lines = parsePath("M0 0l1.5-3.4.5.5L1e1 0");
+    CHECK(lines.size() == 1 && lines[0].size() == 4 && near(lines[0][1], 1.5f, -3.4f) && near(lines[0][2], 2, -2.9f) &&
+          near(lines[0][3], 10, 0));
+    // Tracé illisible : ce qui précède reste.
+    lines = parsePath("M0 0L5 5X1 2");
+    CHECK(lines.size() == 1 && lines[0].size() == 2);
+    // Les 11 modules ont leur icône ; un identifiant inconnu n'en a pas.
+    bool all = true;
+    for (const kbve::ModuleInfo& m : kbve::kModules) all = all && !kbve::viz::moduleIcon(m.id).paths.empty();
+    CHECK(all && kbve::viz::moduleIcon("nope").paths.empty());
+    CHECK(kbve::viz::glyph(kbve::viz::Glyph::Settings).circles.size() == 1 && kbve::viz::glyph(kbve::viz::Glyph::Save).paths.size() == 2);
+    // Monogramme : quatre formes fermées dans 125 × 160.
+    const auto& kb = kbve::viz::monogram();
+    bool inside = kb.size() == 4;
+    for (const auto& shape : kb)
+        for (Point p : shape) inside = inside && p.x >= 0 && p.x <= 125.0f && p.y >= 0 && p.y <= 160.0f;
+    CHECK(inside);
+    // Peinte, une icône laisse de l'encre dans son carré et rien au-dehors.
+    kbve::viz::Image im(48, 48);
+    kbve::viz::Painter p(im, 2.0f);
+    kbve::viz::paintIcon(p, kbve::viz::moduleIcon("ringmod"), 0.0f, 0.0f, 24.0f, {1, 1, 1, 1});
+    double ink = 0.0;
+    for (int y = 0; y < 48; ++y)
+        for (int x = 0; x < 48; ++x) ink += im.pixel(x, y)[3];
+    CHECK(ink > 100.0 && ink < 48.0 * 48.0 * 0.6);
+}
+
+/// Pièces de la fenêtre (Chrome.h) : touche, afficheur du preset, module de la chaîne, barre de défilement ; et le
+/// potard d'une rangée serrée.
+void testChrome() {
+    using namespace kbve::viz;
+    using namespace ui;
+    {
+        // Touche : un clic relâché dessus appuie, relâché ailleurs non ; Espace et Entrée quand le focus se voit ;
+        // grisée, ni clic, ni clavier, ni focus.
+        Surface s;
+        Keycap key;
+        key.frame = {10.0f, 10.0f, 34.0f, 32.0f};
+        int presses = 0;
+        key.onPress = [&] { ++presses; };
+        s.add(key);
+        click(s, {20.0f, 20.0f});
+        CHECK(presses == 1);
+        s.pointer(press(PointerAction::Down, {20.0f, 20.0f}));
+        s.pointer(press(PointerAction::Up, {200.0f, 20.0f}));
+        CHECK(presses == 1);
+        s.focus(key);
+        CHECK(s.key(keyOf(Key::Space)) && s.key(keyOf(Key::Enter)) && presses == 3);
+        key.setEnabled(false);
+        click(s, {20.0f, 20.0f});
+        CHECK(presses == 3 && !key.focusable() && !s.key(keyOf(Key::Space)) && presses == 3);
+        // Largeurs : 34 pour une icône ; une lettre, 32 au moins ; un texte, 12 px de part et d'autre. Hauteurs.
+        RecordingCanvas c;
+        Keycap letter(Keycap::Kind::Letter), button(Keycap::Kind::Button);
+        letter.setText("A");
+        button.setText("Revert module");
+        CHECK(key.preferredWidth(c) == 34.0f && letter.preferredWidth(c) == 32.0f);
+        CHECK(button.preferredWidth(c) == std::ceil(c.textWidth("Revert module", TextStyle::Value)) + 24.0f);
+        CHECK(button.height() == 30.0f && letter.height() == 32.0f);
+    }
+    {
+        // Afficheur : la famille (lettre à lettre, espacée), le nom, le nombre de retouches seulement s'il y en a ; un
+        // nom trop long finit par « … » ; étroit, sans la famille. Pas de focus.
+        Display d;
+        d.frame = {0.0f, 0.0f, 300.0f, Display::kHeight};
+        d.setFamily("ROBOTS");
+        d.setName("KlubBot Original");
+        const auto count = [](const RecordingCanvas& c, const char* text) { return std::count(c.strings.begin(), c.strings.end(), text); };
+        RecordingCanvas full;
+        d.draw(full, 1.0f);
+        CHECK(full.drew("KlubBot Original") && count(full, "S") == 1 && count(full, "0") == 0 && !d.focusable() && full.finite);
+        d.setRetouches(3);
+        RecordingCanvas retouched;
+        d.draw(retouched, 1.0f);
+        CHECK(count(retouched, "3") > 0 && retouched.drew("KlubBot Original"));
+        d.setNarrow(true);
+        RecordingCanvas narrow;
+        d.draw(narrow, 1.0f);
+        CHECK(count(narrow, "S") == 0 && narrow.drew("KlubBot Original"));
+        d.setNarrow(false);
+        d.frame.w = 150.0f;
+        RecordingCanvas tight;
+        d.draw(tight, 1.0f);
+        CHECK(tight.drew("\xE2\x80\xA6") && !tight.drew("KlubBot Original"));
+    }
+    {
+        // Module de la chaîne : un clic le choisit ; un clic sur son voyant le coupe ou le rallume sans le choisir (un
+        // appui sur le voyant relâché sur la face ne fait rien) ; la bulle du voyant dit ce qu'il fera ; au clavier,
+        // les flèches passent au voisin, Espace le choisit.
+        Surface s;
+        Tile t;
+        t.setName("Ring Mod");
+        t.frame = {0.0f, 0.0f, 68.0f, 68.0f};
+        s.add(t);
+        int selects = 0, powers = 0, step = 0;
+        t.onSelect = [&] { ++selects; };
+        t.onPower = [&] { ++powers; };
+        t.onStep = [&](int direction) { step = direction; };
+        t.powerOnTip = {"Couper le module", "", {}};
+        t.powerOffTip = {"Rallumer le module", "", {}};
+        const Point face{20.0f, 50.0f}, led{55.0f, 13.0f};
+        click(s, face);
+        CHECK(selects == 1 && powers == 0);
+        click(s, led);
+        CHECK(selects == 1 && powers == 1 && t.part(led) == 2 && t.part(face) == 1);
+        s.pointer(press(PointerAction::Down, led));
+        s.pointer(press(PointerAction::Up, face));
+        CHECK(selects == 1 && powers == 1);
+        CHECK(t.tipAt(led).tip.title == "Couper le module");
+        t.setOn(false);
+        CHECK(t.tipAt(led).tip.title == "Rallumer le module");
+        s.focus(t);
+        CHECK(s.key(keyOf(Key::Right)) && step == 1 && s.key(keyOf(Key::Left)) && step == -1);
+        CHECK(s.key(keyOf(Key::Space)) && selects == 2);
+        // Tailles : normale 68 px de large au moins (le nom l'élargit), icône seule 46 × 46.
+        RecordingCanvas c;
+        CHECK(t.preferredWidth(c) == 68.0f && t.preferredHeight() >= 68.0f);
+        t.setName("Saturator long");
+        CHECK(t.preferredWidth(c) == std::ceil(c.textWidth("Saturator long", TextStyle::TileName)) + 16.0f);
+        t.setSize(Tile::Size::IconOnly);
+        CHECK(t.preferredWidth(c) == 46.0f && t.preferredHeight() == 46.0f);
+    }
+    {
+        // Barre de défilement : poignée proportionnelle (24 px au moins) ; on la tire (toute la course : tout le
+        // contenu), un clic hors d'elle tourne une page (90 % de la vue), la molette 48 px par cran ; bornée ; prise
+        // 3 px de part et d'autre ; rien à faire quand tout tient.
+        Surface s;
+        ScrollBar bar;
+        bar.frame = {100.0f, 0.0f, ScrollBar::kWidth, 200.0f};
+        s.add(bar);
+        float last = -1.0f;
+        bar.onScroll = [&](float offset) {
+            last = offset;
+            bar.setRange(1000.0f, 200.0f, offset);
+        };
+        bar.setRange(1000.0f, 200.0f, 0.0f);
+        CHECK(bar.maxOffset() == 800.0f && !bar.focusable());
+        s.pointer(press(PointerAction::Down, {103.0f, 20.0f}));  // poignée de 40 px, en haut
+        s.pointer(press(PointerAction::Move, {103.0f, 100.0f}));  // 80 px d'une course de 160 : la moitié
+        s.pointer(press(PointerAction::Up, {103.0f, 100.0f}));
+        CHECK(last == 400.0f);
+        click(s, {103.0f, 190.0f});  // sous la poignée : une page plus bas
+        CHECK(last == 580.0f);
+        CHECK(s.wheel(wheelOf({103.0f, 50.0f}, -10.0f)) && last == 800.0f);
+        click(s, {98.0f, 5.0f});  // au-dessus, à 2 px du trait
+        CHECK(last == 620.0f);
+        bar.setRange(100.0f, 200.0f, 0.0f);
+        CHECK(bar.maxOffset() == 0.0f && !bar.wheel(wheelOf({103.0f, 50.0f}, 1.0f)));
+    }
+    {
+        // Potard d'une rangée serrée : une ligne de libellé de moins ; le cadran remonte d'autant.
+        Knob k(Knob::Size::L);
+        k.frame = {0.0f, 0.0f, Knob::columnWidth(Knob::Size::L), Knob::columnHeight(Knob::Size::L)};
+        const float y = k.dialCenter().y;
+        k.setTight(true);
+        CHECK(std::fabs(y - k.dialCenter().y - 12.65f) < 1e-4f);
+        CHECK(std::fabs(Knob::columnHeight(Knob::Size::L) - Knob::columnHeight(Knob::Size::L, true) - 12.65f) < 1e-4f);
+    }
+}
+
 int main() {
+    testIcons();
+    testChrome();
     testRaster();
     testRasterPrimitives();
     testControls();

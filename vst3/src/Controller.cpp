@@ -1,5 +1,7 @@
 #include "Controller.h"
 
+#include <algorithm>
+
 #include "Editor.h"
 #include "Ids.h"
 #include "Parameters.h"
@@ -62,6 +64,18 @@ tresult PLUGIN_API Controller::setParamNormalized(ParamID tag, ParamValue value)
         kbve::setParameter(model_.values, *p, kbve::fromNormalizedKeeping(*p, value, p->get(model_.values)));
     }
     return result;
+}
+
+void Controller::setAllowedNotes(int mask) {
+    mask = std::clamp(mask, 0, 4095);
+    if (model_.values.pitch.correction.allowedNotes == static_cast<unsigned>(mask)) return;
+    model_.values.pitch.correction.allowedNotes = static_cast<unsigned>(mask);
+    if (IPtr<IMessage> message = owned(allocateMessage())) {
+        message->setMessageID(kNotesMessage);
+        message->getAttributes()->setInt(kNotesAttribute, mask);
+        sendMessage(message);
+    }
+    if (FUnknownPtr<IComponentHandler2> handler(componentHandler); handler) handler->setDirty(true);
 }
 
 IPlugView* PLUGIN_API Controller::createView(FIDString name) {

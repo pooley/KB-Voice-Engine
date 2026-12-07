@@ -1,7 +1,9 @@
 // Images du plugin, sans hôte ni fenêtre : dessinées hors écran par VSTGUI (Direct2D), avec les polices du paquet,
 // puis écrites en PNG. Servent à regarder le rendu et, dans ctest, à vérifier qu'il se dessine.
 // Usage :
-//   kbve_vst3_snapshot "<paquet .vst3>" "<image.png>" [largeur hauteur échelle preset]   la fenêtre du plugin
+//   kbve_vst3_snapshot "<paquet .vst3>" "<image.png>" [largeur hauteur échelle preset [options]]   la fenêtre du plugin
+//     options : module=<identifiant> (module ouvert), avance (mode avancé), sombre (thème du panneau),
+//               <réglage>=<valeur> (une retouche, dans l'unité du réglage : ringmod.mix=40)
 //   kbve_vst3_snapshot "<paquet .vst3>" "<image.png>" planche [échelle] [sans-grain]      la planche des matières
 //   kbve_vst3_snapshot "<paquet .vst3>" "<image.png>" commandes [échelle] [sans-grain]    la planche des commandes
 #include <array>
@@ -62,12 +64,34 @@ bool writePng(const char* path, int width, int height, double scale, Paint&& pai
     return written;
 }
 
-/// La fenêtre du plugin, avec un preset et une voix qui passe (niveaux d'entrée et de sortie).
-bool windowSnapshot(const char* path, int width, int height, double scale, const char* preset) {
+/// La fenêtre du plugin, avec un preset et une voix qui passe (niveaux d'entrée et de sortie, charge).
+bool windowSnapshot(const char* path, int width, int height, double scale, const char* preset, const std::vector<std::string>& options) {
     Steinberg::IPtr<kbve::vst3::Controller> controller = Steinberg::owned(new kbve::vst3::Controller);
     controller->initialize(nullptr);
     const int index = kbve::vst3::presetIndexOf(preset);
     if (index > 0) controller->setParamNormalized(kbve::vst3::kProgramId, kbve::vst3::presetNormalized(index));
+    bool dark = false;
+    for (const std::string& option : options) {
+        const std::size_t equal = option.find('=');
+        if (option == "avance") {
+            controller->window.advanced = true;
+        } else if (option == "sombre") {
+            dark = true;
+        } else if (option.rfind("module=", 0) == 0) {
+            for (int k = 0; k < kbve::kModuleCount; ++k)
+                if (option.substr(7) == kbve::kModules[k].id) controller->window.module = k;
+        } else if (equal != std::string::npos) {
+            const kbve::Parameter* p = kbve::findParameter(option.substr(0, equal).c_str());
+            if (p == nullptr) {
+                std::fprintf(stderr, "Réglage inconnu : %s\n", option.c_str());
+                continue;
+            }
+            if (kbve::isAutomatable(*p))
+                controller->setParamNormalized(p->number, kbve::toNormalized(*p, std::atof(option.c_str() + equal + 1)));
+            else
+                controller->setAllowedNotes(std::atoi(option.c_str() + equal + 1));
+        }
+    }
     // Une voix qui passe : niveaux d'entrée et de sortie, comme les enverrait le traitement.
     kbve::vst3::MeasureReceiver& measures = controller->measures();
     measures.sampleRate.store(44100.0);
@@ -85,8 +109,10 @@ bool windowSnapshot(const char* path, int width, int height, double scale, const
         f.outputSidePeak = {0.6f, 0.55f};
         f.outputSideSquares = {0.055f * 512.0f, 0.045f * 512.0f};
         measures.levels.push(f);
+        measures.load.push({0.0004f, 512});  // 3,4 % d'un bloc de 11,6 ms
     }
     auto* view = new kbve::vst3::EngineView(CRect(0, 0, width, height), *controller);
+    if (dark) view->window().setLight(false);
     const bool written = writePng(path, width, height, scale, [view](CDrawContext& context) { view->draw(&context); });
     view->forget();
     controller->terminate();
@@ -319,7 +345,8 @@ bool snapshot(const char* path, double scale, bool grain) {
 int main(int argc, char** argv) {
     if (argc < 3) {
         std::fprintf(stderr,
-                     "Usage : kbve_vst3_snapshot <paquet .vst3> <image.png> [largeur hauteur échelle preset]\n"
+                     "Usage : kbve_vst3_snapshot <paquet .vst3> <image.png> [largeur hauteur échelle preset [options]]\n"
+                     "        options : module=<identifiant> avance sombre <réglage>=<valeur>\n"
                      "        kbve_vst3_snapshot <paquet .vst3> <image.png> planche [échelle] [sans-grain]\n"
                      "        kbve_vst3_snapshot <paquet .vst3> <image.png> commandes [échelle] [sans-grain]\n");
         return 2;
@@ -340,7 +367,9 @@ int main(int argc, char** argv) {
         const int width = argc > 4 ? std::atoi(argv[3]) : kbve::vst3::Editor::kWidth;
         const int height = argc > 4 ? std::atoi(argv[4]) : kbve::vst3::Editor::kHeight;
         const double scale = argc > 5 ? std::atof(argv[5]) : 2.0;
-        written = windowSnapshot(argv[2], width, height, scale, argc > 6 ? argv[6] : "klubbot_original");
+        std::vector<std::string> options;
+        for (int i = 7; i < argc; ++i) options.emplace_back(argv[i]);
+        written = windowSnapshot(argv[2], width, height, scale, argc > 6 ? argv[6] : "klubbot_original", options);
     }
     VSTGUI::exit();
     CoUninitialize();

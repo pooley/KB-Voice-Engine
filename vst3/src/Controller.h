@@ -40,6 +40,15 @@ public:
     /// réglages rapides, contournement. Tenu à jour par l'hôte (setParamNormalized, setComponentState). Fil de
     /// l'interface.
     const PluginState& model() const noexcept { return model_; }
+    /// Notes permises choisies dans la fenêtre : le modèle, le traitement (par un message, Ids.h) et l'hôte, prévenu
+    /// que le projet a changé.
+    void setAllowedNotes(int mask);
+
+    /// Ce que la fenêtre retrouve quand on la rouvre (le temps de vie du plugin) : module ouvert, mode avancé.
+    struct WindowState {
+        int module = 3;  ///< Ring Modulator, le module étalon
+        bool advanced = false;
+    } window;
 
     DEFINE_INTERFACES
         DEF_INTERFACE(Steinberg::Vst::IDataExchangeReceiver)

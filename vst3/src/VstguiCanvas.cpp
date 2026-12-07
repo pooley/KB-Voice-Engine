@@ -17,19 +17,27 @@ namespace {
 
 CColor toColor(kbve::viz::Color c) { return CColor(c.r, c.g, c.b, c.a); }
 
-/// Tailles et graisses des rôles, comme dans le panneau d'OBS : courant, libellé un peu plus petit, valeur en gras,
-/// titre un peu plus grand et en gras ; puis ceux des commandes, ceux de la maquette : libellé (11 px gras), petit
-/// titre (10 px, graisse 800 rendue en gras), graduation (8,5 px), marque (9 px gras).
+/// Police, taille et graisse des rôles, comme dans le panneau d'OBS : courant, libellé un peu plus petit, valeur en
+/// gras, titre un peu plus grand et en gras ; puis ceux de la maquette : libellé d'une commande (11 px gras), petit
+/// titre (10 px, graisse 800 rendue en gras), graduation (8,5 px), marque (9 px gras), nom du module (18 px gras), nom
+/// d'une tuile (10,5 px gras), et l'afficheur : nom et retouches en points (Doto, graisse 900 rendue en gras), famille
+/// (Oxanium), et ses nom et nombre plus petits d'une fenêtre étroite.
 constexpr struct {
+    const char* family;
     double size;
     int32_t style;
-} kRoles[kbve::viz::kTextStyles] = {{12.0, kNormalFace}, {11.0, kNormalFace}, {12.0, kBoldFace}, {14.5, kBoldFace},
-                                    {11.0, kBoldFace},   {10.0, kBoldFace},   {8.5, kNormalFace}, {9.0, kBoldFace}};
+} kRoles[kbve::viz::kTextStyles] = {
+    {"Manrope", 12.0, kNormalFace}, {"Manrope", 11.0, kNormalFace}, {"Manrope", 12.0, kBoldFace},
+    {"Manrope", 14.5, kBoldFace},   {"Manrope", 11.0, kBoldFace},   {"Manrope", 10.0, kBoldFace},
+    {"Manrope", 8.5, kNormalFace},  {"Manrope", 9.0, kBoldFace},    {"Manrope", 18.0, kBoldFace},
+    {"Manrope", 10.5, kBoldFace},   {"Doto", 20.0, kBoldFace},      {"Doto", 22.0, kBoldFace},
+    {"Oxanium", 10.0, kBoldFace},   {"Doto", 17.0, kBoldFace},      {"Doto", 16.0, kBoldFace}};
 
 }  // namespace
 
 CanvasResources::CanvasResources() {
-    for (int k = 0; k < kbve::viz::kTextStyles; ++k) fonts_[k] = makeOwned<CFontDesc>("Manrope", kRoles[k].size, kRoles[k].style);
+    for (int k = 0; k < kbve::viz::kTextStyles; ++k)
+        fonts_[k] = makeOwned<CFontDesc>(kRoles[k].family, kRoles[k].size, kRoles[k].style);
 }
 
 CFontRef CanvasResources::font(kbve::viz::TextStyle style) const {

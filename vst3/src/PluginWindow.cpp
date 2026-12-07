@@ -1,0 +1,1488 @@
+#include "PluginWindow.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <limits>
+
+#include "Controller.h"
+#include "Ids.h"
+#include "Programs.h"
+#include "Texts.h"
+#include "kbve/Presets.h"
+#include "kbve/viz/Icons.h"
+#include "kbve/viz/Materials.h"
+
+namespace kbve::vst3 {
+
+namespace v = kbve::viz;
+namespace m = kbve::viz::material;
+
+namespace {
+
+v::Color ink(v::Rgba c, float alpha = 1.0f) {
+    const auto byte = [](float x) { return static_cast<std::uint8_t>(std::lround(std::clamp(x, 0.0f, 1.0f) * 255.0f)); };
+    return {byte(c.r), byte(c.g), byte(c.b), byte(c.a * alpha)};
+}
+v::Rgba hex(unsigned value, float a = 1.0f) {
+    return v::rgb255(static_cast<int>((value >> 16) & 255u), static_cast<int>((value >> 8) & 255u), static_cast<int>(value & 255u), a);
+}
+v::Rgba mix(v::Rgba a, v::Rgba b, float t) {
+    return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t};
+}
+
+/// Clé d'une matière : du texte formaté.
+template <typename... Args>
+std::string keyOf(const char* pattern, Args... args) {
+    char buffer[192];
+    std::snprintf(buffer, sizeof buffer, pattern, args...);
+    return buffer;
+}
+
+/// Remplace les « %s » du modèle, dans l'ordre.
+std::string fill(std::string pattern, const std::string& a, const std::string& b = {}, const std::string& c = {}) {
+    std::size_t from = 0;
+    for (const std::string* value : {&a, &b, &c}) {
+        const std::size_t at = pattern.find("%s", from);
+        if (at == std::string::npos) break;
+        pattern.replace(at, 2, *value);
+        from = at + value->size();
+    }
+    return pattern;
+}
+
+/// Texte proposé à la saisie : les espaces insécables deviennent des espaces ordinaires.
+std::string plain(std::string text) {
+    for (const char* nb : {"\xC2\xA0", "\xE2\x80\xAF"})
+        for (std::size_t at = text.find(nb); at != std::string::npos; at = text.find(nb, at))
+            text.replace(at, std::strlen(nb), " ");
+    return text;
+}
+
+/// En capitales (text-transform: uppercase), lettres accentuées du latin comprises (« é » : « É »).
+std::string upper(std::string text) {
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const unsigned char ch = static_cast<unsigned char>(text[i]);
+        if (ch >= 'a' && ch <= 'z') {
+            text[i] = static_cast<char>(ch - 'a' + 'A');
+        } else if (ch == 0xC3 && i + 1 < text.size()) {
+            const unsigned char next = static_cast<unsigned char>(text[i + 1]);
+            if (next >= 0xA0 && next <= 0xBE && next != 0xB7) text[i + 1] = static_cast<char>(next - 0x20);  // à…þ, sauf ÷
+            ++i;
+        }
+    }
+    return text;
+}
+
+std::size_t nextChar(const std::string& s, std::size_t i) {
+    ++i;
+    while (i < s.size() && (static_cast<unsigned char>(s[i]) & 0xC0) == 0x80) ++i;
+    return i;
+}
+
+/// Texte espacé (letter-spacing) : chaque caractère posé à la suite, `spacing` pixels entre deux.
+float spacedWidth(v::Canvas& c, const std::string& text, v::TextStyle style, float spacing) {
+    float w = 0.0f;
+    int count = 0;
+    for (std::size_t i = 0; i < text.size();) {
+        const std::size_t j = nextChar(text, i);
+        w += c.textWidth(text.substr(i, j - i).c_str(), style);
+        ++count;
+        i = j;
+    }
+    return w + spacing * static_cast<float>(std::max(0, count - 1));
+}
+void spaced(v::Canvas& c, float x, float y, const std::string& text, v::Color color, v::Align align, v::TextStyle style, float spacing) {
+    const float w = spacedWidth(c, text, style, spacing);
+    if (align == v::Align::Right) x -= w;
+    else if (align == v::Align::Center) x -= 0.5f * w;
+    for (std::size_t i = 0; i < text.size();) {
+        const std::size_t j = nextChar(text, i);
+        const std::string one = text.substr(i, j - i);
+        c.text(x, y, one.c_str(), color, v::Align::Left, style);
+        x += c.textWidth(one.c_str(), style) + spacing;
+        i = j;
+    }
+}
+
+/// Le texte, raccourci (« … ») pour tenir dans `width`.
+std::string fit(v::Canvas& c, std::string text, float width, v::TextStyle style) {
+    if (c.textWidth(text.c_str(), style) <= width + 0.5f) return text;
+    while (!text.empty()) {
+        std::size_t cut = text.size() - 1;
+        while (cut > 0 && (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80) --cut;
+        text.erase(cut);
+        while (!text.empty() && text.back() == ' ') text.pop_back();
+        if (c.textWidth((text + "\xE2\x80\xA6").c_str(), style) <= width) return text + "\xE2\x80\xA6";
+    }
+    return text;
+}
+
+/// Lignes d'au plus `width` pixels, coupées aux espaces ; au-delà de `maxLines`, la dernière finit par « … ».
+std::vector<std::string> wrap(v::Canvas& c, const std::string& text, float width, v::TextStyle style, std::size_t maxLines) {
+    std::vector<std::string> lines;
+    std::string line;
+    std::size_t i = 0;
+    while (i < text.size()) {
+        std::size_t j = text.find(' ', i);
+        if (j == std::string::npos) j = text.size();
+        const std::string word = text.substr(i, j - i);
+        const std::string candidate = line.empty() ? word : line + " " + word;
+        if (!line.empty() && c.textWidth(candidate.c_str(), style) > width) {
+            lines.push_back(line);
+            line = word;
+        } else {
+            line = candidate;
+        }
+        i = j + 1;
+    }
+    if (!line.empty()) lines.push_back(line);
+    if (lines.size() > maxLines) {
+        std::string last = lines[maxLines - 1];
+        for (std::size_t k = maxLines; k < lines.size(); ++k) last += " " + lines[k];
+        lines.resize(maxLines);
+        lines.back() = fit(c, last, width, style);
+    }
+    return lines;
+}
+
+/// Borne d'une graduation : « +12,0 dt » devient « +12 dt » ; sans son unité (`unit` faux) : « +12 ».
+std::string scaleText(std::string text, bool unit) {
+    for (const char* zero : {",0", ".0"}) {
+        const std::size_t at = text.find(zero);
+        if (at != std::string::npos && (at + 2 == text.size() || text[at + 2] == '\xC2')) text.erase(at, 2);
+    }
+    if (!unit) {
+        const std::size_t nb = text.find("\xC2\xA0");
+        if (nb != std::string::npos) text.erase(nb);
+    }
+    return text;
+}
+
+/// Nombre à `digits` décimales, au séparateur de la langue.
+std::string decimal(double value, int digits, kbve::Language language) {
+    char buffer[32];
+    std::snprintf(buffer, sizeof buffer, "%.*f", digits, value);
+    std::string s = buffer;
+    if (language == kbve::Language::French)
+        for (char& ch : s)
+            if (ch == '.') ch = ',';
+    return s;
+}
+
+const char* quickKey(const kbve::QuickRange& r) {
+    if (&r == &kbve::kQuickIntensity) return "Quick.Intensity";
+    if (&r == &kbve::kQuickPitch) return "Quick.Pitch";
+    return "Quick.Volume";
+}
+
+bool isToggleOf(const kbve::Parameter& p) { return kbve::moduleNameOfToggle(p.id) != nullptr; }
+
+/// Losange (le signe des retouches) : un carré de côté `side` tourné de 45°, centré en (cx, cy).
+void diamond(v::Canvas& c, float cx, float cy, float side, v::Color color) {
+    const float r = side * 0.7071f;
+    const v::Point points[] = {{cx, cy - r}, {cx + r, cy}, {cx, cy + r}, {cx - r, cy}};
+    c.fillPolygon(points, 4, color);
+}
+
+/// Repère encadré (« À CONCEVOIR », « CALCULÉ ») : un filet arrondi autour de capitales espacées.
+v::Box tagBox(float x, float y, float w, float h, v::Rgba border) {
+    v::Box b;
+    b.x = x;
+    b.y = y;
+    b.w = w;
+    b.h = h;
+    b.radius = 3.0f;
+    b.background = v::Gradient::solid({0, 0, 0, 0});
+    b.shadows = {{0, 0, 0, 1, border, true}};
+    return b;
+}
+
+/// Une zone de texte qui a sa bulle (les retouches de l'en-tête) : rien à dessiner, une bulle qu'on demande, montrée
+/// même quand les bulles au survol sont coupées.
+class Hint final : public v::Control {
+public:
+    bool focusable() const override { return false; }
+    v::TipRequest tipAt(v::Point) const override { return {tip_, frame, true}; }
+    void draw(v::Canvas&, float) override {}
+};
+
+// Mesures de la maquette.
+constexpr float kBarTop = 12.0f, kBarHeight = 42.0f, kRackTop = 62.0f;  ///< barre du haut : 12 + 42 + 8
+constexpr float kFootHeight = 33.0f;
+constexpr float kSwitchHeight = 24.0f;
+constexpr float kToggleLabel = 25.3f;  ///< libellé d'un interrupteur : deux lignes de 11 px (2,3 em)
+constexpr float kCellGap = 6.0f, kRowGap = 14.0f, kCardGap = 18.0f;
+constexpr float kCardPadX = 14.0f, kCardPadTop = 8.0f, kCardPadBottom = 10.0f, kTitleGap = 12.0f;
+constexpr double kNotchSeconds = 0.25;
+
+}  // namespace
+
+// --- Réglages du module ouvert -----------------------------------------------------------------------------------------
+
+struct PluginWindow::Item {
+    const kbve::Parameter* parameter = nullptr;
+    std::unique_ptr<v::Knob> knob;
+    std::unique_ptr<v::Switch> toggle;
+    std::unique_ptr<v::NotePicker> notes;
+    std::string title, label, help, why, range;
+    int card = 0;
+    v::Knob::Size size = v::Knob::Size::M;
+    bool sharesPrevious = false;  ///< même place que le réglage d'avant (porteuse fixe, porteuse suiveuse)
+    bool tight = false;           ///< rangée serrée : libellé sur une ligne (modulateur en anneau)
+    v::Rect box;                  ///< place de la cellule (défilement compris)
+
+    v::Control& control() {
+        if (knob) return *knob;
+        if (toggle) return *toggle;
+        return *notes;
+    }
+    float width(v::Canvas& c) const {
+        if (knob)  // la colonne s'élargit pour son libellé, jusqu'à 120 px (au-delà, il passe à la ligne)
+            return std::max(v::Knob::columnWidth(size), std::min(120.0f, std::ceil(c.textWidth(label.c_str(), v::TextStyle::Strong))));
+        if (toggle) return std::max(64.0f, std::ceil(c.textWidth(label.c_str(), v::TextStyle::Strong)));
+        return 0.0f;  // notes : toute la largeur
+    }
+    float height() const {
+        if (knob) return v::Knob::columnHeight(size, tight);
+        if (toggle) return kToggleLabel + 10.0f + kSwitchHeight + 6.0f;
+        return 26.0f + kTitleGap + v::NotePicker::kHeight;
+    }
+};
+
+PluginWindow::Quick::Quick(const kbve::QuickRange& r)
+    : range(&r), slider(r.min, r.max, r.step, std::clamp(0.0, r.min, r.max), r.neutral) {}
+
+PluginWindow::PluginWindow(Controller& controller)
+    : controller_(controller),
+      language_(Texts::instance().language()),
+      slotA_(v::Keycap::Kind::Letter),
+      slotB_(v::Keycap::Kind::Letter),
+      copy_(v::Keycap::Kind::Letter),
+      in_("IN", false),
+      out_("OUT", true),
+      power_(43.0f),
+      revertModule_(v::Keycap::Kind::Button),
+      advanced_(kSwitchHeight),
+      retouchHint_(std::make_unique<Hint>()),
+      hiddenHint_(std::make_unique<Hint>()) {
+    const Texts& texts = Texts::instance();
+    const auto get = [&texts](const char* key, const char* fallback) { return texts.get(key, fallback); };
+
+    // Barre du haut. Les touches du jalon 5 sont là, grisées.
+    const std::string later = get("Ui.Later", "Not available yet in this version.");
+    library_.setIcon(&v::glyph(v::Glyph::Library));
+    previous_.setIcon(&v::glyph(v::Glyph::Previous));
+    next_.setIcon(&v::glyph(v::Glyph::Next));
+    save_.setIcon(&v::glyph(v::Glyph::Save));
+    revert_.setIcon(&v::glyph(v::Glyph::Revert));
+    undo_.setIcon(&v::glyph(v::Glyph::Undo));
+    redo_.setIcon(&v::glyph(v::Glyph::Redo));
+    settings_.setIcon(&v::glyph(v::Glyph::Settings));
+    slotA_.setText("A");
+    slotB_.setText("B");
+    copy_.setText("A \xE2\x86\x92 B");
+    const std::pair<v::Keycap*, const char*> deferred[] = {
+        {&library_, "Ui.Library"}, {&save_, "Ui.Save"}, {&undo_, "Ui.Undo"}, {&redo_, "Ui.Redo"},
+        {&slotA_, "Ui.SlotA"},     {&slotB_, "Ui.SlotB"}, {&copy_, "Ui.CopyAB"}, {&settings_, "Ui.Settings"},
+    };
+    for (const auto& [key, text] : deferred) {
+        key->setEnabled(false);
+        key->setTip({get(text, text), later, {}});
+    }
+    previous_.setTip({get("Ui.PreviousPreset", "Previous preset"), "", {}});
+    next_.setTip({get("Ui.NextPreset", "Next preset"), "", {}});
+    previous_.onPress = [this] { stepPreset(-1); };
+    next_.onPress = [this] { stepPreset(1); };
+    revert_.onPress = [this] { restore(nullptr); };
+
+    // Baie : vu-mètres, réglages rapides, chaîne.
+    in_.clipOffTip = {"IN", get("Meter.Clip.In", "No clipping at the input"), {}};
+    in_.clipOnTip = {"IN", get("Meter.Clip.In.On", "Clipping at the input: click to clear"), {}};
+    out_.clipOffTip = {"OUT", get("Meter.Clip.Out", "No clipping at the output"), {}};
+    out_.clipOnTip = {"OUT", get("Meter.Clip.Out.On", "Clipping at the output: click to clear"), {}};
+    if (language_ == kbve::Language::English)
+        for (v::Meter* meter : {&in_, &out_}) meter->formatDb = [](double db) { return v::Meter::defaultFormat(db, '.'); };
+    for (const kbve::QuickRange* r : {&kbve::kQuickIntensity, &kbve::kQuickPitch, &kbve::kQuickVolume}) {
+        quick_.push_back(std::make_unique<Quick>(*r));
+        Quick& q = *quick_.back();
+        q.title = texts.get(quickKey(*r), r->id);
+        q.label = upper(texts.get(std::string(quickKey(*r)) + ".Short", q.title));
+        q.help = texts.get(std::string(quickKey(*r)) + ".Help", "");
+        q.rangeText = fill(get("Tip.Range", "Range: %s to %s"), kbve::formatQuickValue(*r, r->min, language_),
+                           kbve::formatQuickValue(*r, r->max, language_));
+        q.first = scaleText(kbve::formatQuickValue(*r, r->min, language_), false);
+        q.last = scaleText(kbve::formatQuickValue(*r, r->max, language_), true);
+        if (r->min < 0.0 && r->max > 0.0) q.zero = "0";
+        const unsigned id = r->number;
+        q.slider.onBegin = [this, id] { begin(id); };
+        q.slider.onEnd = [this, id] { end(id); };
+        q.slider.onChange = [this, r](double value) { perform(r->number, kbve::quickToNormalized(*r, value)); };
+        q.slider.setTip({q.title, q.help, {q.rangeText}});
+    }
+    for (int k = 0; k < kbve::kModuleCount; ++k) {
+        v::Tile& tile = tiles_[static_cast<std::size_t>(k)];
+        tile.setIcon(&v::moduleIcon(kbve::kModules[k].id));
+        tile.setName(kbve::kModules[k].shortName);
+        tile.powerOnTip = {get("Ui.PowerOff", "Turn the module off"), "", {}};
+        tile.powerOffTip = {get("Ui.PowerOn", "Turn the module back on"), "", {}};
+        tile.onSelect = [this, k] { select(k); };
+        tile.onPower = [this, k] { setModuleOn(k, !(values_.*kbve::kModules[k].enabled)); };
+        tile.onStep = [this, k](int direction) {
+            const int n = k + direction;
+            if (n >= 0 && n < kbve::kModuleCount) surface_.focus(tiles_[static_cast<std::size_t>(n)]);
+        };
+    }
+
+    // Panneau du module : en-tête.
+    power_.onToggle = [this](bool on) { setModuleOn(controller_.window.module, on); };
+    revertModule_.setText(get("Ui.RevertModule", "Revert module"));
+    revertModule_.setTip({get("Ui.RevertModule", "Revert module"), get("Ui.RevertModule.Help", ""), {}});
+    revertModule_.onPress = [this] { restore(&selected()); };
+    advanced_.onToggle = [this](bool on) {
+        controller_.window.advanced = on;
+        ++revision_;
+    };
+    scroll_.onScroll = [this](float offset) {
+        scrollOffset_ = offset;
+        ++revision_;
+    };
+
+    word_ = "VOICE ENGINE";
+    retouchOne_ = get("Ui.Retouch.One", "%s change");
+    retouchMany_ = get("Ui.Retouch.Many", "%s changes");
+    hiddenOne_ = get("Ui.Hidden.One", "%s hidden");
+    hiddenMany_ = get("Ui.Hidden.Many", "%s hidden");
+    advancedLabel_ = upper(get("Ui.Advanced", "Advanced"));
+    todoKind_ = upper(get("Ui.Screen.Todo", "To be designed"));
+    todoTitle_ = get("Ui.Screen.TodoTitle", "Visualization to be designed");
+    todoBody_ = get("Ui.Screen.TodoBody", "With the engine's real data: %s.");
+    mainTitle_ = upper(get("Ui.Main", "Main settings"));
+    advancedTitle_ = upper(get("Ui.AdvancedPanel", "Advanced settings"));
+    carrierTitle_ = upper(get("RingMod.Carrier", "Carrier"));
+    shapeTitle_ = upper(get("RingMod.Shape", "Carrier shape"));
+    shapeKind_ = upper(get("RingMod.Shape.Kind", "computed"));
+    shapePeriod_ = upper(get("RingMod.Shape.Period", "one period"));
+    notesTitle_ = upper(get("correction.notes.Short", "Allowed notes"));
+    latencyLabel_ = get("Perf.Latency", "Latency");
+    cpuLabel_ = get("Perf.Cpu", "CPU");
+    modifiedPattern_ = get("Tip.Modified", "Modified: %s \xE2\x86\x92 %s");
+    presetNote_ = get("Tip.Preset", "Preset value");
+    latencyText_ = "\xE2\x80\x94";
+    cpuText_ = "\xE2\x80\x94";
+
+    values_ = controller_.model().values;
+    reference_ = values_;
+    rebuild();
+    setLight(true);
+}
+
+PluginWindow::~PluginWindow() { surface_.clear(); }
+
+const kbve::ModuleInfo& PluginWindow::selected() const {
+    return kbve::kModules[std::clamp(controller_.window.module, 0, kbve::kModuleCount - 1)];
+}
+
+// --- Gestes ------------------------------------------------------------------------------------------------------------
+
+void PluginWindow::begin(unsigned id) { controller_.beginEdit(id); }
+void PluginWindow::perform(unsigned id, double normalized) {
+    // Le modèle du contrôleur d'abord (l'interface le relit), puis l'hôte, qui l'envoie au traitement et l'enregistre.
+    controller_.setParamNormalized(id, normalized);
+    controller_.performEdit(id, normalized);
+}
+void PluginWindow::end(unsigned id) { controller_.endEdit(id); }
+void PluginWindow::edit(unsigned id, double normalized) {
+    begin(id);
+    perform(id, normalized);
+    end(id);
+}
+
+void PluginWindow::stepPreset(int direction) {
+    const int n = presetCount();
+    edit(kProgramId, presetNormalized(((program_ + direction) % n + n) % n));
+}
+
+void PluginWindow::select(int module) {
+    if (module == controller_.window.module) return;
+    controller_.window.module = module;
+    notchGlide_ = true;
+    scrollOffset_ = 0.0f;
+    ++revision_;
+}
+
+void PluginWindow::setModuleOn(int module, bool on) {
+    const kbve::Parameter* p = nullptr;
+    const std::string id = std::string(kbve::kModules[module].id) + ".enabled";
+    p = kbve::findParameter(id.c_str());
+    if (p != nullptr) edit(p->number, on ? 1.0 : 0.0);
+}
+
+void PluginWindow::restore(const kbve::ModuleInfo* module) {
+    // Un seul geste pour l'hôte : toutes les éditions commencent, prennent leur valeur, puis finissent.
+    std::vector<const kbve::Parameter*> changed;
+    for (const kbve::Parameter& p : kbve::parameters())
+        if ((module == nullptr || kbve::moduleInfoOf(p.id) == module) && p.get(values_) != p.get(reference_)) changed.push_back(&p);
+    for (const kbve::Parameter* p : changed)
+        if (kbve::isAutomatable(*p)) begin(p->number);
+    for (const kbve::Parameter* p : changed) {
+        if (kbve::isAutomatable(*p)) perform(p->number, kbve::toNormalized(*p, p->get(reference_)));
+        else controller_.setAllowedNotes(static_cast<int>(p->get(reference_)));
+    }
+    for (const kbve::Parameter* p : changed)
+        if (kbve::isAutomatable(*p)) end(p->number);
+}
+
+// --- Contenu -----------------------------------------------------------------------------------------------------------
+
+std::string PluginWindow::format(const kbve::Parameter& p, double value) const {
+    if (isToggleOf(p)) return Texts::instance().get(value >= 0.5 ? "Ui.On" : "Ui.Off", value >= 0.5 ? "on" : "off");
+    return kbve::formatValue(p, value, language_);
+}
+
+std::string PluginWindow::shortLabel(const kbve::Parameter& p) const {
+    if (const char* name = kbve::moduleNameOfToggle(p.id)) return name;
+    const Texts& texts = Texts::instance();
+    return texts.get(std::string(p.id) + ".Short", texts.get(p.id, p.id));
+}
+
+int PluginWindow::retouchesOf(const kbve::ModuleInfo* module, bool advancedOnly) const {
+    int n = 0;
+    for (const kbve::Parameter& p : kbve::parameters())
+        if ((module == nullptr || kbve::moduleInfoOf(p.id) == module) && (!advancedOnly || kbve::isAdvanced(p)) &&
+            p.get(values_) != p.get(reference_))
+            ++n;
+    return n;
+}
+
+std::vector<std::string> PluginWindow::retouchLines(const kbve::ModuleInfo* module) const {
+    const Texts& texts = Texts::instance();
+    const std::string pattern = texts.get("Ui.RetouchLine", "%s: %s \xE2\x86\x92 %s");
+    std::vector<std::string> lines;
+    int more = 0;
+    for (const kbve::Parameter& p : kbve::parameters()) {
+        if ((module != nullptr && kbve::moduleInfoOf(p.id) != module) || p.get(values_) == p.get(reference_)) continue;
+        if (lines.size() >= 8) {
+            ++more;
+            continue;
+        }
+        lines.push_back(fill(pattern, shortLabel(p), format(p, p.get(reference_)), format(p, p.get(values_))));
+    }
+    if (more > 0) lines.push_back(fill(texts.get("Ui.More", "and %s more"), std::to_string(more)));
+    return lines;
+}
+
+std::string PluginWindow::keyValue(int module) const {
+    const Texts& texts = Texts::instance();
+    const auto value = [this](const char* id) {
+        const kbve::Parameter& p = *kbve::findParameter(id);
+        return kbve::formatValue(p, p.get(values_), language_);
+    };
+    const kbve::EngineParams& e = values_;
+    const std::string id = kbve::kModules[module].id;
+    if (id == "pitch") {
+        if (e.pitch.correctionEnabled && e.pitch.correction.monotoneMidi >= 0)
+            return fill(texts.get("Ui.Key.Monotone", "monotone %s"), value("correction.monotone"));
+        if (e.pitch.shiftSemitones != 0.0) return value("pitch.shift");
+        return fill(texts.get("Ui.Key.Formants", "formants %s"), value("pitch.formantShift"));
+    }
+    if (id == "compressor")
+        return e.compressor.ratio > 1.0 ? value("compressor.ratio") : fill(texts.get("Ui.Key.Leveling", "leveling %s"), value("compressor.amount"));
+    if (id == "filter") return value("filter.frequency");
+    if (id == "ringmod")
+        return e.ringModulator.trackRatio > 0.0 ? fill(texts.get("Ui.Key.Follows", "follows the voice %s"), value("ringmod.track"))
+                                                : value("ringmod.frequency");
+    if (id == "resonator") return value("resonator.frequency");
+    if (id == "saturator") return value("saturator.drive");
+    if (id == "bitcrusher") return value("bitcrusher.bits");
+    if (id == "band") return value("band.low") + " \xE2\x80\x93 " + value("band.high");
+    if (id == "deesser") return value("deesser.frequency");
+    if (id == "delay") return value("delay.time");
+    if (id == "reverb") return value("reverb.decay");
+    return {};
+}
+
+void PluginWindow::rebuild() {
+    // Le focus d'une commande qui reste (touche, module de la chaîne, en-tête) lui revient, tel qu'il était montré.
+    v::Control* keep = nullptr;
+    std::vector<v::Control*> lasting = {&library_, &previous_, &next_, &save_, &revert_, &undo_, &redo_, &slotA_, &slotB_, &copy_,
+                                        &settings_, &power_, &revertModule_, &advanced_};
+    for (auto& q : quick_) lasting.push_back(&q->slider);
+    for (v::Tile& tile : tiles_) lasting.push_back(&tile);
+    for (v::Control* c : lasting)
+        if (surface_.hasFocus(*c)) keep = c;
+    const bool shown = surface_.showsFocus();
+
+    surface_.clear();
+    buildItems();
+    // Ordre d'ajout = ordre de tabulation : barre du haut, baie, en-tête du module, ses réglages.
+    for (v::Control* c : std::initializer_list<v::Control*>{&library_, &previous_, &display_, &next_, &save_, &revert_, &undo_, &redo_,
+                                                            &slotA_, &slotB_, &copy_, &settings_})
+        surface_.add(*c);
+    surface_.add(in_);
+    for (auto& q : quick_) surface_.add(q->slider);
+    surface_.add(out_);
+    for (v::Tile& tile : tiles_) surface_.add(tile);
+    surface_.add(power_);
+    surface_.add(*retouchHint_);
+    surface_.add(revertModule_);
+    surface_.add(*hiddenHint_);
+    surface_.add(advanced_);
+    if (carrier_) surface_.add(*carrier_);
+    for (auto& item : items_) surface_.add(item->control());
+    surface_.add(scroll_);
+    if (keep != nullptr) surface_.focus(*keep, shown);
+
+    builtModule_ = controller_.window.module;
+    builtAdvanced_ = controller_.window.advanced;
+    setLight(light_);
+    ++revision_;
+}
+
+void PluginWindow::buildItems() {
+    items_.clear();
+    carrier_.reset();
+    cards_.clear();
+    const kbve::ModuleInfo& module = selected();
+    const bool advanced = controller_.window.advanced;
+    const Texts& texts = Texts::instance();
+
+    if (std::strcmp(module.id, "ringmod") == 0) {
+        // La composition de la maquette : la porteuse (fixe ou qui suit la voix) et le dosage ; en avancé, la forme de
+        // la porteuse.
+        carrier_ = std::make_unique<v::Selector>(
+            std::vector<std::string>{texts.get("RingMod.Carrier.Fixed", "Fixed"), texts.get("RingMod.Carrier.Track", "Follows voice")});
+        carrier_->onSelect = [this](int index) {
+            const kbve::Parameter& track = *kbve::findParameter("ringmod.track");
+            double value = 0.0;
+            if (index == 1) {
+                const double preset = reference_.ringModulator.trackRatio;
+                value = lastTrack_ > 0.0 ? lastTrack_ : preset > 0.0 ? preset : 1.0;
+            }
+            edit(track.number, kbve::toNormalized(track, value));
+        };
+        cards_.push_back({carrierTitle_, "", {}, 26.0f, 0.0f});
+        addItem(*kbve::findParameter("ringmod.frequency"), 0, v::Knob::Size::L);
+        addItem(*kbve::findParameter("ringmod.track"), 0, v::Knob::Size::L).sharesPrevious = true;
+        addItem(*kbve::findParameter("ringmod.mix"), 0, v::Knob::Size::L);
+        if (advanced) {
+            cards_.push_back({shapeTitle_, shapeKind_, {}, 26.0f, 0.0f});
+            for (const char* id : {"ringmod.bias", "ringmod.spread", "ringmod.rectify"}) addItem(*kbve::findParameter(id), 1, v::Knob::Size::S);
+        }
+        for (auto& item : items_) item->tight = true;  // libellés courts : rangées serrées
+        return;
+    }
+
+    // Composition générique : les réglages principaux (potards moyens), puis les avancés (petits), les notes permises
+    // au bout, sur toute la largeur.
+    cards_.push_back({mainTitle_, "", {}, 26.0f, 0.0f});
+    const kbve::Parameter* notes = nullptr;
+    bool anyAdvanced = false;
+    for (const kbve::Parameter& p : kbve::parameters()) {
+        if (kbve::moduleInfoOf(p.id) != &module || isToggleOf(p)) continue;
+        if (!kbve::isAdvanced(p)) {
+            addItem(p, 0, v::Knob::Size::M);
+        } else if (advanced) {
+            anyAdvanced = true;
+            if (!kbve::isAutomatable(p)) notes = &p;
+            else addItem(p, 1, v::Knob::Size::S);
+        }
+    }
+    if (notes != nullptr) addItem(*notes, 1, v::Knob::Size::S);
+    if (anyAdvanced) cards_.push_back({advancedTitle_, "", {}, 26.0f, 0.0f});
+}
+
+PluginWindow::Item& PluginWindow::addItem(const kbve::Parameter& p, int card, v::Knob::Size size) {
+    const Texts& texts = Texts::instance();
+    auto item = std::make_unique<Item>();
+    item->parameter = &p;
+    item->card = card;
+    item->size = size;
+    const std::string key = p.id;
+    item->title = texts.get(key, key);
+    item->help = texts.get(key + ".Help", "");
+    item->why = texts.get(key + ".Why", "");
+    item->label = shortLabel(p);
+    item->range = fill(texts.get("Tip.Range", "Range: %s to %s"), format(p, p.min), format(p, p.max));
+    const unsigned number = p.number;
+    if (!kbve::isAutomatable(p)) {
+        std::array<std::string, 12> names;
+        for (int n = 0; n < 12; ++n) names[static_cast<std::size_t>(n)] = texts.get("Note." + std::to_string(n), std::to_string(n).c_str());
+        item->notes = std::make_unique<v::NotePicker>(names);
+        item->notes->onToggle = [this](int note) { controller_.setAllowedNotes(static_cast<int>(values_.pitch.correction.allowedNotes ^ (1u << note))); };
+    } else if (p.kind == kbve::Parameter::Kind::Toggle) {
+        item->toggle = std::make_unique<v::Switch>(kSwitchHeight);
+        item->toggle->onToggle = [this, number](bool on) { edit(number, on ? 1.0 : 0.0); };
+    } else {
+        item->knob = std::make_unique<v::Knob>(size);
+        v::Knob& k = *item->knob;
+        k.setLabel(item->label);
+        k.setSteps(kbve::stepCount(p));
+        k.setBipolar(p.min < 0.0 && p.max > 0.0);
+        k.onBegin = [this, number] { begin(number); };
+        k.onEnd = [this, number] { end(number); };
+        k.onChange = [this, number](double n) { perform(number, n); };
+        k.parse = [&p](const std::string& text) {
+            const double value = kbve::parseValue(p, text);
+            return std::isfinite(value) ? kbve::toNormalized(p, value) : std::numeric_limits<double>::quiet_NaN();
+        };
+    }
+    items_.push_back(std::move(item));
+    return *items_.back();
+}
+
+void PluginWindow::syncItem(Item& item, bool bypassed) {
+    const kbve::Parameter& p = *item.parameter;
+    const double value = p.get(values_), preset = p.get(reference_);
+    const bool active = kbve::parameterActive(p, values_), modified = value != preset;
+    const std::string text = format(p, value);
+    v::Tip tip{item.title, item.help, {item.range}};
+    tip.notes.push_back(modified ? fill(modifiedPattern_, format(p, preset), text) : presetNote_);
+    if (!active && !item.why.empty()) tip.notes.push_back(item.why);
+    if (item.knob) {
+        v::Knob& k = *item.knob;
+        k.setValue(kbve::toNormalized(p, value));
+        k.setPreset(kbve::toNormalized(p, preset));
+        k.setModified(modified);
+        k.setValueText(text);
+        k.setEditText(plain(text));
+        k.setDisabled(!active, item.why);
+        k.setBypassed(bypassed);
+    } else if (item.toggle) {
+        item.toggle->setOn(value >= 0.5);
+        item.toggle->setOrigin(modified, preset >= 0.5);
+        item.toggle->setBypassed(bypassed);
+    } else {
+        tip.notes.erase(tip.notes.begin());  // pas de plage pour un masque de notes
+        if (modified) tip.notes.front() = presetNote_;
+        item.notes->setMask(static_cast<int>(value));
+        item.notes->setPresetMask(static_cast<int>(preset));
+        item.notes->setDisabled(!active);
+    }
+    item.control().setTip(std::move(tip));
+}
+
+void PluginWindow::sync(const PluginState& model, const kbve::EngineParams& reference) {
+    values_ = model.values;
+    reference_ = reference;
+    program_ = model.program;
+    if (builtModule_ != controller_.window.module || builtAdvanced_ != controller_.window.advanced) rebuild();
+    const Texts& texts = Texts::instance();
+
+    // Afficheur : famille, nom, retouches ; sa bulle donne la description du preset et la liste des retouches.
+    const auto& list = kbve::presets::factoryPresets();
+    const kbve::presets::FactoryPreset& factory = list[static_cast<std::size_t>(std::clamp(program_, 0, static_cast<int>(list.size()) - 1))];
+    const std::string name = texts.get(std::string("Preset.Name.") + factory.id, factory.name);
+    display_.setFamily(upper(texts.get(std::string("Preset.Category.") + factory.category, factory.category)));
+    display_.setName(name);
+    const int total = retouchesOf(nullptr, false);
+    const auto plural = [](int n, const std::string& one, const std::string& many) { return fill(n > 1 ? many : one, std::to_string(n)); };
+    display_.setRetouches(total);
+    v::Tip displayTip{name, texts.get(std::string("Preset.Desc.") + factory.id, ""), {}};
+    if (total > 0) {
+        displayTip.notes.push_back("\xE2\x97\x86 " + fill(texts.get("Ui.Retouches.Help", "%s compared with the preset"),
+                                                         plural(total, retouchOne_, retouchMany_)));
+        for (std::string& line : retouchLines(nullptr)) displayTip.notes.push_back(std::move(line));
+    } else {
+        displayTip.notes.push_back(texts.get("Ui.PresetValues", "Preset values"));
+    }
+    display_.setTip(std::move(displayTip));
+    revert_.setEnabled(total > 0);
+    revert_.setTip({total > 0 ? texts.get("Ui.Revert", "Revert: all the preset's values") : texts.get("Ui.RevertNothing", "Nothing to revert"), "", {}});
+
+    // Chaîne : état, choix, retouches de chaque module ; la bulle dit ce qu'il fait et ce qui a changé.
+    for (int k = 0; k < kbve::kModuleCount; ++k) {
+        const kbve::ModuleInfo& info = kbve::kModules[k];
+        v::Tile& tile = tiles_[static_cast<std::size_t>(k)];
+        const bool on = values_.*info.enabled;
+        tile.setOn(on);
+        tile.setSelected(k == controller_.window.module);
+        tile.setRetouches(retouchesOf(&info, false));
+        const std::string state = on ? texts.get("Ui.On", "on") + " \xC2\xB7 " + keyValue(k) : texts.get("Ui.Off", "off");
+        tile.setTip({std::string(info.name) + " \xE2\x80\x94 " + state, texts.get(std::string("Module.Desc.") + info.id, ""), retouchLines(&info)});
+    }
+
+    // En-tête du module ouvert.
+    const kbve::ModuleInfo& module = selected();
+    const bool on = values_.*module.enabled, presetOn = reference_.*module.enabled;
+    power_.setOn(on);
+    power_.setOrigin(on != presetOn, presetOn);
+    power_.setTip({on ? texts.get("Ui.PowerOff", "Turn the module off") : texts.get("Ui.PowerOn", "Turn the module back on"), "", {}});
+    description_ = texts.get(std::string("Module.Desc.") + module.id, "");
+    const int retouches = retouchesOf(&module, false);
+    retouchText_ = plural(retouches, retouchOne_, retouchMany_);
+    retouchHint_->setVisible(retouches > 0);
+    revertModule_.setVisible(retouches > 0);
+    retouchHint_->setTip({retouchText_, "", retouchLines(&module)});
+    const int hidden = controller_.window.advanced ? 0 : retouchesOf(&module, true);
+    hiddenText_ = plural(hidden, hiddenOne_, hiddenMany_);
+    if (hidden != hiddenCount_) {  // la mise en page dit s'il se montre (s'il a la place)
+        hiddenCount_ = hidden;
+        ++revision_;
+    }
+    if (hidden > 0) {
+        std::vector<std::string> lines;
+        const std::string pattern = texts.get("Ui.RetouchLine", "%s: %s \xE2\x86\x92 %s");
+        for (const kbve::Parameter& p : kbve::parameters())
+            if (kbve::moduleInfoOf(p.id) == &module && kbve::isAdvanced(p) && p.get(values_) != p.get(reference_))
+                lines.push_back(fill(pattern, shortLabel(p), format(p, p.get(reference_)), format(p, p.get(values_))));
+        hiddenHint_->setTip({texts.get("Ui.Hidden.Help", "Changes to advanced settings, hidden in simple mode"), "", lines});
+    }
+    bool hasAdvanced = false;
+    for (const kbve::Parameter& p : kbve::parameters()) hasAdvanced = hasAdvanced || (kbve::moduleInfoOf(p.id) == &module && kbve::isAdvanced(p));
+    advanced_.setOn(controller_.window.advanced);
+    advanced_.setDisabled(!hasAdvanced);
+    advanced_.setTip(hasAdvanced ? v::Tip{texts.get("Ui.Advanced", "Advanced"), texts.get("Ui.Advanced.Help", ""), {}}
+                                 : v::Tip{texts.get("Ui.Advanced", "Advanced"), fill(texts.get("Ui.Advanced.None", "%s has no advanced setting."), module.name), {}});
+
+    // Réglages.
+    for (auto& item : items_) syncItem(*item, !on);
+    if (carrier_) {
+        const bool tracking = values_.ringModulator.trackRatio > 0.0, presetTracking = reference_.ringModulator.trackRatio > 0.0;
+        if (tracking) lastTrack_ = values_.ringModulator.trackRatio;
+        carrier_->setSelected(tracking ? 1 : 0);
+        carrier_->setOrigin(tracking != presetTracking ? (presetTracking ? 1 : 0) : -1);
+        for (auto& item : items_) {
+            if (std::strcmp(item->parameter->id, "ringmod.frequency") == 0) item->control().setVisible(!tracking);
+            if (std::strcmp(item->parameter->id, "ringmod.track") == 0) item->control().setVisible(tracking);
+        }
+    }
+
+    // Réglages rapides.
+    const double quick[3] = {model.quick.intensity, model.quick.pitch, model.quick.volume};
+    for (std::size_t k = 0; k < quick_.size(); ++k) {
+        Quick& q = *quick_[k];
+        q.slider.setValue(quick[k]);
+        q.value = kbve::formatQuickValue(*q.range, quick[k], language_);
+    }
+}
+
+void PluginWindow::setLight(bool light) {
+    light_ = light;
+    power_.setLight(light);
+    revertModule_.setLight(light);
+    advanced_.setLight(light);
+    scroll_.setLight(light);
+    if (carrier_) carrier_->setLight(light);
+    for (auto& item : items_) item->control().setLight(light);
+    ++revision_;
+}
+
+// --- Mesures -----------------------------------------------------------------------------------------------------------
+
+void PluginWindow::prepare(double sampleRate) {
+    sampleRate_ = sampleRate;
+    in_.prepare(sampleRate);
+    out_.prepare(sampleRate);
+    loads_.clear();
+    loadSeconds_ = loadFrames_ = 0.0;
+    // Latence exacte du moteur à cette fréquence (celle que le traitement déclare à l'hôte).
+    kbve::Engine engine;
+    engine.prepare({sampleRate, 512, 2});
+    const double ms = 1000.0 * engine.latencySamples() / sampleRate;
+    latencyText_ = decimal(ms, 1, language_) + "\xC2\xA0ms";
+    ++revision_;
+}
+
+void PluginWindow::push(const kbve::LevelFrame& frame) {
+    in_.push(frame);
+    out_.push(frame);
+}
+
+void PluginWindow::pushLoad(const kbve::LoadFrame& frame) {
+    if (sampleRate_ <= 0.0 || frame.frames <= 0) return;
+    loads_.push_back(frame);
+    loadSeconds_ += frame.seconds;
+    loadFrames_ += frame.frames;
+    while (loads_.size() > 1 && loadFrames_ - loads_.front().frames >= sampleRate_) {  // une seconde de son
+        loadSeconds_ -= loads_.front().seconds;
+        loadFrames_ -= loads_.front().frames;
+        loads_.pop_front();
+    }
+}
+
+bool PluginWindow::animate(double seconds) {
+    clock_ += seconds;
+    bool moved = surface_.animate(seconds);
+    // Charge : moyenne sur une seconde, affichée deux fois par seconde (un chiffre qui ne papillote pas).
+    if (clock_ - cpuShownAt_ >= 0.5 && loadFrames_ > 0.0 && sampleRate_ > 0.0) {
+        cpuShownAt_ = clock_;
+        const std::string text = decimal(100.0 * loadSeconds_ / (loadFrames_ / sampleRate_), 1, language_) + "\xC2\xA0%";
+        if (text != cpuText_) {
+            cpuText_ = text;
+            moved = true;
+        }
+    }
+    // L'encoche glisse vers le module choisi (courbe « emphasized »), ou saute si les mouvements sont réduits.
+    if (notchTime_ >= 0.0) {
+        notchTime_ += seconds;
+        if (notchTime_ >= kNotchSeconds || surface_.reducedMotion()) notchTime_ = -1.0;
+        moved = true;
+    }
+    if (moved) ++revision_;
+    return moved;
+}
+
+bool PluginWindow::wheel(const v::WheelEvent& e) {
+    if (surface_.wheel(e)) return true;
+    if (!lay_.viewport.contains(e.at) || scroll_.maxOffset() <= 0.0f) return false;
+    const float offset = std::clamp(scrollOffset_ - 48.0f * e.steps, 0.0f, scroll_.maxOffset());
+    if (offset == scrollOffset_) return true;
+    scrollOffset_ = offset;
+    ++revision_;
+    return true;
+}
+
+// --- Mise en page ------------------------------------------------------------------------------------------------------
+
+void PluginWindow::layout(v::Canvas& c, float width, float height) {
+    lay_.width = width;
+    lay_.height = height;
+    lay_.compact = width < 1000.0f;
+    lay_.narrow = width < 840.0f;
+    layoutTopBar(c, width);
+    const float rackBottom = layoutRack(c, width);
+    lay_.footY = height - kFootHeight;
+    layoutEditor(c, width, rackBottom, lay_.footY);
+}
+
+void PluginWindow::layoutTopBar(v::Canvas& c, float width) {
+    // Trois colonnes : la marque (bibliothèque, monogramme, nom), le preset au milieu, les outils à droite ; 16 px
+    // entre elles. L'afficheur prend 36 % de la largeur (220 à 420 px ; étroit : 40 %, 180 à 320 px). Plus étroit que
+    // la maquette (moins de 760 px), les séparateurs et la touche de copie A → B s'effacent avant que l'afficheur ne
+    // descende sous 150 px.
+    const float cy = kBarTop + 0.5f * kBarHeight, keyY = cy - 16.0f;
+    lay_.barCenter = cy;
+    library_.frame = {14.0f, keyY, 34.0f, 32.0f};
+    lay_.monogramX = 14.0f + 34.0f + 12.0f;
+    const float monogramRight = lay_.monogramX + 26.0f * v::kMonogramWidth / v::kMonogramHeight;
+    lay_.word = !lay_.narrow;
+    lay_.wordX = monogramRight + 12.0f;
+    const float brandRight = lay_.word ? lay_.wordX + spacedWidth(c, word_, v::TextStyle::Body, 3.12f) : monogramRight;
+
+    const float slotW[3] = {slotA_.preferredWidth(c), slotB_.preferredWidth(c), copy_.preferredWidth(c)};
+    const auto toolsWidth = [&slotW](bool separators, bool copy) {
+        float w = 34.0f + 6.0f + 34.0f + 6.0f + slotW[0] + 4.0f + slotW[1] + 6.0f + 34.0f;
+        if (copy) w += 4.0f + slotW[2];
+        if (separators) w += 2.0f * (9.0f + 6.0f);
+        return w;
+    };
+    const float lcdWanted = lay_.narrow ? std::clamp(0.40f * width, 180.0f, 320.0f) : std::clamp(0.36f * width, 220.0f, 420.0f);
+    // Le preset au milieu se resserre comme une ligne flex : chaque pièce cède en proportion de sa largeur, les touches
+    // jusqu'à 28 px (leur contenu : icône de 16 px, marges de 6 px), l'afficheur prend le reste.
+    constexpr float kKey = 34.0f, kKeyMin = 28.0f, kCoreGaps = 4 * 8.0f, kCoreMin = 4 * kKeyMin + kCoreGaps;
+    bool separators = true, copy = true;
+    float gap = 16.0f, toolsW = toolsWidth(true, true);
+    float room = width - 14.0f - toolsW - gap - (brandRight + gap);
+    if (room - kCoreMin < 150.0f) {
+        separators = copy = false;
+        gap = 10.0f;
+        toolsW = toolsWidth(false, false);
+        room = width - 14.0f - toolsW - gap - (brandRight + gap);
+    }
+    lay_.separators = separators;
+    copy_.setVisible(copy);
+    const float over = 4 * kKey + lcdWanted + kCoreGaps - room;
+    const float key = over > 0.0f ? std::max(kKeyMin, std::round(kKey - over * kKey / (4 * kKey + lcdWanted))) : kKey;
+    const float lcd = over > 0.0f ? std::max(60.0f, room - kCoreGaps - 4 * key) : lcdWanted;
+
+    float tx = width - 14.0f - toolsW;
+    undo_.frame = {tx, keyY, 34.0f, 32.0f};
+    tx += 34.0f + 6.0f;
+    redo_.frame = {tx, keyY, 34.0f, 32.0f};
+    tx += 34.0f + 6.0f;
+    if (separators) {
+        lay_.separator[0] = tx + 4.0f;
+        tx += 9.0f + 6.0f;
+    }
+    slotA_.frame = {tx, keyY, slotW[0], 32.0f};
+    tx += slotW[0] + 4.0f;
+    slotB_.frame = {tx, keyY, slotW[1], 32.0f};
+    tx += slotW[1];
+    if (copy) {
+        tx += 4.0f;
+        copy_.frame = {tx, keyY, slotW[2], 32.0f};
+        tx += slotW[2];
+    }
+    tx += 6.0f;
+    if (separators) {
+        lay_.separator[1] = tx + 4.0f;
+        tx += 9.0f + 6.0f;
+    }
+    settings_.frame = {tx, keyY, 34.0f, 32.0f};
+
+    const float coreW = 4 * key + kCoreGaps + std::round(lcd), middleX = brandRight + gap;
+    float x = std::round(middleX + std::max(0.0f, 0.5f * (room - coreW)));
+    previous_.frame = {x, keyY, key, 32.0f};
+    x += key + 8.0f;
+    display_.frame = {x, cy - 0.5f * v::Display::kHeight, std::round(lcd), v::Display::kHeight};
+    display_.setNarrow(lay_.narrow);
+    x += std::round(lcd) + 8.0f;
+    next_.frame = {x, keyY, key, 32.0f};
+    x += key + 8.0f;
+    save_.frame = {x, keyY, key, 32.0f};
+    x += key + 8.0f;
+    revert_.frame = {x, keyY, key, 32.0f};
+}
+
+float PluginWindow::layoutRack(v::Canvas& c, float width) {
+    // Vu-mètres de 180 à 230 px de part et d'autre, réglages rapides au milieu ; sous 1000 px, colonnes resserrées et
+    // réglages rapides sans graduation ; sous 840 px, les vu-mètres se partagent la largeur et les réglages rapides
+    // passent dessous, écartés des montées du fil. Puis la chaîne, répartie sur toute la largeur.
+    const float top = kRackTop + 6.0f, inner = width - 32.0f, meterH = v::Meter::kHeight;
+    const float gap = lay_.compact ? 18.0f : 28.0f, quickGap = lay_.compact ? 14.0f : 22.0f;
+    lay_.quickScale = !lay_.compact;
+    float quickX = 0.0f, quickW = 0.0f, sliderY = 0.0f, chainTop = 0.0f;
+    if (lay_.narrow) {
+        const float meterW = 0.5f * (inner - gap);
+        in_.frame = {16.0f, top, meterW, meterH};
+        out_.frame = {width - 16.0f - meterW, top, meterW, meterH};
+        const float row = top + meterH + 8.0f;
+        quickX = 16.0f + 24.0f;
+        quickW = inner - 48.0f;
+        lay_.quickHeadY = row + 8.2f;
+        sliderY = row + 21.4f;
+        chainTop = row + 51.4f + 8.0f;
+    } else {
+        const float meterW = 180.0f + std::clamp(0.5f * (inner - 2 * gap - 360.0f), 0.0f, 50.0f);
+        in_.frame = {16.0f, top, meterW, meterH};
+        out_.frame = {width - 16.0f - meterW, top, meterW, meterH};
+        const float pad = lay_.compact ? 0.0f : 8.0f;
+        quickX = 16.0f + meterW + gap + pad;
+        quickW = inner - 2 * (meterW + gap + pad);
+        lay_.quickHeadY = top + 8.2f;
+        sliderY = top + 21.4f;
+        chainTop = top + meterH;
+    }
+    const float sliderW = (quickW - 2 * quickGap) / 3;
+    for (std::size_t k = 0; k < quick_.size(); ++k)
+        quick_[k]->slider.frame = {quickX + static_cast<float>(k) * (sliderW + quickGap), sliderY, sliderW, 30.0f};
+
+    // La chaîne : les modules de part et d'autre (space-between), au moins 10 px entre deux (6 sous 1000 px).
+    const float padTop = lay_.narrow ? 14.0f : 18.0f, padBottom = lay_.narrow ? 14.0f : 16.0f, padX = lay_.narrow ? 10.0f : 40.0f;
+    const int chosen = controller_.window.module;
+    float sum = 0.0f, rowH = 0.0f;
+    std::array<float, kbve::kModuleCount> widths{}, heights{};
+    for (int k = 0; k < kbve::kModuleCount; ++k) {
+        v::Tile& tile = tiles_[static_cast<std::size_t>(k)];
+        tile.setSize(lay_.narrow && k != chosen ? v::Tile::Size::IconOnly : lay_.compact ? v::Tile::Size::Compact : v::Tile::Size::Normal);
+        widths[static_cast<std::size_t>(k)] = tile.preferredWidth(c);
+        heights[static_cast<std::size_t>(k)] = tile.preferredHeight();
+        sum += widths[static_cast<std::size_t>(k)];
+        rowH = std::max(rowH, heights[static_cast<std::size_t>(k)]);
+    }
+    const float avail = inner - 2 * padX;
+    const float between = std::max(2.0f, (avail - sum) / static_cast<float>(kbve::kModuleCount - 1));
+    const float used = sum + between * static_cast<float>(kbve::kModuleCount - 1);
+    float x = used <= avail ? 16.0f + padX : std::max(4.0f, 0.5f * (width - used));
+    const float centerY = chainTop + padTop + 0.5f * rowH;
+    for (int k = 0; k < kbve::kModuleCount; ++k) {
+        const float w = widths[static_cast<std::size_t>(k)], h = heights[static_cast<std::size_t>(k)];
+        tiles_[static_cast<std::size_t>(k)].frame = {std::round(x), std::round(centerY - 0.5f * h), w, h};
+        x += w + between;
+    }
+
+    // Le fil : de la prise d'entrée, il descend à la hauteur de la chaîne, la traverse et remonte à la prise de sortie ;
+    // coudes de 12 px.
+    const v::Point in = in_.jack(), out = out_.jack();
+    constexpr float kRadius = 12.0f;
+    const auto bend = [](std::vector<v::Point>& points, v::Point a, v::Point control, v::Point b) {
+        for (int i = 1; i <= 8; ++i) {
+            const float t = static_cast<float>(i) / 8.0f, u = 1.0f - t;
+            points.push_back({u * u * a.x + 2 * u * t * control.x + t * t * b.x, u * u * a.y + 2 * u * t * control.y + t * t * b.y});
+        }
+    };
+    lay_.wire.clear();
+    lay_.wire.push_back(in);
+    lay_.wire.push_back({in.x, centerY - kRadius});
+    bend(lay_.wire, {in.x, centerY - kRadius}, {in.x, centerY}, {in.x + kRadius, centerY});
+    lay_.wire.push_back({out.x - kRadius, centerY});
+    bend(lay_.wire, {out.x - kRadius, centerY}, {out.x, centerY}, {out.x, centerY - kRadius});
+    lay_.wire.push_back(out);
+
+    return chainTop + padTop + rowH + padBottom;
+}
+
+void PluginWindow::layoutEditor(v::Canvas& c, float width, float top, float bottom) {
+    lay_.panel = {12.0f, top + 2.0f, width - 24.0f, std::max(80.0f, bottom - top - 2.0f)};
+    const v::Rect& panel = lay_.panel;
+    const float ix = panel.x + 14.0f, iy = panel.y + 14.0f, iw = panel.w - 28.0f, ib = panel.y + panel.h - 14.0f;
+
+    // Encoche sous le module ouvert ; pas d'encoche plutôt qu'une encoche sous le mauvais module.
+    const v::Rect& tile = tiles_[static_cast<std::size_t>(controller_.window.module)].frame;
+    const float target = tile.x + 0.5f * tile.w;
+    lay_.notch = target >= panel.x + 26.0f && target <= panel.x + panel.w - 26.0f;
+    if (notchX_ < 0.0f || target != lay_.notchTarget) {
+        if (notchGlide_ && notchX_ >= 0.0f && !surface_.reducedMotion()) {
+            notchFrom_ = notchShown();  // une glissade en cours repart d'où elle en est
+            notchTime_ = 0.0;
+        } else {
+            notchTime_ = -1.0;
+        }
+        lay_.notchTarget = target;
+        notchX_ = target;
+    }
+    notchGlide_ = false;
+
+    // En-tête sur les colonnes du corps (1 : 1,2, 16 px entre elles) : à gauche l'icône, le nom et sa phrase ; à droite le
+    // bouton marche, les retouches et « Rétablir le module », le mode avancé tout à droite. Étroit : deux rangées.
+    const bool narrow = lay_.narrow;
+    const float leftW = narrow ? iw : (iw - 16.0f) / 2.2f;
+    const float rightX = narrow ? ix : ix + leftW + 16.0f, rightW = narrow ? iw : iw - leftW - 16.0f;
+    lay_.description = wrap(c, description_, leftW - 40.0f, v::TextStyle::Body, 2);
+    const float titlesH = 20.7f + 16.2f * static_cast<float>(lay_.description.size());
+    float headH = 0.0f;
+    lay_.iconX = ix;
+    lay_.titleX = ix + 40.0f;
+    lay_.titleY = iy + 10.35f;
+    lay_.descriptionY = iy + 20.7f + 8.1f;
+    if (!narrow) {
+        headH = 54.0f;
+        lay_.iconY = iy + 27.0f - 14.0f;
+        lay_.headCenter = iy + 27.0f;
+    } else {
+        lay_.iconY = iy + 0.5f * titlesH - 14.0f;
+        lay_.headCenter = iy + titlesH + 6.0f + 21.5f;
+        headH = titlesH + 6.0f + 43.0f;
+    }
+    const float hc = lay_.headCenter;
+    power_.frame = {rightX, hc - 21.5f, 43.0f, 43.0f};
+    // Mode avancé, à droite : retouches cachées, « AVANCÉ », l'interrupteur.
+    const float switchW = advanced_.width(), labelW = spacedWidth(c, advancedLabel_, v::TextStyle::Strong, 0.88f);
+    const bool hidden = hiddenCount_ > 0;
+    float hiddenW = hidden ? 6.0f + 3.0f + c.textWidth(hiddenText_.c_str(), v::TextStyle::Label) : 0.0f;
+    const float switchX = rightX + rightW - switchW;
+    lay_.modeLabelX = switchX - 8.0f - labelW;
+    advanced_.frame = {switchX, hc - 0.5f * kSwitchHeight, switchW, kSwitchHeight};
+    // Retouches du module, entre les deux (space-between) ; à l'étroit, leur texte se réduit au losange et au nombre.
+    const bool retouched = retouchHint_->visible();
+    const float buttonW = revertModule_.preferredWidth(c);
+    float retTextW = retouched ? c.textWidth(retouchText_.c_str(), v::TextStyle::Strong) : 0.0f;
+    const float powerRight = rightX + 43.0f;
+    const auto modeLeft = [&] { return lay_.modeLabelX - (hiddenW > 0.0f ? 8.0f + hiddenW : 0.0f); };
+    if (retouched && 12.0f + retTextW + 8.0f + buttonW + 20.0f > modeLeft() - powerRight) {
+        hiddenW = 0.0f;  // d'abord le compte des retouches cachées (la bulle des retouches les liste aussi)
+    }
+    hiddenHint_->setVisible(hidden && hiddenW > 0.0f);
+    lay_.hiddenX = modeLeft();
+    hiddenHint_->frame = {lay_.hiddenX, hc - 9.0f, hiddenW, 18.0f};
+    if (retouched) {
+        const float retW = 12.0f + retTextW + 8.0f + buttonW;
+        const float free = modeLeft() - powerRight;
+        const float x = free >= retW + 20.0f ? powerRight + 0.5f * (free - retW) : powerRight + 10.0f;
+        lay_.retouchX = std::round(x);
+        retouchHint_->frame = {lay_.retouchX, hc - 9.0f, 12.0f + retTextW, 18.0f};
+        revertModule_.frame = {lay_.retouchX + 12.0f + retTextW + 8.0f, hc - 15.0f, buttonW, 30.0f};
+    }
+
+    // Corps : l'écran à gauche, les réglages à droite, chacun dans sa colonne ; étroit, l'écran au-dessus des réglages,
+    // et tout le corps défile.
+    const float bodyTop = iy + headH + 10.0f, bodyH = std::max(40.0f, ib - bodyTop);
+    lay_.viewport = narrow ? v::Rect{ix, bodyTop, iw, bodyH} : v::Rect{rightX, bodyTop, rightW, bodyH};
+    const v::Rect& vp = lay_.viewport;
+    const auto place = [&](float offset, float scrollbar) {
+        // Retourne la hauteur du contenu.
+        const float contentW = vp.w - scrollbar;
+        if (!narrow) {
+            lay_.screen = {ix, bodyTop, leftW, bodyH};
+            return layoutCards(c, vp.x + 3.0f, vp.y - offset, contentW - 6.0f);
+        }
+        const float cardsH = layoutCards(c, vp.x + 3.0f, -10000.0f, contentW - 6.0f);  // mesure
+        const float screenH = std::max(220.0f, vp.h - cardsH - 16.0f);
+        lay_.screen = {vp.x, vp.y - offset, contentW, screenH};
+        layoutCards(c, vp.x + 3.0f, vp.y - offset + screenH + 16.0f, contentW - 6.0f);
+        return screenH + 16.0f + cardsH;
+    };
+    float contentH = place(0.0f, 0.0f);
+    float bar = 0.0f;
+    if (contentH > vp.h + 0.5f) {
+        bar = v::ScrollBar::kWidth;
+        contentH = place(0.0f, bar);
+    }
+    const float maxOffset = std::max(0.0f, contentH - vp.h);
+    scrollOffset_ = std::clamp(scrollOffset_, 0.0f, maxOffset);
+    if (scrollOffset_ > 0.0f) place(scrollOffset_, bar);
+    lay_.contentHeight = contentH;
+    scroll_.frame = {vp.x + vp.w - v::ScrollBar::kWidth, vp.y, v::ScrollBar::kWidth, vp.h};
+    scroll_.setRange(contentH, vp.h, scrollOffset_);
+    scroll_.setVisible(maxOffset > 0.0f);
+    for (auto& item : items_) item->control().clip = vp;
+    if (carrier_) carrier_->clip = vp;
+}
+
+float PluginWindow::layoutCards(v::Canvas& c, float x, float y, float width) {
+    // Cartes empilées (18 px entre elles) ; dans une carte, le titre, puis les réglages en rangées qui se replient
+    // (flex-wrap : 6 px entre deux cellules, 14 px entre deux rangées, l'espace restant réparti autour de chacune).
+    const auto flow = [&c](std::vector<Item*>& cells, float fx, float fy, float fw) {
+        std::vector<std::vector<Item*>> rows(1);
+        float rowW = 0.0f;
+        for (Item* cell : cells) {
+            const float w = cell->notes ? fw : cell->width(c);
+            if (!rows.back().empty() && rowW + kCellGap + w > fw) {
+                rows.emplace_back();
+                rowW = 0.0f;
+            }
+            rowW += (rows.back().empty() ? 0.0f : kCellGap) + w;
+            rows.back().push_back(cell);
+        }
+        float ry = fy;
+        for (const auto& row : rows) {
+            if (row.empty()) continue;
+            float sum = 0.0f, rowH = 0.0f;
+            for (Item* cell : row) {
+                sum += cell->notes ? fw : cell->width(c);
+                rowH = std::max(rowH, cell->height());
+            }
+            const float space = std::max(0.0f, fw - sum - kCellGap * static_cast<float>(row.size() - 1)) / static_cast<float>(row.size());
+            float px = fx + 0.5f * space;
+            for (Item* cell : row) {
+                const float w = cell->notes ? fw : cell->width(c);
+                cell->box = {std::round(px), std::round(ry), w, cell->height()};
+                px += w + kCellGap + space;
+            }
+            ry += rowH + kRowGap;
+        }
+        return cells.empty() ? 0.0f : ry - kRowGap - fy;
+    };
+
+    const bool ring = carrier_ != nullptr;
+    float cursor = y;
+    for (std::size_t k = 0; k < cards_.size(); ++k) {
+        Card& card = cards_[k];
+        const float inner = width - 2 * kCardPadX, cx = x + kCardPadX;
+        card.titleHeight = 26.0f;
+        card.titleRight = cx + spacedWidth(c, card.title, v::TextStyle::Caps, 1.05f);
+        if (ring && k == 0) {
+            const float selectorW = carrier_->preferredWidth(c);
+            card.titleHeight = v::Selector::kHeight;
+            carrier_->frame = {x + width - kCardPadX - selectorW, cursor + kCardPadTop, selectorW, v::Selector::kHeight};
+        }
+        const float rowY = cursor + kCardPadTop + card.titleHeight + kTitleGap;
+        std::vector<Item*> cells;
+        for (auto& item : items_)
+            if (item->card == static_cast<int>(k) && !item->sharesPrevious) cells.push_back(item.get());
+        float contentH = 0.0f;
+        if (ring && k == 1) {
+            // La forme de la porteuse : son écran (104 à 132 px) à gauche, ses trois petits potards à droite.
+            const float shapeW = inner >= 132.0f + 10.0f + 3 * 64.0f + 12.0f ? 132.0f : 104.0f;
+            const float knobsH = v::Knob::columnHeight(v::Knob::Size::S, true), rowH = std::max(92.0f, knobsH);
+            lay_.shape = {cx, rowY + 0.5f * (rowH - 92.0f), shapeW, 92.0f};
+            flow(cells, cx + shapeW + 10.0f, rowY + 0.5f * (rowH - knobsH), inner - shapeW - 10.0f);
+            contentH = rowH;
+        } else {
+            contentH = flow(cells, cx, rowY, inner);
+        }
+        card.box = {x, cursor, width, kCardPadTop + card.titleHeight + kTitleGap + contentH + kCardPadBottom};
+        cursor += card.box.h + kCardGap;
+    }
+    for (std::size_t i = 1; i < items_.size(); ++i)
+        if (items_[i]->sharesPrevious) items_[i]->box = items_[i - 1]->box;
+
+    // Les commandes dans leurs cellules.
+    for (auto& item : items_) {
+        const v::Rect& b = item->box;
+        if (item->knob) {
+            item->knob->setSize(item->size);
+            item->knob->setTight(item->tight);
+            item->knob->frame = b;
+        } else if (item->toggle) {
+            const float w = item->toggle->width();
+            item->toggle->frame = {b.x + std::round(0.5f * (b.w - w)), b.y + kToggleLabel + 10.0f, w, kSwitchHeight};
+        } else {
+            item->notes->frame = {b.x, b.y + 26.0f + kTitleGap, b.w, v::NotePicker::kHeight};
+        }
+    }
+    return cards_.empty() ? 0.0f : cursor - kCardGap - y;
+}
+
+float PluginWindow::notchShown() const {
+    if (notchTime_ < 0.0) return lay_.notchTarget;
+    // Courbe « emphasized » de Material Design 3 (0,2 0 0 1), celle de la maquette.
+    const double t = std::clamp(notchTime_ / kNotchSeconds, 0.0, 1.0);
+    double lo = 0.0, hi = 1.0, s = t;
+    for (int i = 0; i < 40; ++i) {  // le paramètre s dont l'abscisse est t, par dichotomie
+        s = 0.5 * (lo + hi);
+        const double u = 1.0 - s, xs = 3 * u * u * s * 0.2 + 3 * u * s * s * 0.0 + s * s * s;
+        (xs < t ? lo : hi) = s;
+    }
+    const double u = 1.0 - s, eased = 3 * u * s * s * 1.0 + s * s * s;
+    return static_cast<float>(notchFrom_ + (lay_.notchTarget - notchFrom_) * eased);
+}
+
+// --- Dessin ------------------------------------------------------------------------------------------------------------
+
+void PluginWindow::draw(v::Canvas& c, float width, float height, float scale) {
+    layout(c, width, height);
+
+    // Marque : le monogramme (26 px de haut) et le nom en capitales espacées.
+    const float cy = lay_.barCenter;
+    if (brandArt_.prepare({lay_.monogramX - 2.0f, cy - 15.0f, 26.0f, 30.0f}, scale, "kb")) {
+        const v::Point o = brandArt_.origin();
+        v::Painter p(brandArt_.image(), scale);
+        v::paintMonogram(p, lay_.monogramX - o.x, cy - 13.0f - o.y, 26.0f, {1, 1, 1, 1});
+    }
+    brandArt_.draw(c);
+    if (lay_.word) spaced(c, lay_.wordX, cy, word_, ink(m::kChromeText), v::Align::Left, v::TextStyle::Body, 3.12f);
+    if (lay_.separators)
+        for (const float x : lay_.separator) {
+            c.fillRect(x, cy - 11.0f, 1.0f, 22.0f, {0, 0, 0, 115});
+            c.fillRect(x + 1.0f, cy - 11.0f, 1.0f, 22.0f, {255, 255, 255, 15});
+        }
+
+    drawWire(c, scale);
+    drawEditor(c, scale);
+
+    // Réglages rapides, sur le boîtier (encres du cadre) : nom en capitales espacées et valeur au-dessus du curseur,
+    // graduation dessous (bornes, et le zéro à sa place sur la course de la calotte). Ce qui n'a pas la place de
+    // s'écrire sans toucher son voisin est omis : le nom, puis le zéro de la graduation.
+    for (auto& q : quick_) {
+        const v::Rect f = q->slider.frame;
+        const float valueW = c.textWidth(q->value.c_str(), v::TextStyle::Value);
+        if (spacedWidth(c, q->label, v::TextStyle::Caps, 1.2f) <= f.w - valueW - 10.0f)
+            spaced(c, f.x, lay_.quickHeadY, q->label, ink(m::kChromeText2), v::Align::Left, v::TextStyle::Caps, 1.2f);
+        c.text(f.x + f.w, lay_.quickHeadY, q->value.c_str(), ink(m::kChromeText), v::Align::Right, v::TextStyle::Value);
+        if (!lay_.quickScale) continue;
+        const float sy = f.y + f.h + 10.0f;
+        const v::Color scaleInk = ink(m::kChromeText3);
+        const float firstRight = f.x + c.textWidth(q->first.c_str(), v::TextStyle::Small);
+        const float lastLeft = f.x + f.w - c.textWidth(q->last.c_str(), v::TextStyle::Small);
+        c.text(f.x, sy, q->first.c_str(), scaleInk, v::Align::Left, v::TextStyle::Small);
+        c.text(f.x + f.w, sy, q->last.c_str(), scaleInk, v::Align::Right, v::TextStyle::Small);
+        if (!q->zero.empty()) {
+            // Centre de la calotte à la valeur 0 : sa course va d'une marge (10 % de l'épaisseur) à l'autre.
+            const float thumb = 0.77f * f.h, margin = 0.1f * f.h;
+            const double n = (0.0 - q->range->min) / (q->range->max - q->range->min);
+            const float zx = f.x + margin + 0.5f * thumb + static_cast<float>(n) * (f.w - 2 * margin - thumb);
+            const float half = 0.5f * c.textWidth(q->zero.c_str(), v::TextStyle::Small);
+            if (zx - half >= firstRight + 4.0f && zx + half <= lastLeft - 4.0f)
+                c.text(zx, sy, q->zero.c_str(), scaleInk, v::Align::Center, v::TextStyle::Small);
+        }
+    }
+
+    // Pied : la latence exacte et la charge, à droite.
+    const float fy = lay_.footY + 16.0f;
+    float fx = width - 16.0f;
+    for (const auto& [label, value] : {std::pair<const std::string*, const std::string*>{&cpuLabel_, &cpuText_}, {&latencyLabel_, &latencyText_}}) {
+        c.text(fx, fy, value->c_str(), ink(m::kChromeText2), v::Align::Right, v::TextStyle::Strong);
+        fx -= c.textWidth(value->c_str(), v::TextStyle::Strong) + 4.0f;
+        c.text(fx, fy, label->c_str(), ink(m::kChromeText3), v::Align::Right, v::TextStyle::Label);
+        fx -= c.textWidth(label->c_str(), v::TextStyle::Label) + 14.0f;
+    }
+
+    surface_.drawControls(c, scale);
+    drawFades(c, scale);
+    surface_.drawOverlays(c, width, height, scale);
+}
+
+void PluginWindow::drawWire(v::Canvas& c, float scale) {
+    const std::vector<v::Point>& points = lay_.wire;
+    if (points.size() < 2) return;
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+    for (const v::Point& p : points) {
+        x0 = std::min(x0, p.x);
+        y0 = std::min(y0, p.y);
+        x1 = std::max(x1, p.x);
+        y1 = std::max(y1, p.y);
+    }
+    // Le câble, fixe : un liseré clair dessous, la gorge sombre.
+    const std::string key = keyOf("%.2f %.2f %.2f %.2f %.2f %.2f", static_cast<double>(points.front().x), static_cast<double>(points.front().y),
+                                  static_cast<double>(points.back().x), static_cast<double>(points.back().y), static_cast<double>(y1),
+                                  static_cast<double>(x1 - x0));
+    if (wireArt_.prepare({x0 - 8.0f, y0 - 8.0f, x1 - x0 + 16.0f, y1 - y0 + 18.0f}, scale, key)) {
+        const v::Point o = wireArt_.origin();
+        std::vector<v::Point> edge, groove;
+        for (const v::Point& p : points) {
+            edge.push_back({p.x - o.x, p.y - o.y + 1.0f});
+            groove.push_back({p.x - o.x, p.y - o.y});
+        }
+        v::Painter painter(wireArt_.image(), scale);
+        painter.stroke(edge, 7.0f, {1, 1, 1, 0.07f});
+        painter.stroke(groove, 5.0f, hex(0x07080A));
+    }
+    wireArt_.draw(c);
+    // Son âme s'éclaire avec le niveau d'entrée (comme le voyant de la prise), avec un halo.
+    const float signal = in_.signal() * 0.8f;
+    c.polyline(points.data(), points.size(), ink(m::kLedStop, 0.35f * signal), 4.0f);
+    c.polyline(points.data(), points.size(), ink(m::kLedStart, signal), 1.4f);
+}
+
+void PluginWindow::drawEditor(v::Canvas& c, float scale) {
+    const m::Tokens t = light_ ? m::Tokens::light() : m::Tokens::dark();
+    const v::Rect& pn = lay_.panel;
+
+    // Le panneau (matière, grain), repeint seulement si sa taille, la densité ou le thème changent.
+    if (panelArt_.prepare({pn.x - 40.0f, pn.y - 20.0f, pn.w + 80.0f, pn.h + 70.0f}, scale,
+                          keyOf("%.2f %.2f %d", static_cast<double>(pn.w), static_cast<double>(pn.h), light_ ? 1 : 0))) {
+        const v::Point o = panelArt_.origin();
+        v::Painter(panelArt_.image(), scale, &m::grain()).box(m::modulePanel(pn.x - o.x, pn.y - o.y, pn.w, pn.h, t));
+    }
+    panelArt_.draw(c);
+
+    // L'encoche : un triangle de la couleur du haut du panneau (un rien plus clair), liseré clair au-dessus.
+    if (lay_.notch) {
+        const float nx = notchShown();
+        if (notchArt_.prepare({nx - 14.0f, pn.y - 12.0f, 28.0f, 18.0f}, scale, keyOf("%.3f %d", static_cast<double>(nx), light_ ? 1 : 0))) {
+            const v::Point o = notchArt_.origin();
+            const float ax = nx - o.x, by = pn.y - o.y;
+            const v::Rgba top{std::min(1.0f, t.panelTop.r * 1.125f), std::min(1.0f, t.panelTop.g * 1.125f), std::min(1.0f, t.panelTop.b * 1.125f), 1.0f};
+            v::Painter p(notchArt_.image(), scale);
+            p.polygon({{ax - 10.0f, by + 1.0f}, {ax + 10.0f, by + 1.0f}, {ax, by - 9.0f}}, {1, 1, 1, 0.2f});
+            p.polygon({{ax - 10.0f, by + 2.0f}, {ax + 10.0f, by + 2.0f}, {ax, by - 8.0f}}, top);
+        }
+        notchArt_.draw(c);
+    }
+
+    // En-tête : icône, nom, phrase ; retouches ; mode avancé.
+    const kbve::ModuleInfo& module = selected();
+    const v::Color text = ink(t.text), text2 = ink(t.text2), text3 = ink(t.text3);
+    if (iconArt_.prepare({lay_.iconX - 2.0f, lay_.iconY - 2.0f, 32.0f, 32.0f}, scale, keyOf("%s %d", module.id, light_ ? 1 : 0))) {
+        const v::Point o = iconArt_.origin();
+        v::Painter p(iconArt_.image(), scale);
+        v::paintIcon(p, v::moduleIcon(module.id), lay_.iconX - o.x, lay_.iconY - o.y, 28.0f, t.text);
+    }
+    iconArt_.draw(c);
+    c.text(lay_.titleX, lay_.titleY, module.name, text, v::Align::Left, v::TextStyle::Heading);
+    for (std::size_t i = 0; i < lay_.description.size(); ++i)
+        c.text(lay_.titleX, lay_.descriptionY + 16.2f * static_cast<float>(i), lay_.description[i].c_str(), text2, v::Align::Left, v::TextStyle::Body);
+    const float hc = lay_.headCenter;
+    if (retouchHint_->visible()) {
+        diamond(c, lay_.retouchX + 3.0f, hc, 6.0f, text2);
+        c.text(lay_.retouchX + 12.0f, hc, retouchText_.c_str(), text2, v::Align::Left, v::TextStyle::Strong);
+    }
+    if (hiddenHint_->visible()) {
+        diamond(c, lay_.hiddenX + 3.0f, hc, 6.0f, text2);
+        c.text(lay_.hiddenX + 9.0f, hc, hiddenText_.c_str(), text2, v::Align::Left, v::TextStyle::Label);
+    }
+    spaced(c, lay_.modeLabelX, hc, advancedLabel_, controller_.window.advanced ? text : text3, v::Align::Left, v::TextStyle::Strong, 0.88f);
+
+    drawScreen(c, scale);
+    drawCards(c, scale);
+}
+
+void PluginWindow::drawScreen(v::Canvas& c, float scale) {
+    // L'écran du module, posé dans sa lunette : « à concevoir » jusqu'à sa visualisation (lot 5, jalon 5).
+    const m::Tokens t = light_ ? m::Tokens::light() : m::Tokens::dark();
+    const v::Rect s = lay_.screen;
+    const v::Rect& vp = lay_.viewport;
+    if (lay_.narrow) {
+        if (s.y > vp.y + vp.h || s.y + s.h < vp.y) return;
+        c.clip(vp.x, vp.y, vp.w, vp.h);
+    }
+    const float tagW = spacedWidth(c, todoKind_, v::TextStyle::Tiny, 1.14f) + 12.0f;
+    const float tagX = s.x + 6.0f + 12.0f, tagY = s.y + 6.0f + 8.0f;
+    if (screenArt_.prepare({s.x - 20.0f, s.y - 20.0f, s.w + 40.0f, s.h + 40.0f}, scale,
+                           keyOf("%.2f %.2f %d %.2f", static_cast<double>(s.w), static_cast<double>(s.h), light_ ? 1 : 0, static_cast<double>(tagW)))) {
+        const v::Point o = screenArt_.origin();
+        v::Painter p(screenArt_.image(), scale, &m::grain());
+        p.box(m::plate(s.x - o.x, s.y - o.y, s.w, s.h, t, true));
+        p.box(m::screen(s.x + 6.0f - o.x, s.y + 6.0f - o.y, s.w - 12.0f, s.h - 12.0f, true));
+        p.box(m::screenGlass(s.x + 6.0f - o.x, s.y + 6.0f - o.y, s.w - 12.0f, s.h - 12.0f));
+        p.box(tagBox(tagX - o.x, tagY - o.y, tagW, 16.0f, hex(0x3A404A)));
+    }
+    screenArt_.draw(c);
+    spaced(c, tagX + 6.0f, tagY + 8.0f, todoKind_, ink(hex(0x8C929B)), v::Align::Left, v::TextStyle::Tiny, 1.14f);
+
+    const Texts& texts = Texts::instance();
+    const std::string body = fill(todoBody_, texts.get(std::string("Module.Todo.") + selected().id, ""));
+    const float maxW = std::min(340.0f, s.w - 12.0f - 36.0f);
+    const std::vector<std::string> lines = wrap(c, body, maxW, v::TextStyle::Body, 4);
+    const float areaTop = tagY + 16.0f, areaBottom = s.y + s.h - 6.0f;
+    const float blockH = 17.0f + 4.0f + 17.0f * static_cast<float>(lines.size());
+    const float ty = std::round(0.5f * (areaTop + areaBottom) - 0.5f * blockH), cx = s.x + 0.5f * s.w;
+    c.text(cx, ty + 8.5f, todoTitle_.c_str(), ink(hex(0xC9CED6)), v::Align::Center, v::TextStyle::Value);
+    for (std::size_t i = 0; i < lines.size(); ++i)
+        c.text(cx, ty + 21.0f + 8.5f + 17.0f * static_cast<float>(i), lines[i].c_str(), ink(hex(0x8C929B)), v::Align::Center, v::TextStyle::Body);
+    if (lay_.narrow) c.resetClip();
+}
+
+void PluginWindow::drawCards(v::Canvas& c, float scale) {
+    const m::Tokens t = light_ ? m::Tokens::light() : m::Tokens::dark();
+    const v::Rect& vp = lay_.viewport;
+    const v::Color text = ink(t.text), text3 = ink(t.text3);
+    c.clip(vp.x, vp.y, vp.w, vp.h);
+    cardArts_.resize(cards_.size());
+    for (std::size_t k = 0; k < cards_.size(); ++k) {
+        const Card& card = cards_[k];
+        const v::Rect& b = card.box;
+        if (b.y > vp.y + vp.h || b.y + b.h < vp.y) continue;
+        const float titleY = b.y + kCardPadTop + 0.5f * card.titleHeight;
+        const float kindW = card.kind.empty() ? 0.0f : spacedWidth(c, card.kind, v::TextStyle::Tiny, 0.9f) + 10.0f;
+        v::Art& art = cardArts_[k];
+        if (art.prepare({b.x - 10.0f, b.y - 10.0f, b.w + 20.0f, b.h + 22.0f}, scale,
+                        keyOf("%.2f %.2f %d %.2f %.2f", static_cast<double>(b.w), static_cast<double>(b.h), light_ ? 1 : 0, static_cast<double>(kindW),
+                              static_cast<double>(card.titleRight - b.x)))) {
+            const v::Point o = art.origin();
+            v::Painter p(art.image(), scale);
+            p.box(m::card(b.x - o.x, b.y - o.y, b.w, b.h, t));
+            if (kindW > 0.0f) p.box(tagBox(card.titleRight + 8.0f - o.x, titleY - 7.5f - o.y, kindW, 15.0f, t.border));
+        }
+        art.draw(c);
+        spaced(c, b.x + kCardPadX, titleY, card.title, text3, v::Align::Left, v::TextStyle::Caps, 1.05f);
+        if (kindW > 0.0f) spaced(c, card.titleRight + 8.0f + 5.0f, titleY, card.kind, text3, v::Align::Left, v::TextStyle::Tiny, 0.9f);
+    }
+
+    // Libellés des interrupteurs (losange s'ils sont retouchés) et titre des notes permises.
+    for (auto& item : items_) {
+        const v::Rect& b = item->box;
+        if (b.y > vp.y + vp.h || b.y + b.h < vp.y) continue;
+        const kbve::Parameter& p = *item->parameter;
+        const bool modified = p.get(values_) != p.get(reference_);
+        if (item->toggle) {
+            const float y = b.y + kToggleLabel - 6.3f, cx = b.x + 0.5f * b.w;
+            const float half = 0.5f * c.textWidth(item->label.c_str(), v::TextStyle::Strong);
+            c.text(cx, y, item->label.c_str(), ink(t.text2), v::Align::Center, v::TextStyle::Strong);
+            if (modified) diamond(c, cx + half + 8.0f, y - 2.0f, 6.0f, text);
+        } else if (item->notes) {
+            spaced(c, b.x, b.y + 13.0f, notesTitle_, text3, v::Align::Left, v::TextStyle::Caps, 1.05f);
+        }
+    }
+
+    // La forme de la porteuse : son petit écran (le tracé arrive avec le lot 5).
+    if (carrier_ && cards_.size() > 1) {
+        const v::Rect& s = lay_.shape;
+        if (shapeArt_.prepare({s.x - 12.0f, s.y - 12.0f, s.w + 24.0f, s.h + 26.0f}, scale,
+                              keyOf("%.2f %.2f %d", static_cast<double>(s.w), static_cast<double>(s.h), light_ ? 1 : 0))) {
+            const v::Point o = shapeArt_.origin();
+            v::Painter p(shapeArt_.image(), scale, &m::grain());
+            p.box(m::plate(s.x - o.x, s.y - o.y, s.w, s.h, t, false));
+            p.box(m::screen(s.x + 4.0f - o.x, s.y + 4.0f - o.y, s.w - 8.0f, s.h - 8.0f, false));
+        }
+        shapeArt_.draw(c);
+        spaced(c, s.x + 4.0f + 6.0f, s.y + 4.0f + 4.0f + 6.0f, shapePeriod_, ink(hex(0x7F868F)), v::Align::Left, v::TextStyle::Small, 0.85f);
+    }
+    c.resetClip();
+}
+
+void PluginWindow::drawFades(v::Canvas& c, float scale) {
+    // La zone qui défile s'efface vers le haut (un début caché, 24 px) et vers le bas (une suite, 36 px), dans la
+    // couleur du panneau à cette hauteur ; la bande de la barre de défilement reste entière.
+    const float maxOffset = scroll_.maxOffset();
+    if (maxOffset <= 0.0f) return;
+    const m::Tokens t = light_ ? m::Tokens::light() : m::Tokens::dark();
+    const v::Rect& vp = lay_.viewport;
+    const v::Rect& pn = lay_.panel;
+    const auto panelAt = [&](float y) { return mix(t.panelTop, t.panelBottom, std::clamp((y - pn.y) / (0.75f * pn.h), 0.0f, 1.0f)); };
+    const float w = vp.w - v::ScrollBar::kWidth;
+    const auto fade = [&](v::Art& art, float y, float h, bool fromTop) {
+        const v::Rgba a = panelAt(y), b = panelAt(y + h);
+        v::Rgba clearA = a, clearB = b;
+        clearA.a = 0.0f;
+        clearB.a = 0.0f;
+        if (art.prepare({vp.x, y, w, h}, scale, keyOf("%d %.3f %.3f %d", fromTop ? 1 : 0, static_cast<double>(a.r), static_cast<double>(b.r), light_ ? 1 : 0))) {
+            const v::Point o = art.origin();
+            v::Box box;
+            box.x = vp.x - o.x;
+            box.y = y - o.y;
+            box.w = w;
+            box.h = h;
+            box.background = fromTop ? v::Gradient::linear(180.0f, {{a, 0.0f}, {clearB, 1.0f}}) : v::Gradient::linear(180.0f, {{clearA, 0.0f}, {b, 1.0f}});
+            v::Painter(art.image(), scale).box(box);
+        }
+        art.draw(c);
+    };
+    if (scrollOffset_ > 0.5f) fade(fadeTopArt_, vp.y, 24.0f, true);
+    if (scrollOffset_ < maxOffset - 0.5f) fade(fadeBottomArt_, vp.y + vp.h - 36.0f, 36.0f, false);
+}
+
+}  // namespace kbve::vst3

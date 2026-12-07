@@ -8,115 +8,14 @@
 #include <mutex>
 
 #include "Draw.h"
+#include "Kit.h"
 
 namespace kbve::viz {
 
 namespace m = material;
 using m::Tokens;
 
-namespace {
-
-constexpr float kPi = 3.14159265f;
-
-Color ink(Rgba c, float alpha = 1.0f) {
-    const auto byte = [](float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f)); };
-    return {byte(c.r), byte(c.g), byte(c.b), byte(c.a * alpha)};
-}
-Rgba withAlpha(Rgba c, float a) { return {c.r, c.g, c.b, a}; }
-Rgba hexColor(unsigned v, float a = 1.0f) {
-    return rgb255(static_cast<int>((v >> 16) & 255u), static_cast<int>((v >> 8) & 255u), static_cast<int>(v & 255u), a);
-}
-
-/// Hauteur de ligne « normale » de Manrope (ascendante + descendante : 1,366 em), celle d'un bouton de la maquette.
-float normalLine(float px) { return 1.366f * px; }
-
-/// Texte formaté (clés des matières).
-template <typename... Args>
-std::string keyOf(const char* pattern, Args... args) {
-    char buffer[256];
-    std::snprintf(buffer, sizeof buffer, pattern, args...);
-    return buffer;
-}
-
-// --- UTF-8 ---------------------------------------------------------------------------------------------------------
-
-std::size_t nextChar(const std::string& s, std::size_t i) {
-    if (i >= s.size()) return s.size();
-    ++i;
-    while (i < s.size() && (static_cast<unsigned char>(s[i]) & 0xC0) == 0x80) ++i;
-    return i;
-}
-std::size_t previousChar(const std::string& s, std::size_t i) {
-    if (i == 0) return 0;
-    --i;
-    while (i > 0 && (static_cast<unsigned char>(s[i]) & 0xC0) == 0x80) --i;
-    return i;
-}
-void appendUtf8(std::string& s, char32_t c) {
-    if (c < 0x80) {
-        s += static_cast<char>(c);
-    } else if (c < 0x800) {
-        s += static_cast<char>(0xC0 | (c >> 6));
-        s += static_cast<char>(0x80 | (c & 0x3F));
-    } else if (c < 0x10000) {
-        s += static_cast<char>(0xE0 | (c >> 12));
-        s += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
-        s += static_cast<char>(0x80 | (c & 0x3F));
-    } else {
-        s += static_cast<char>(0xF0 | (c >> 18));
-        s += static_cast<char>(0x80 | ((c >> 12) & 0x3F));
-        s += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
-        s += static_cast<char>(0x80 | (c & 0x3F));
-    }
-}
-/// Espaces insécables (fine ou non) remplacées par des espaces : le texte proposé à la saisie.
-std::string plainSpaces(std::string s) {
-    for (const char* nbsp : {"\xC2\xA0", "\xE2\x80\xAF"}) {
-        for (std::size_t at = s.find(nbsp); at != std::string::npos; at = s.find(nbsp, at)) s.replace(at, std::char_traits<char>::length(nbsp), " ");
-    }
-    return s;
-}
-
-/// Texte espacé (letter-spacing de la maquette) : lettre par lettre, l'espacement après chacune.
-float spacedWidth(Canvas& c, const std::string& text, TextStyle style, float spacing) {
-    float w = 0.0f;
-    for (std::size_t i = 0; i < text.size();) {
-        const std::size_t j = nextChar(text, i);
-        w += c.textWidth(text.substr(i, j - i).c_str(), style) + spacing;
-        i = j;
-    }
-    return w;
-}
-void spacedText(Canvas& c, float x, float y, const std::string& text, Color color, TextStyle style, float spacing) {
-    for (std::size_t i = 0; i < text.size();) {
-        const std::size_t j = nextChar(text, i);
-        const std::string letter = text.substr(i, j - i);
-        c.text(x, y, letter.c_str(), color, Align::Left, style);
-        x += c.textWidth(letter.c_str(), style) + spacing;
-        i = j;
-    }
-}
-
-// --- Mouvement -----------------------------------------------------------------------------------------------------
-
-/// Courbe de Bézier cubique d'une transition CSS (0,0)-(x1,y1)-(x2,y2)-(1,1), au temps t (0 à 1).
-double cubicBezier(double x1, double y1, double x2, double y2, double t) {
-    if (t <= 0.0) return 0.0;
-    if (t >= 1.0) return 1.0;
-    const auto curve = [](double a, double b, double u) { return 3.0 * a * u * (1 - u) * (1 - u) + 3.0 * b * u * u * (1 - u) + u * u * u; };
-    double lo = 0.0, hi = 1.0, u = t;
-    for (int k = 0; k < 40; ++k) {  // le paramètre dont l'abscisse est t, par dichotomie
-        u = 0.5 * (lo + hi);
-        if (curve(x1, x2, u) < t) lo = u;
-        else hi = u;
-    }
-    return curve(y1, y2, u);
-}
-/// --ease de la maquette (« stanley-cubic ») et la courbe CSS par défaut (ease).
-double easeStandard(double t) { return cubicBezier(0.4, 0.0, 0.2, 1.0, t); }
-double easeDefault(double t) { return cubicBezier(0.25, 0.1, 0.25, 1.0, t); }
-
-}  // namespace
+using namespace kit;
 
 // --- Art -------------------------------------------------------------------------------------------------------------
 
@@ -327,7 +226,7 @@ void Surface::clear() {
 
 Control* Surface::hit(Point p) const {
     for (auto it = controls_.rbegin(); it != controls_.rend(); ++it)
-        if ((*it)->visible() && (*it)->hit(p)) return *it;
+        if ((*it)->visible() && ((*it)->clip.w <= 0.0f || (*it)->clip.contains(p)) && (*it)->hit(p)) return *it;
     return nullptr;
 }
 
@@ -455,6 +354,10 @@ void Surface::leave() {
     updateTip();
 }
 
+void Surface::focus(Control& c, bool visible) {
+    if (c.visible() && c.focusable()) setFocus(&c, visible);
+}
+
 void Surface::lostFocus() {
     if (editOwner_ != nullptr) closeEdit(true);
     setFocus(nullptr, false);
@@ -543,8 +446,24 @@ Cursor Surface::cursor() const {
 }
 
 void Surface::draw(Canvas& c, float width, float height, float scale) {
-    for (Control* control : controls_)
-        if (control->visible()) control->draw(c, scale);
+    drawControls(c, scale);
+    drawOverlays(c, width, height, scale);
+}
+
+void Surface::drawControls(Canvas& c, float scale) {
+    for (Control* control : controls_) {
+        if (!control->visible()) continue;
+        const Rect clip = control->clip;
+        if (clip.w > 0.0f) {
+            if (clip.h <= 0.0f || control->frame.y > clip.y + clip.h + 40.0f || control->frame.y + control->frame.h < clip.y - 40.0f) continue;
+            c.clip(clip.x, clip.y, clip.w, clip.h);
+        }
+        control->draw(c, scale);
+        if (clip.w > 0.0f) c.resetClip();
+    }
+}
+
+void Surface::drawOverlays(Canvas& c, float width, float height, float scale) {
     if (editOwner_ != nullptr) field_.draw(c, scale, editOwner_->tokens());
     drawTip(c, width, height, scale);
 }
@@ -719,12 +638,21 @@ float Knob::diameter(Size size) {
     }
 }
 float Knob::columnWidth(Size size) { return std::max(64.0f, diameter(size) + 2 * kDialMargin); }
-float Knob::columnHeight(Size size) { return kLabelBlock + kColumnGap + diameter(size) + 2 * kDialMargin + kColumnGap + kValueHeight; }
+float Knob::columnHeight(Size size, bool tight) {
+    return (tight ? kLabelLine : kLabelBlock) + kColumnGap + diameter(size) + 2 * kDialMargin + kColumnGap + kValueHeight;
+}
+float Knob::labelBlock() const { return tight_ ? kLabelLine : kLabelBlock; }
 
-Point Knob::dialCenter() const { return {frame.x + 0.5f * frame.w, frame.y + kLabelBlock + kColumnGap + kDialMargin + 0.5f * s()}; }
+void Knob::setTight(bool tight) {
+    if (tight_ == tight) return;
+    tight_ = tight;
+    touch();
+}
+
+Point Knob::dialCenter() const { return {frame.x + 0.5f * frame.w, frame.y + labelBlock() + kColumnGap + kDialMargin + 0.5f * s()}; }
 
 Rect Knob::valueBox() const {
-    const float top = frame.y + kLabelBlock + kColumnGap + s() + 2 * kDialMargin + kColumnGap;
+    const float top = frame.y + labelBlock() + kColumnGap + s() + 2 * kDialMargin + kColumnGap;
     return {frame.x + 0.5f * (frame.w - valueWidth_), top, valueWidth_, kValueHeight};
 }
 
@@ -1013,11 +941,12 @@ void Knob::draw(Canvas& c, float scale) {
     paintDial(scale, bright);
     art_.draw(c);
 
-    // Libellé : deux lignes au plus, posées sur le bas de leur bloc ; le losange d'une retouche après le texte.
+    // Libellé : deux lignes au plus (une en rangée serrée), posées sur le bas de leur bloc ; le losange d'une retouche
+    // après le texte.
     const float cx = frame.x + 0.5f * frame.w;
     const Color labelInk = ink(disabled_ ? t.textOff : t.text2);
-    const std::vector<std::string> lines = draw::wrap(c, label_, std::min(120.0f, frame.w), TextStyle::Strong, 2);
-    const float bottom = frame.y + kLabelBlock;
+    const std::vector<std::string> lines = draw::wrap(c, label_, std::min(120.0f, frame.w), TextStyle::Strong, tight_ ? 1 : 2);
+    const float bottom = frame.y + labelBlock();
     for (std::size_t i = 0; i < lines.size(); ++i) {
         const float y = bottom - (static_cast<float>(lines.size() - i) - 0.5f) * kLabelLine;
         c.text(cx, y, lines[i].c_str(), labelInk, Align::Center, TextStyle::Strong);
@@ -1772,16 +1701,25 @@ TipRequest Meter::tipAt(Point p) const {
 
 Cursor Meter::cursor(Point p) const { return clipBox().contains(p) ? Cursor::Pointer : Cursor::Default; }
 
+Point Meter::jack() const {
+    const Rect b = blockBox();
+    return output_ ? Point{frame.x + frame.w - 0.5f * kJack, b.y + 0.5f * b.h} : Point{frame.x + 0.5f * kJack, b.y + 0.5f * b.h};
+}
+
+float Meter::signal() const {
+    const double average = std::max(average_[0], average_[1]);
+    return std::clamp(static_cast<float>((average + 48.0) / 30.0), 0.25f, 1.0f);
+}
+
 void Meter::draw(Canvas& c, float scale) {
     static const Tokens dark = Tokens::dark();
     const Rect b = blockBox();
     const int n = cellCount();
     const bool clipped = clipLeft_ > 0.0;
-    const double average = std::max(average_[0], average_[1]);
 
     // Le bloc (socle et creux) et la prise, fixes ; le voyant de la prise suit le niveau.
-    const Point jackAt = output_ ? Point{frame.x + frame.w - 0.5f * kJack, b.y + 0.5f * b.h} : Point{frame.x + 0.5f * kJack, b.y + 0.5f * b.h};
-    const float signal = std::clamp(static_cast<float>((average + 48.0) / 30.0), 0.25f, 1.0f);
+    const Point jackAt = jack();
+    const float signal = this->signal();
     if (art_.prepare({frame.x - 16, b.y - 16, frame.w + 32, b.h + 32}, scale, keyOf("%.2f", static_cast<double>(frame.w)))) {
         const Point o = art_.origin();
         Painter p(art_.image(), scale, &m::grain());
@@ -1866,6 +1804,7 @@ void Meter::draw(Canvas& c, float scale) {
     }
     clipArt_.draw(c);
     spacedText(c, cb.x + 17.0f, headY, "CLIP", latched_ ? Color{255, 138, 142, 255} : ink(m::kChromeText3), TextStyle::Tiny, 0.9f);
+    const double average = std::max(average_[0], average_[1]);
     std::string level = average < kFloor || !formatDb ? defaultFormat(average) : formatDb(average);
     const float room = cb.x - 8.0f - (labelRight + 8.0f);
     if (c.textWidth(level.c_str(), TextStyle::Value) > room) {

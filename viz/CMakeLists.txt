@@ -3,11 +3,13 @@
 # s'en sert aujourd'hui ; le plugin autonome reprendra les mêmes vues.
 add_library(kbve_viz STATIC
   src/ChainView.cpp
+  src/Chrome.cpp
   src/Controls.cpp
   src/CurveView.cpp
   src/DeEsserView.cpp
   src/EchoView.cpp
   src/EnvelopeView.cpp
+  src/Icons.cpp
   src/Materials.cpp
   src/ModuleViews.cpp
   src/PerformanceView.cpp

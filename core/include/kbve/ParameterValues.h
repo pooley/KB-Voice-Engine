@@ -93,6 +93,21 @@ inline bool parameterActive(const Parameter& p, const EngineParams& e) {
     return true;
 }
 
+/// Réglage avancé : une interface le cache en mode simple, qui ne garde que ce qui fait le caractère d'un module (la
+/// liste validée sur la maquette). Les interrupteurs des modules ne le sont jamais.
+inline bool isAdvanced(const Parameter& p) {
+    static const char* const kAdvanced[] = {
+        "pitch.formantFollow", "pitch.mix", "pitch.outputDb", "correction.snapMin", "correction.snapMax", "correction.smoothing",
+        "correction.intonation", "correction.syllableGap", "correction.notes", "compressor.attack", "compressor.release",
+        "compressor.makeup", "ringmod.bias", "ringmod.rectify", "ringmod.spread", "resonator.odd", "resonator.dry",
+        "saturator.asymmetry", "saturator.outputDb", "band.steep", "band.peakHz", "band.peakDb", "band.peakQ", "band.shelfHz",
+        "band.shelfDb", "band.outputDb", "deesser.frequency", "delay.tone", "delay.pingPong", "reverb.tone", "reverb.predelay",
+    };
+    for (const char* id : kAdvanced)
+        if (std::strcmp(p.id, id) == 0) return true;
+    return false;
+}
+
 /// Langue du texte d'une valeur : séparateur décimal (virgule en français), unités (« dt » ou « st » pour les
 /// demi-tons), mots (« oui » ou « on », « fixe » ou « fixed »), noms de notes (« La3 » ou « A3 »).
 enum class Language { French, English };
@@ -107,7 +122,8 @@ std::string formatValue(const Parameter& p, double value, Language language);
 /// plage (c'est à l'appelant, par setParameter par exemple).
 double parseValue(const Parameter& p, std::string_view text);
 
-/// Texte d'un réglage rapide (QuickSettings.h) : « 75 % », « +1,5 dt », « −3,0 dB ».
+/// Texte d'un réglage rapide (QuickSettings.h) : « 75 % », « +1,5 dt », « −3 dB », « 0 dt » (une décimale au plus,
+/// sans zéro final ; zéro sans signe).
 std::string formatQuickValue(const QuickRange& r, double value, Language language);
 
 /// Valeur d'une saisie de réglage rapide, dans l'unité affichée ; NaN si illisible, non ramenée dans la plage.

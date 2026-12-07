@@ -106,6 +106,10 @@ Chaque commande garde son image tant que son état ne change pas ; un compteur 
 redessiner, et rien ne l'est au repos. Les mouvements (retour d'un potard, fondu des bulles, chute des crêtes) sont
 lents et continus, et figés si le système demande moins d'animations.
 
+Les pièces de la fenêtre (`Chrome.h` : touche, afficheur du preset, module de la chaîne, barre de défilement) suivent
+le même contrat, avec leurs icônes (`Icons.h` : les tracés SVG de la maquette et le monogramme, lus et peints sans
+bibliothèque). La composition de la fenêtre, propre au plugin, est dans `vst3/src/PluginWindow.h`.
+
 Quand une vue dessine une formule d'un module (la courbe de la saturation, la porteuse du modulateur en anneau, les
 niveaux du bitcrusher, la durée des résonances, le temps de l'écho, la bande des sifflantes du de-esser), elle appelle
 la fonction publique du module, celle que le moteur utilise lui-même : rien n'est recopié, la vue ne peut pas

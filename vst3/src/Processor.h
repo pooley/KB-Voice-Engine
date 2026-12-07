@@ -43,6 +43,8 @@ public:
     Steinberg::uint32 PLUGIN_API getTailSamples() override;
     Steinberg::tresult PLUGIN_API process(Steinberg::Vst::ProcessData& data) override;
     Steinberg::tresult PLUGIN_API setState(Steinberg::IBStream* state) override;
+    /// Message du contrôleur : les notes permises (Ids.h), prises par le fil audio au début de son prochain bloc.
+    Steinberg::tresult PLUGIN_API notify(Steinberg::Vst::IMessage* message) override;
     Steinberg::tresult PLUGIN_API getState(Steinberg::IBStream* state) override;
 
     /// État tel que getState l'écrirait (fil de l'hôte).
@@ -75,6 +77,7 @@ private:
     std::atomic<bool> snapshotLock_{false};
     std::atomic<bool> pendingLock_{false};
     std::atomic<bool> pendingReady_{false};
+    std::atomic<int> pendingNotes_{-1};  ///< notes permises reçues du contrôleur, pas encore prises (-1 : aucune)
     bool snapshotStale_ = false;  ///< fil audio : la copie n'a pas encore les derniers changements
     int channels_ = 2;            ///< canaux du bus, fixés à l'activation
     std::array<const kbve::Parameter*, kMaxNumber> byNumber_{};

@@ -1438,6 +1438,22 @@ void testLocaleFiles() {
     bool everyModule = true;
     for (const kbve::Parameter& p : kbve::parameters()) everyModule = everyModule && kbve::moduleInfoOf(p.id) != nullptr;
     CHECK(everyModule);
+    // Fenêtre du plugin : un libellé court par réglage (sous les potards), la phrase et l'écran à venir de chaque module
+    // (en-tête du panneau, bulle d'un module de la chaîne).
+    for (const kbve::Parameter& p : kbve::parameters())
+        if (kbve::moduleNameOfToggle(p.id) == nullptr) CHECK(has(std::string(p.id) + ".Short"));
+    for (const kbve::ModuleInfo& m : kbve::kModules)
+        CHECK(has(std::string("Module.Desc.") + m.id) && has(std::string("Module.Todo.") + m.id));
+    // Modèles à remplir : autant de « %s » dans chaque langue.
+    for (const char* key : {"Ui.Retouch.One", "Ui.Retouch.Many", "Ui.Hidden.One", "Ui.Hidden.Many", "Ui.Retouches.Help", "Ui.RetouchLine",
+                            "Ui.Advanced.None", "Ui.Screen.TodoBody", "Ui.More"}) {
+        const auto holes = [](const std::string& s) {
+            int n = 0;
+            for (std::size_t at = s.find("%s"); at != std::string::npos; at = s.find("%s", at + 2)) ++n;
+            return n;
+        };
+        CHECK(has(key) && holes(fr.at(key)) > 0 && holes(fr.at(key)) == holes(en.at(key)));
+    }
     // Chaque preset d'usine : nom, description et famille traduits ; le nom français est celui du cœur.
     for (const auto& p : kbve::presets::factoryPresets()) {
         const std::string name = std::string("Preset.Name.") + p.id;
@@ -1695,6 +1711,23 @@ void testParameterValues() {
     CHECK(kbve::fromNormalized(frequency, std::numeric_limits<double>::quiet_NaN()) == frequency.min);
     CHECK(!kbve::isAutomatable(*kbve::findParameter("correction.notes")));
     CHECK(kbve::isAutomatable(*kbve::findParameter("correction.monotone")));
+    // Réglages avancés (cachés en mode simple) : les 31 de la maquette, tous de vrais réglages ; jamais l'interrupteur
+    // d'un module ; chaque module garde au moins un réglage en mode simple.
+    int advanced = 0;
+    bool noToggle = true;
+    for (const kbve::Parameter& p : kbve::parameters())
+        if (kbve::isAdvanced(p)) {
+            ++advanced;
+            noToggle = noToggle && kbve::moduleNameOfToggle(p.id) == nullptr;
+        }
+    CHECK(advanced == 31 && noToggle);
+    CHECK(kbve::isAdvanced(*kbve::findParameter("correction.notes")) && !kbve::isAdvanced(*kbve::findParameter("ringmod.frequency")));
+    for (const kbve::ModuleInfo& m : kbve::kModules) {
+        bool simple = false;
+        for (const kbve::Parameter& p : kbve::parameters())
+            simple = simple || (kbve::moduleInfoOf(p.id) == &m && kbve::moduleNameOfToggle(p.id) == nullptr && !kbve::isAdvanced(p));
+        CHECK(simple);
+    }
     CHECK(kbve::defaultValue(*kbve::findParameter("pitch.shift")) == kbve::presets::klubbotOriginal().pitch.shiftSemitones);
 
     // Texte d'une valeur, en français et en anglais (espace insécable avant l'unité, signe moins typographique).
@@ -1769,8 +1802,9 @@ void testParameterValues() {
     // Réglages rapides : texte et saisie.
     CHECK(kbve::formatQuickValue(kbve::kQuickIntensity, 75.0, kbve::Language::French) == "75" NB "%");
     CHECK(kbve::formatQuickValue(kbve::kQuickPitch, 1.5, kbve::Language::French) == "+1,5" NB "dt");
-    CHECK(kbve::formatQuickValue(kbve::kQuickPitch, -2.0, kbve::Language::English) == MINUS "2.0" NB "st");
-    CHECK(kbve::formatQuickValue(kbve::kQuickVolume, -3.0, kbve::Language::French) == MINUS "3,0" NB "dB");
+    CHECK(kbve::formatQuickValue(kbve::kQuickPitch, -2.0, kbve::Language::English) == MINUS "2" NB "st");
+    CHECK(kbve::formatQuickValue(kbve::kQuickVolume, -3.0, kbve::Language::French) == MINUS "3" NB "dB");
+    CHECK(kbve::formatQuickValue(kbve::kQuickVolume, 0.0, kbve::Language::French) == "0" NB "dB");
     CHECK(kbve::parseQuickValue(kbve::kQuickPitch, "+1,5 dt") == 1.5 && kbve::parseQuickValue(kbve::kQuickIntensity, "75 %") == 75.0);
     CHECK(kbve::parseQuickValue(kbve::kQuickVolume, MINUS "3,0" NB "dB") == -3.0);
     CHECK(std::isnan(kbve::parseQuickValue(kbve::kQuickIntensity, "beaucoup")));

@@ -2,7 +2,7 @@
 #include <chrono>
 #include <cstdint>
 
-#include "Bench.h"
+#include "PluginWindow.h"
 #include "VstguiCanvas.h"
 #include "kbve/viz/Events.h"
 #include "kbve/viz/Raster.h"
@@ -18,8 +18,7 @@ class Controller;
 /// aux commandes (kbve/viz/Controls.h) la souris, la molette et le clavier. Une minuterie (30 images par seconde) lit
 /// le modèle du contrôleur et ses mesures et avance les mouvements ; rien n'est redessiné au repos.
 ///
-/// Jalon 4 : le boîtier en matière du kit (lot 2) ; dessus, le banc des commandes (lot 3, Bench.h), en attendant la
-/// mise en page de l'interface (lot 4).
+/// Dessus le boîtier en matière du kit, la fenêtre de la maquette (PluginWindow.h).
 class EngineView final : public VSTGUI::CView {
 public:
     EngineView(const VSTGUI::CRect& size, Controller& controller);
@@ -36,7 +35,7 @@ public:
     void onKeyboardEvent(VSTGUI::KeyboardEvent& event) override;
     void looseFocus() override;
 
-    Bench& bench() { return bench_; }
+    PluginWindow& window() { return window_; }
 
 private:
     void tick();
@@ -45,7 +44,7 @@ private:
     void afterEvent();
 
     Controller& controller_;
-    Bench bench_;
+    PluginWindow window_;
     CanvasResources resources_;
     kbve::viz::Image frame_;  ///< le boîtier, à la taille et à la densité du dernier dessin
     VSTGUI::SharedPointer<VSTGUI::CVSTGUITimer> timer_;
@@ -59,8 +58,8 @@ private:
 /// La fenêtre du plugin, que l'hôte ouvre et dimensionne : elle porte EngineView, à sa taille.
 class Editor final : public Steinberg::Vst::VSTGUIEditor {
 public:
-    static constexpr int kWidth = 760, kHeight = 440;     ///< taille à l'ouverture
-    static constexpr int kMinWidth = 640, kMinHeight = 400;  ///< largeur la plus étroite de la maquette
+    static constexpr int kWidth = 1120, kHeight = 780;    ///< taille à l'ouverture (celle de la maquette)
+    static constexpr int kMinWidth = 640, kMinHeight = 560;  ///< largeur la plus étroite de la maquette
 
     explicit Editor(Controller& controller);
 

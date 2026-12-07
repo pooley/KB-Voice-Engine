@@ -30,9 +30,18 @@ enum class Align { Left, Center, Right };
 /// - Strong : libellé d'une commande (11 px, gras) ;
 /// - Caps : petit titre en capitales espacées, nom d'une note (10 px, gras) ;
 /// - Small : graduation d'un vu-mètre ou d'un curseur (8,5 px) ;
-/// - Tiny : marque minuscule en gras (« ? », CLIP, L et R ; 9 px).
-enum class TextStyle { Body, Label, Value, Title, Strong, Caps, Small, Tiny };
-inline constexpr int kTextStyles = 8;
+/// - Tiny : marque minuscule en gras (« ? », CLIP, L et R ; 9 px) ;
+/// - Heading : nom du module ouvert, en tête de son panneau (18 px, gras) ;
+/// - TileName : nom court d'un module de la chaîne (10,5 px, gras) ;
+/// - Display : nom du preset sur l'afficheur, en points allumés (police à points, 20 px) ;
+/// - DisplayCount : nombre de retouches sur l'afficheur (police à points, 22 px) ;
+/// - DisplayLabel : famille du preset sur l'afficheur (police de l'afficheur, 10 px, gras) ;
+/// - DisplayNarrow, DisplayCountNarrow : nom et nombre sur l'afficheur d'une fenêtre étroite (17 et 16 px).
+enum class TextStyle {
+    Body, Label, Value, Title, Strong, Caps, Small, Tiny, Heading, TileName, Display, DisplayCount, DisplayLabel, DisplayNarrow,
+    DisplayCountNarrow
+};
+inline constexpr int kTextStyles = 15;
 
 /// Surface de dessin minimale sur laquelle les vues se dessinent. Chaque hôte la fournit (OBS avec Qt
 /// aujourd'hui, un plugin autonome demain) : les vues ne dépendent d'aucune bibliothèque graphique.

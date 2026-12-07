@@ -200,6 +200,12 @@ int Processor::collectChanges(IParameterChanges* changes, int32 numSamples) noex
 
 tresult PLUGIN_API Processor::process(ProcessData& data) {
     takePendingState();
+    const int notes = pendingNotes_.exchange(-1, std::memory_order_acquire);
+    if (notes >= 0) {
+        current_.values.pitch.correction.allowedNotes = static_cast<unsigned>(notes);
+        engine_.setParams(effective());
+        snapshotStale_ = true;
+    }
     const int32 numSamples = std::max(int32{0}, data.numSamples);
     const int count = collectChanges(data.inputParameterChanges, numSamples);
     const bool audio = numSamples > 0 && data.numInputs > 0 && data.numOutputs > 0;
@@ -263,10 +269,13 @@ PluginState Processor::state() {
     const bool pending = pendingReady_.load(std::memory_order_relaxed);
     if (pending) s = pending_;  // reçu, pas encore pris par le fil audio : c'est déjà l'état du plugin
     unlock(pendingLock_);
-    if (pending) return s;
-    lock(snapshotLock_);
-    s = snapshot_;
-    unlock(snapshotLock_);
+    if (!pending) {
+        lock(snapshotLock_);
+        s = snapshot_;
+        unlock(snapshotLock_);
+    }
+    const int notes = pendingNotes_.load(std::memory_order_acquire);  // envoyées, pas encore prises : déjà l'état
+    if (notes >= 0) s.values.pitch.correction.allowedNotes = static_cast<unsigned>(notes);
     return s;
 }
 
@@ -278,8 +287,20 @@ tresult PLUGIN_API Processor::setState(IBStream* stream) {
     lock(pendingLock_);
     pending_ = s;
     pendingReady_.store(true, std::memory_order_release);
+    pendingNotes_.store(-1, std::memory_order_release);  // des notes envoyées avant cet état ne le remplacent pas
     unlock(pendingLock_);
     return kResultOk;
+}
+
+tresult PLUGIN_API Processor::notify(IMessage* message) {
+    if (message != nullptr && FIDStringsEqual(message->getMessageID(), kNotesMessage)) {
+        int64 mask = 0;
+        IAttributeList* attributes = message->getAttributes();
+        if (attributes == nullptr || attributes->getInt(kNotesAttribute, mask) != kResultOk) return kResultFalse;
+        pendingNotes_.store(static_cast<int>(std::clamp<int64>(mask, 0, 4095)), std::memory_order_release);
+        return kResultOk;
+    }
+    return AudioEffect::notify(message);
 }
 
 tresult PLUGIN_API Processor::getState(IBStream* stream) {

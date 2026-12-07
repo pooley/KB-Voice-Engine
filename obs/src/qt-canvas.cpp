@@ -79,6 +79,34 @@ QFont roleFont(const QFont &base, kbve::viz::TextStyle style)
 		scale(0.75);
 		f.setWeight(QFont::Bold);
 		break;
+	case kbve::viz::TextStyle::Heading:
+		scale(1.5);
+		f.setWeight(QFont::Bold);
+		break;
+	case kbve::viz::TextStyle::TileName:
+		scale(0.875);
+		f.setWeight(QFont::Bold);
+		break;
+	case kbve::viz::TextStyle::Display:
+		scale(1.67);
+		f.setWeight(QFont::Black);
+		break;
+	case kbve::viz::TextStyle::DisplayCount:
+		scale(1.83);
+		f.setWeight(QFont::Black);
+		break;
+	case kbve::viz::TextStyle::DisplayLabel:
+		scale(0.83);
+		f.setWeight(QFont::Bold);
+		break;
+	case kbve::viz::TextStyle::DisplayNarrow:
+		scale(1.42);
+		f.setWeight(QFont::Black);
+		break;
+	case kbve::viz::TextStyle::DisplayCountNarrow:
+		scale(1.33);
+		f.setWeight(QFont::Black);
+		break;
 	case kbve::viz::TextStyle::Body:
 		break;
 	}

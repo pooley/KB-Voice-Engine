@@ -87,7 +87,7 @@ bool systemReducedMotion() {
 
 }  // namespace
 
-EngineView::EngineView(const CRect& size, Controller& controller) : CView(size), controller_(controller), bench_(controller) {
+EngineView::EngineView(const CRect& size, Controller& controller) : CView(size), controller_(controller), window_(controller) {
     setWantsFocus(true);
     timer_ = makeOwned<CVSTGUITimer>([this](CVSTGUITimer*) { tick(); }, 33, true);
     tick();
@@ -101,15 +101,16 @@ void EngineView::tick() {
     const PluginState& m = controller_.model();
     MeasureReceiver& measures = controller_.measures();
 
-    // Mesures reçues du traitement : niveaux pour les vu-mètres ; le reste, gardé pour les vues des modules, est vidé.
+    // Mesures reçues du traitement : niveaux pour les vu-mètres, coût des blocs pour la charge ; le reste, gardé pour les
+    // vues des modules, est vidé.
     const double rate = measures.sampleRate.load(std::memory_order_relaxed);
     if (rate > 0.0 && rate != sampleRate_) {
         sampleRate_ = rate;
-        bench_.prepare(rate);
+        window_.prepare(rate);
     }
     kbve::LevelFrame level;
     while (measures.levels.pop(level))
-        if (sampleRate_ > 0.0) bench_.push(level);
+        if (sampleRate_ > 0.0) window_.push(level);
     float scrap[1024];
     while (measures.voice.pop(scrap, 1024) > 0) {
     }
@@ -117,19 +118,18 @@ void EngineView::tick() {
     while (measures.pitch.pop(pitch)) {
     }
     kbve::LoadFrame load;
-    while (measures.load.pop(load)) {
-    }
+    while (measures.load.pop(load)) window_.pushLoad(load);
 
     // Les réglages en cours, comparés à ceux du preset d'usine choisi (retouches).
     const auto& list = kbve::presets::factoryPresets();
     const kbve::presets::FactoryPreset& factory = list[static_cast<std::size_t>(std::clamp(m.program, 0, static_cast<int>(list.size()) - 1))];
-    bench_.sync(m, factory.make());
+    window_.sync(m, factory.make());
 
-    if (ticks_++ % 60 == 0) bench_.surface().setReducedMotion(systemReducedMotion());  // relu toutes les 2 s
+    if (ticks_++ % 60 == 0) window_.surface().setReducedMotion(systemReducedMotion());  // relu toutes les 2 s
     const auto now = std::chrono::steady_clock::now();
-    bench_.surface().animate(std::min(0.1, std::chrono::duration<double>(now - last_).count()));
+    window_.animate(std::min(0.1, std::chrono::duration<double>(now - last_).count()));
     last_ = now;
-    if (bench_.surface().revision() != drawnRevision_) invalid();
+    if (window_.revision() != drawnRevision_) invalid();
 }
 
 void EngineView::draw(CDrawContext* context) {
@@ -146,9 +146,9 @@ void EngineView::draw(CDrawContext* context) {
     }
     VstguiCanvas canvas(*context, resources_, r.getTopLeft());
     canvas.image(0.0f, 0.0f, w, h, frame_);
-    bench_.draw(canvas, w, h, static_cast<float>(scale));
+    window_.draw(canvas, w, h, static_cast<float>(scale));
     resources_.forgetUnused();
-    drawnRevision_ = bench_.surface().revision();
+    drawnRevision_ = window_.revision();
     setDirty(false);
 }
 
@@ -166,29 +166,29 @@ v::PointerEvent EngineView::pointerEvent(const MouseDownUpMoveEvent& event, v::P
 }
 
 void EngineView::afterEvent() {
-    const v::Cursor c = bench_.surface().cursor();
+    const v::Cursor c = window_.surface().cursor();
     if (c != cursor_) {
         cursor_ = c;
         if (CFrame* frame = getFrame()) frame->setCursor(cursorOf(c));
     }
-    if (bench_.surface().revision() != drawnRevision_) invalid();
+    if (window_.revision() != drawnRevision_) invalid();
 }
 
 void EngineView::onMouseDownEvent(MouseDownEvent& event) {
     if (CFrame* frame = getFrame()) frame->setFocusView(this);  // le clavier vient aux commandes (VSTGUI ne le donne qu'à ses CControl)
-    bench_.surface().pointer(pointerEvent(event, v::PointerAction::Down));
+    window_.surface().pointer(pointerEvent(event, v::PointerAction::Down));
     event.consumed = true;  // les déplacements et le relâchement suivront, même hors de la fenêtre
     afterEvent();
 }
 
 void EngineView::onMouseMoveEvent(MouseMoveEvent& event) {
-    bench_.surface().pointer(pointerEvent(event, v::PointerAction::Move));
+    window_.surface().pointer(pointerEvent(event, v::PointerAction::Move));
     event.consumed = true;
     afterEvent();
 }
 
 void EngineView::onMouseUpEvent(MouseUpEvent& event) {
-    bench_.surface().pointer(pointerEvent(event, v::PointerAction::Up));
+    window_.surface().pointer(pointerEvent(event, v::PointerAction::Up));
     event.consumed = true;
     afterEvent();
 }
@@ -197,13 +197,13 @@ void EngineView::onMouseCancelEvent(MouseCancelEvent& event) {
     v::PointerEvent e;
     e.action = v::PointerAction::Cancel;
     e.at = {-1e9f, -1e9f};
-    bench_.surface().pointer(e);
+    window_.surface().pointer(e);
     event.consumed = true;
     afterEvent();
 }
 
 void EngineView::onMouseExitEvent(MouseExitEvent& event) {
-    bench_.surface().leave();
+    window_.surface().leave();
     event.consumed = true;
     afterEvent();
 }
@@ -215,7 +215,7 @@ void EngineView::onMouseWheelEvent(MouseWheelEvent& event) {
     e.at = {static_cast<float>(at.x), static_cast<float>(at.y)};
     e.steps = static_cast<float>(event.deltaY);  // en crans, positifs vers le haut (Windows : 1 par cran)
     e.modifiers = modifiersOf(event.modifiers);
-    if (bench_.surface().wheel(e)) event.consumed = true;  // sinon l'hôte peut faire défiler
+    if (window_.wheel(e)) event.consumed = true;  // sinon l'hôte peut faire défiler
     afterEvent();
 }
 
@@ -264,7 +264,7 @@ void EngineView::onKeyboardEvent(KeyboardEvent& event) {
     }
     if (e.key == v::Key::Character) {
         // Un caractère ne sert qu'à une saisie ouverte : sinon, la touche reste à l'hôte (raccourcis du logiciel audio).
-        if (!bench_.surface().editing() || event.character == 0) return;
+        if (!window_.surface().editing() || event.character == 0) return;
         char32_t c = event.character;
         // Sous Windows, VSTGUI donne le caractère de la touche sans Maj (« & » pour le 1 d'un clavier AZERTY) : le
         // caractère réellement tapé vient du message de saisie du système. Pas avec Ctrl (Ctrl+A : tout sélectionner).
@@ -277,12 +277,12 @@ void EngineView::onKeyboardEvent(KeyboardEvent& event) {
                     }
         e.character = c;
     }
-    if (bench_.surface().key(e)) event.consumed = true;
+    if (window_.surface().key(e)) event.consumed = true;
     afterEvent();
 }
 
 void EngineView::looseFocus() {
-    bench_.surface().lostFocus();  // une saisie ouverte est validée, le focus n'est plus montré
+    window_.surface().lostFocus();  // une saisie ouverte est validée, le focus n'est plus montré
     CView::looseFocus();
     afterEvent();
 }

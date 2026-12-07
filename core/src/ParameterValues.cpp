@@ -94,8 +94,8 @@ std::string formatValue(const Parameter& p, double value, Language language) {
 std::string formatQuickValue(const QuickRange& r, double value, Language language) {
     if (std::strcmp(r.id, kQuickIntensity.id) == 0) return withUnit(number(value, 0, language), "%");
     if (std::strcmp(r.id, kQuickPitch.id) == 0)
-        return withUnit(number(value, 1, language, true), language == Language::French ? "dt" : "st");
-    return withUnit(number(value, 1, language, true), "dB");
+        return withUnit(number(value, 1, language, true, true), language == Language::French ? "dt" : "st");
+    return withUnit(number(value, 1, language, true, true), "dB");
 }
 
 namespace {

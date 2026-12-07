@@ -24,6 +24,7 @@
 #include "State.h"
 #include "kbve/PresetFile.h"
 #include "public.sdk/source/common/memorystream.h"
+#include "public.sdk/source/vst/hosting/hostclasses.h"
 #include "public.sdk/source/vst/hosting/parameterchanges.h"
 #include "public.sdk/source/vst/utility/stringconvert.h"
 
@@ -505,6 +506,53 @@ void testEditorAndModel() {
     controller->terminate();
 }
 
+void testAllowedNotes() {
+    // Notes permises (pas un réglage de l'hôte) : la fenêtre les envoie au traitement par un message. Envoyées, elles
+    // sont déjà dans l'état écrit ; le bloc suivant les prend ; un masque hors plage est ramené à 12 notes ; un message
+    // sans masque est refusé ; un état relu remplace des notes envoyées avant lui.
+    IPtr<kbve::vst3::Processor> processor = owned(new kbve::vst3::Processor);
+    processor->initialize(nullptr);
+    const auto send = [&processor](bool withMask, int64 mask) {
+        IPtr<HostMessage> message = owned(new HostMessage);
+        message->setMessageID(kbve::vst3::kNotesMessage);
+        if (withMask) message->getAttributes()->setInt(kbve::vst3::kNotesAttribute, mask);
+        return processor->notify(message);
+    };
+    const unsigned mask = 0b000010000101u;
+    CHECK(send(true, mask) == kResultOk && processor->state().values.pitch.correction.allowedNotes == mask);
+    SpeakerArrangement stereo = SpeakerArr::kStereo;
+    processor->setBusArrangements(&stereo, 1, &stereo, 1);
+    ProcessSetup setup{kRealtime, kSample32, kBlock, kRate};
+    processor->setupProcessing(setup);
+    processor->setActive(true);
+    processor->setProcessing(true);
+    Signal io = voice(2, kBlock);
+    float* channels[2] = {io[0].data(), io[1].data()};
+    AudioBusBuffers in{}, out{};
+    in.numChannels = out.numChannels = 2;
+    in.channelBuffers32 = out.channelBuffers32 = channels;
+    ProcessData data;
+    data.processMode = kRealtime;
+    data.symbolicSampleSize = kSample32;
+    data.numSamples = kBlock;
+    data.numInputs = data.numOutputs = 1;
+    data.inputs = &in;
+    data.outputs = &out;
+    processor->process(data);  // le bloc prend les notes
+    CHECK(processor->state().values.pitch.correction.allowedNotes == mask);
+    CHECK(send(true, 99999) == kResultOk && processor->state().values.pitch.correction.allowedNotes == 4095u);
+    CHECK(send(false, 0) == kResultFalse && processor->state().values.pitch.correction.allowedNotes == 4095u);
+    processor->setProcessing(false);
+    processor->setActive(false);
+    kbve::vst3::PluginState s;
+    kbve::setParameter(s.values, *kbve::findParameter("correction.notes"), 0b100000000001);
+    std::string text = kbve::vst3::writeState(s);
+    CHECK(send(true, mask) == kResultOk);
+    MemoryStream stream(const_cast<char*>(text.data()), static_cast<TSize>(text.size()));
+    CHECK(processor->setState(&stream) == kResultOk && processor->state().values.pitch.correction.allowedNotes == 0b100000000001u);
+    processor->terminate();
+}
+
 void testLatency() {
     // Latence déclarée à l'hôte : celle du moteur, à la fréquence choisie.
     for (double rate : {44100.0, 48000.0}) {
@@ -530,6 +578,7 @@ int main() {
     testPrograms();
     testMeasures();
     testEditorAndModel();
+    testAllowedNotes();
     testLatency();
     if (g_failures == 0) std::printf("Tous les tests du plugin passent (%d vérifications).\n", g_checks);
     else std::fprintf(stderr, "%d échec(s) sur %d vérifications.\n", g_failures, g_checks);

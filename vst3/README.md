@@ -23,14 +23,34 @@ réglages se règlent par les curseurs du logiciel audio.
 Une seule vue VSTGUI (licence de type BSD, fournie avec le SDK) dessine les vues de `viz/` sur la surface de dessin
 du plugin (`src/VstguiCanvas.h`, Direct2D sous Windows) : les mêmes vues que le panneau d'OBS, avec les mêmes textes.
 Une minuterie (30 images par seconde) lit le modèle du contrôleur et les mesures du traitement ; rien n'est redessiné
-au repos. La fenêtre s'ouvre en 760 × 440 et se redimensionne (au moins 640 × 400).
+au repos. La fenêtre s'ouvre en 1120 × 780 et se redimensionne (au moins 640 × 560).
 
-Pour l'instant, un banc d'essai des commandes (`src/Bench.h`, provisoire jusqu'à la mise en page) : le panneau du
-modulateur en anneau (interrupteur, porteuse fixe ou qui suit la voix, potards de ses réglages) et, en bas, les
-vu-mètres d'entrée et de sortie et les trois réglages rapides. Chaque commande agit sur le réglage de l'hôte, en un
-geste que l'hôte enregistre comme tel (automatisation comprise), et suit les changements venus de l'hôte. Sa barre du
-bas suit déjà les règles de largeur de la maquette : sous 1000 px, plus de graduation sous les réglages rapides ; sous
-840 px, ils passent sous les vu-mètres. La chaîne, la bibliothèque et la mise en page complète suivent (jalon 4).
+C'est celle de la maquette validée (`src/PluginWindow.h`) :
+
+- **barre du haut** : preset précédent et suivant autour de l'afficheur (famille, nom en points allumés, nombre de
+  retouches ; sa bulle donne la description du preset et la liste des retouches), « Rétablir le preset ». La
+  bibliothèque, l'enregistrement, annuler et rétablir, la comparaison A/B et les paramètres arrivent avec le
+  jalon 5 : leurs touches sont là, grisées ;
+- **baie** : vu-mètres d'entrée et de sortie, les trois réglages rapides, les onze modules de la chaîne dans l'ordre
+  du traitement (un clic ouvre le module, un clic sur son voyant le coupe ou le rallume ; flèches gauche et droite au
+  clavier), et le fil du signal, qui s'éclaire avec le niveau d'entrée ;
+- **panneau du module ouvert**, relié à son module par une encoche qui glisse vers lui : icône, nom et phrase, bouton
+  marche, retouches du module et « Rétablir le module », mode avancé (le plugin s'ouvre en mode simple, qui cache les
+  réglages avancés et compte leurs retouches). Le modulateur en anneau a la composition de la maquette (porteuse fixe
+  ou qui suit la voix, dosage ; en avancé, la forme de la porteuse) ; les dix autres modules, une composition
+  générique (réglages principaux, puis avancés). Les écrans des modules sont « à concevoir » : celui du modulateur en
+  anneau arrive au lot 5, les autres au jalon 5 ;
+- **pied** : latence exacte, charge du processeur (moyenne sur une seconde).
+
+Les largeurs suivent la maquette : sous 1000 px, plus de graduation sous les réglages rapides et une chaîne
+resserrée ; sous 840 px, la chaîne ne garde que les icônes (sauf le module ouvert), les réglages rapides passent sous
+les vu-mètres et l'écran au-dessus des réglages ; sous 760 px (plus étroit que la maquette), les séparateurs et la
+touche A → B de la barre du haut s'effacent. Une zone trop haute défile (molette, barre de défilement) et s'efface vers
+le haut et vers le bas.
+
+Chaque commande agit sur le réglage de l'hôte, en un geste que l'hôte enregistre comme tel (automatisation comprise),
+et suit les changements venus de l'hôte ; « Rétablir » rend en un seul geste les valeurs du preset à tous les réglages
+retouchés.
 
 Les commandes (`viz/include/kbve/viz/Controls.h`) répondent comme sur la maquette :
 
@@ -45,11 +65,12 @@ Les commandes (`viz/include/kbve/viz/Controls.h`) répondent comme sur la maquet
 - **vu-mètres** : moyenne et crête par canal ; le voyant d'écrêtage reste allumé jusqu'à un clic.
 
 Les mouvements suivent le réglage du système (sous Windows : les animations de l'interface) : s'ils sont désactivés,
-tout est immédiat. Le sélecteur de notes, prêt dans le kit, n'est pas dans la fenêtre : `correction.notes` n'est pas
-un réglage de l'hôte, il viendra avec le module de correction.
+tout est immédiat. Les notes permises de la correction (`correction.notes`) ne sont
+pas un réglage de l'hôte : la fenêtre les envoie au traitement par un message, et elles sont enregistrées avec l'état
+du projet.
 
-Le boîtier de la fenêtre, et bientôt chaque pièce du kit (touches, interrupteurs, écrans, modules de la chaîne), est
-fait des matières de la maquette de l'interface : dégradés, reliefs, creux, ombres douces et grain. Elles sont
+Le boîtier de la fenêtre et chaque pièce du kit (touches, interrupteurs, écrans, modules de la chaîne) sont faits
+des matières de la maquette de l'interface : dégradés, reliefs, creux, ombres douces et grain. Elles sont
 calculées en C++ (`viz/include/kbve/viz/Materials.h`), à la densité de l'écran (une maille de grain par pixel), puis
 posées par VSTGUI pixel pour pixel. Elles ne sont recalculées que si la taille de la fenêtre ou la densité de l'écran
 change (le boîtier : environ 17 ms en 760 × 440 à 150 %).
@@ -64,8 +85,12 @@ potards dans leurs trois tailles et leurs états (normal, survol, tenu avec le f
 bipolaire), les interrupteurs, le sélecteur, le sélecteur de notes, puis les vu-mètres et les réglages rapides
 (`sans-grain` en dernier argument retire le grain, pour comparer les formes au pixel près) :
 
+Pour la fenêtre : largeur, hauteur, échelle et preset, puis `module=<identifiant>` (module ouvert), `avance` (mode
+avancé), `sombre` (thème du panneau) et des retouches `<réglage>=<valeur>`, dans l'unité du réglage
+(`ringmod.mix=0.4`) :
+
 ```
-kbve_vst3_snapshot "build/vst3/VST3/Release/KB Voice Engine.vst3" fenetre.png 760 440 2 geant
+kbve_vst3_snapshot "build/vst3/VST3/Release/KB Voice Engine.vst3" fenetre.png 1120 780 2 geant module=ringmod avance
 kbve_vst3_snapshot "build/vst3/VST3/Release/KB Voice Engine.vst3" planche.png planche 2
 kbve_vst3_snapshot "build/vst3/VST3/Release/KB Voice Engine.vst3" commandes.png commandes 2
 ```

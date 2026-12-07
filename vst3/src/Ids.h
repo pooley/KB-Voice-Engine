@@ -17,6 +17,11 @@ inline constexpr Steinberg::Vst::ParamID kBypassId = 90;
 inline constexpr Steinberg::Vst::ParamID kProgramId = 91;
 inline constexpr Steinberg::Vst::ProgramListID kProgramListId = 91;
 
+// Message du contrôleur au traitement : les notes permises de la correction (masque de 12 notes), un réglage que l'hôte
+// ne voit pas (kbve::isAutomatable) et que la fenêtre édite.
+inline constexpr const char* kNotesMessage = "kbve.notes";
+inline constexpr const char* kNotesAttribute = "mask";
+
 }  // namespace kbve::vst3
 
 // Ce que le logiciel audio affiche (chaînes littérales : les macros de la fabrique du SDK les attendent ainsi).

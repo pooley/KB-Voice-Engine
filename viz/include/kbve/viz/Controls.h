@@ -68,6 +68,8 @@ public:
     virtual ~Control() = default;
 
     Rect frame;  ///< place de la commande (pixels logiques), posée par le propriétaire
+    /// Zone où elle se montre (une zone qui défile) : hors d'elle, rien n'est dessiné ni touché. Vide : partout.
+    Rect clip;
 
     /// Sur le panneau clair (matières et encres du thème clair) ; sinon sombre (le cadre l'est toujours).
     void setLight(bool light);
@@ -166,7 +168,11 @@ public:
 
     /// Avance les mouvements (commandes, bulle) ; vrai s'il faut redessiner.
     bool animate(double seconds);
+    /// Dessine les commandes, puis le champ de saisie ouvert et la bulle (au-dessus de tout).
     void draw(Canvas& c, float width, float height, float scale);
+    /// Les mêmes en deux temps, pour poser quelque chose entre les commandes et la bulle (fondus d'une zone qui défile).
+    void drawControls(Canvas& c, float scale);
+    void drawOverlays(Canvas& c, float width, float height, float scale);
     Cursor cursor() const;
     /// Change dès qu'il y a quelque chose à redessiner.
     std::uint64_t revision() const;
@@ -185,6 +191,10 @@ public:
     bool editing() const { return editOwner_ != nullptr; }
     const material::Tokens& tokens(bool light) const { return light ? light_ : dark_; }
     void changed() { ++revision_; }
+    /// Donne le focus clavier à une commande, montré ou non (flèches d'une rangée : le voisin le prend, montré).
+    void focus(Control& c, bool visible = true);
+    bool hasFocus(const Control& c) const { return focus_ == &c; }
+    bool showsFocus() const { return focusVisible_; }
 
 private:
     friend class Control;
@@ -234,12 +244,14 @@ public:
     explicit Knob(Size size = Size::M);
 
     static float diameter(Size size);
-    /// Taille de la colonne (libellé, cadran, valeur) : largeur minimale et hauteur.
+    /// Taille de la colonne (libellé, cadran, valeur) : largeur minimale et hauteur. `tight` : libellé sur une ligne.
     static float columnWidth(Size size);
-    static float columnHeight(Size size);
+    static float columnHeight(Size size, bool tight = false);
     /// Change de taille (une mise en page qui se resserre).
     void setSize(Size size);
     Size size() const { return size_; }
+    /// Rangée serrée : le libellé tient sur une ligne, sans la place d'une seconde (`.knob-row.tight` de la maquette).
+    void setTight(bool tight);
 
     // Ce que montre le potard (positions normalisées, 0 à 1).
     void setValue(double normalized);
@@ -278,6 +290,7 @@ public:
 private:
     enum Part { kNone, kDial, kValue, kWhy };
     float s() const { return diameter(size_); }
+    float labelBlock() const;
     Rect valueBox() const;
     Rect whyBox() const;
     void move(double normalized);  ///< geste complet (début, valeur, fin)
@@ -287,7 +300,7 @@ private:
     Size size_;
     double value_ = 0.0, preset_ = 0.0, shown_ = 0.0;
     double glideFrom_ = 0.0, glideTime_ = -1.0;
-    bool modified_ = false, bipolar_ = false, disabled_ = false, bypassed_ = false;
+    bool modified_ = false, bipolar_ = false, disabled_ = false, bypassed_ = false, tight_ = false;
     int steps_ = 0;
     std::string label_, valueText_, editText_, why_;
     float valueWidth_ = 56.0f;  ///< largeur du champ de la valeur (au dernier dessin)
@@ -498,6 +511,9 @@ public:
     /// « — dB » sous −60 dB.
     static std::string defaultFormat(double db, char decimal = ',');
     bool clipLatched() const { return latched_; }
+    /// Centre de la prise (où le fil du signal se branche) et force de son voyant (0,25 à 1, suit le niveau moyen).
+    Point jack() const;
+    float signal() const;
 
     int part(Point p) const override;
     void pointer(const PointerEvent& e) override;

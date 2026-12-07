@@ -58,10 +58,10 @@ add_custom_command(
 
 # Le plugin, sans sa fabrique : une bibliothèque, liée au plugin et aux tests.
 set(KBVE_VST3_SOURCES
-  src/Bench.cpp
   src/Controller.cpp
   src/Editor.cpp
   src/Parameters.cpp
+  src/PluginWindow.cpp
   src/Processor.cpp
   src/State.cpp
   src/Texts.cpp
@@ -70,11 +70,11 @@ set(KBVE_VST3_SOURCES
 )
 add_library(kbve_vst3_impl STATIC
   ${KBVE_VST3_SOURCES}
-  src/Bench.h
   src/Controller.h
   src/Ids.h
   src/Measures.h
   src/Parameters.h
+  src/PluginWindow.h
   src/Processor.h
   src/Programs.h
   src/State.h
