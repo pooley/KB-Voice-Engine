@@ -54,6 +54,7 @@ bool ShadowChain::keepsPhase(unsigned mask) noexcept {
 }
 
 void ShadowChain::allocate() {
+    filled_[0] = filled_[1] = false;  // anneaux remis à zéro : à remplir par un recalcul
     for (auto& which : stages_)
         for (int s = 0; s < kStages; ++s) {
             if (keeps(mask_, s)) which[s].assign(capacity_, 0.0f);
@@ -334,6 +335,7 @@ void ShadowChain::adopt(int which) {
             if (phase) phase_[which][ring(i)] = job.phase[k];
         }
         processed_[which] = job.end;
+        if (both == mask_) filled_[which] = true;  // tous les étages gardés viennent de ce recalcul
         ++generation_[which];
         if (active_) processUpTo(which, received_);
     }

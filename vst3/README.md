@@ -39,8 +39,9 @@ C'est celle de la maquette validée (`src/PluginWindow.h`) :
   réglages avancés et compte leurs retouches). En haut de l'écran de chaque module, une bande en direct montre la voix qui
   entre (voir plus bas). Le modulateur en anneau a la composition de la maquette (porteuse fixe ou qui suit la voix,
   dosage ; en avancé, la forme de la porteuse sur une période) et son écran, la voix réelle et sa porteuse puis le
-  résultat ; la hauteur, le compresseur et le de-esser ont leur écran (voir plus bas). Les autres modules ont une composition générique (réglages principaux, puis avancés), et le bas de leur écran est
-  « à concevoir » jusqu'à leur lot du jalon 5 ;
+  résultat ; la hauteur, le compresseur, le de-esser, le coupe-bas et le filtre de bande ont leur écran (voir plus
+  bas). Les autres modules ont une composition générique (réglages principaux, puis avancés), et le bas de leur écran
+  est « à concevoir » jusqu'à leur lot du jalon 5 ;
 - **pied** : latence exacte, charge du processeur (moyenne sur une seconde).
 
 Les largeurs suivent la maquette : sous 1000 px, plus de graduation sous les réglages rapides et une chaîne
@@ -88,6 +89,16 @@ retirée). L'en-tête donne les mesures (écart entre passages forts et faibles 
 baisse ; bande surveillée, part de la voix réduite), et un geste est expliqué comme pour la hauteur. Un réglage
 retouché recalcule la voix déjà écrite, les courbes glissent vers leur nouvelle forme, et la trace du preset apparaît
 en pointillés.
+
+Les écrans du coupe-bas et du filtre de bande montrent ce que le filtre fait à chaque fréquence, de 50 Hz à 16 kHz :
+sa courbe en ambre (mesurée par le moteur lui-même, le module seul allumé), sur une échelle en dB où 0 dB laisse la
+voix telle quelle ; les réglages en vert (la coupure, les deux bords de la bande, et en points sur la courbe la
+résonance et la brillance quand elles agissent) ; et, dessous, la voix qui entre dans le module (spectre moyen du
+passage que montre la bande, en gris) et ce qui en sort (en ambre), sur la même pente que l'échelle. Les zones du
+spectre (graves, médiums, présence, aigus) sont nommées ; l'en-tête donne la coupure ou la bande, puis ce que le filtre
+change à la voix dans les deux zones qui bougent le plus. La chaîne d'ombre ne garde que l'entrée du module. Un réglage
+retouché fait glisser la courbe (la trace du preset apparaît en pointillés) et il est expliqué comme ailleurs ; la
+voix n'est réanalysée que si un module placé avant change.
 
 Chaque commande agit sur le réglage de l'hôte, en un geste que l'hôte enregistre comme tel (automatisation comprise),
 et suit les changements venus de l'hôte ; « Rétablir » rend en un seul geste les valeurs du preset à tous les réglages

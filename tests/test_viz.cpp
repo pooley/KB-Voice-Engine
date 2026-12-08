@@ -22,7 +22,9 @@
 //   d'ombre réduite aux étages qu'un écran lit (au bit près, les autres nuls ; retard de chaque étage) ; les écrans du
 //   compresseur et du de-esser (entrée recalée sur la bande, tranche par tranche ; écart réduit par le nivellement ;
 //   compression classique, seuil et trace du preset ; geste expliqué qui s'efface ; sifflantes baissées ; rien de
-//   redessiné au repos).
+//   redessiné au repos) ; ceux du coupe-bas et du filtre de bande (courbe du moteur, égale à celle d'un moteur neuf
+//   après d'autres réglages ; voix qui entre et ce que la courbe en fait par zone ; geste expliqué, glissade, trace du
+//   preset ; module coupé ou sans dosage : courbe plate ; étages remplis seulement après le recalcul).
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -34,6 +36,7 @@
 
 #include "kbve/Engine.h"
 #include "kbve/Modules.h"
+#include "kbve/Parameters.h"
 #include "kbve/Presets.h"
 #include "kbve/RingModulator.h"
 #include "kbve/Telemetry.h"
@@ -50,8 +53,10 @@
 #include "kbve/viz/PitchView.h"
 #include "kbve/viz/PresetView.h"
 #include "kbve/viz/Raster.h"
+#include "kbve/viz/ResponseScreen.h"
 #include "kbve/viz/RingScope.h"
 #include "kbve/viz/ShadowChain.h"
+#include "kbve/viz/Spectrum.h"
 #include "kbve/viz/SpectrumView.h"
 
 namespace {
@@ -2419,6 +2424,163 @@ void testDynamicsScreen() {
     CHECK(!sibilants.hasVoice());
 }
 
+/// Courbe d'un module mesurée par un moteur neuf (la méthode de la vue OBS) : dB de la raie `bin` (16384 points).
+double freshResponseDb(const kbve::EngineParams& params, const char* module, std::size_t bin) {
+    kbve::Engine engine;
+    engine.setParams(kbve::soloModule(params, module));
+    engine.prepare({kRate, 512, 1});
+    const auto latency = static_cast<std::size_t>(engine.latencySamples());
+    std::vector<float> x(2048 + latency + 16384, 0.0f);
+    x[2048] = 1.0f;
+    float* channels[1] = {x.data()};
+    engine.process(channels, 1, static_cast<int>(x.size()));
+    kbve::viz::Spectrum spectrum;
+    spectrum.prepare(kRate, 16384, 50.0, 16000.0);
+    return 10.0 * std::log10(spectrum.bins(x.data() + 2048 + latency, false)[bin] + 1e-20);
+}
+
+void testResponseScreen() {
+    using kbve::viz::LiveBand;
+    using kbve::viz::ResponseScreen;
+    using kbve::viz::ShadowChain;
+    // Le coupe-bas à 120 Hz (12 dB par octave), la hauteur coupée : la voix (140 à 260 Hz) y perd un peu de grave.
+    kbve::EngineParams params = kbve::presets::klubbotOriginal();
+    params.pitchEnabled = false;
+    params.filterEnabled = true;
+    params.filter.type = kbve::Biquad::Type::HighPass;
+    params.filter.frequencyHz = 120.0;
+    params.filter.q = 0.7071;
+    params.filter.outputDb = 0.0;
+    const std::vector<float> input = voice(static_cast<int>(4.0 * kRate));
+    ShadowChain chain;
+    chain.prepare(kRate, 2.0 * LiveBand::kSweepSeconds + 1.0);
+    LiveBand band;
+    band.prepare(kRate);
+    ResponseScreen screen;
+    screen.prepare(kRate);
+    screen.setKind(ResponseScreen::Kind::LowCut);
+    chain.setStages(screen.stages());
+    // L'entrée du coupe-bas seule ; elle n'est remplie qu'après le premier recalcul.
+    CHECK(chain.stages() == ShadowChain::stageBit(kbve::stageOf("filter") - 1) && !chain.filled(ShadowChain::Current));
+    chain.setActive(true);
+    chain.setSettings(params, params);
+    chain.update(1.0);
+    CHECK(chain.filled(ShadowChain::Current) && chain.filled(ShadowChain::Initial));
+    screen.setSettings(params, params);
+    CHECK(screen.focus().empty() && !screen.settingsDiffer());  // les premiers réglages reçus ne sont pas un geste
+    for (std::size_t at = 0; at < input.size(); at += 1000) {
+        const std::size_t n = std::min<std::size_t>(1000, input.size() - at);
+        chain.push(input.data() + at, n);
+        band.push(input.data() + at, n, chain.pushed());
+    }
+    for (int k = 0; k < 120; ++k) band.update(1.0 / 30.0, false);
+
+    // La courbe : celle d'un passe-haut de Butterworth (-3 dB à la coupure, -12,3 dB une octave plus bas, 0 dB loin
+    // au-dessus), mesurée dès la première image.
+    CHECK(!screen.hasVoice());
+    CHECK(screen.update(chain, band, 1.0 / 30.0, false) && screen.hasVoice());
+    CHECK(std::fabs(screen.responseDb(1, 120.0) + 3.0) < 0.3 && std::fabs(screen.responseDb(1, 60.0) + 12.3) < 0.6 &&
+          std::fabs(screen.responseDb(1, 2000.0)) < 0.05);
+    // Ce qu'elle fait à la voix montrée : les graves baissent, la présence ne bouge pas.
+    CHECK(screen.regionGainDb(0) < -0.5 && std::fabs(screen.regionGainDb(2)) < 0.05);
+    CHECK(!screen.update(chain, band, 1.0 / 30.0, false));  // rien de neuf : rien à redessiner
+
+    // Le plan : la voix, la courbe, l'échelle, les zones et les fréquences repères.
+    const kbve::viz::Rect area{10.0f, 100.0f, 600.0f, 300.0f};
+    ResponseScreen::Labels labels;
+    labels.decimal = ',';
+    RecordingCanvas canvas(800.0f, 500.0f);
+    screen.draw(canvas, area, labels);
+    CHECK(canvas.finite && canvas.polygons >= 2 && canvas.drew("INPUT") && canvas.drew("CURRENT SETTINGS") && !canvas.drew("PRESET") &&
+          canvas.drew("LOWS") && canvas.drew("PRESENCE") && canvas.drew("1\xC2\xA0kHz") && canvas.drew("0\xC2\xA0" "dB") &&
+          canvas.drew("\xE2\x88\x92" "12\xC2\xA0" "dB"));
+
+    // Un seul réglage : un geste, expliqué ; la courbe glisse vers sa nouvelle forme, la trace du preset apparaît. Puis
+    // l'explication s'efface et plus rien ne bouge.
+    kbve::EngineParams higher = params;
+    higher.filter.frequencyHz = 300.0;
+    screen.setSettings(higher, params);
+    CHECK(screen.focus() == "filter.frequency" && screen.emphasis() == 1.0 && screen.settingsDiffer());
+    chain.setSettings(higher, params);
+    chain.update(1.0);
+    CHECK(screen.update(chain, band, 1.0 / 30.0, false) && std::fabs(screen.responseDb(1, 300.0) + 3.0) < 0.3);
+    CHECK(screen.update(chain, band, 1.0 / 30.0, false));  // en pleine glissade
+    CHECK(screen.regionGainDb(0) < -3.0 && std::fabs(screen.regionGainDb(2)) < 0.1);
+    RecordingCanvas moved(800.0f, 500.0f);
+    screen.draw(moved, area, labels);
+    CHECK(moved.finite && moved.drew("PRESET"));
+    screen.update(chain, band, ResponseScreen::kGlideSeconds + kbve::viz::Gesture::kExplainSeconds, false);
+    CHECK(screen.update(chain, band, 1.0, false) && screen.focus().empty() && !screen.update(chain, band, 1.0 / 30.0, false));
+
+    // La courbe du moteur gardé par l'écran, après d'autres réglages, est celle d'un moteur neuf.
+    bool same = true;
+    for (const std::size_t bin : {std::size_t{20}, std::size_t{50}, std::size_t{112}, std::size_t{400}, std::size_t{3000}}) {
+        const double hz = static_cast<double>(bin) * kRate / 16384.0;
+        same = same && std::fabs(screen.responseDb(1, hz) - freshResponseDb(higher, "filter", bin)) < 1e-4 &&
+               std::fabs(screen.responseDb(0, hz) - freshResponseDb(params, "filter", bin)) < 1e-4;
+    }
+    CHECK(same);
+
+    // Coupe-bas coupé : courbe plate ; figé, tout de suite à sa place.
+    kbve::EngineParams off = higher;
+    off.filterEnabled = false;
+    screen.setSettings(off, params);
+    CHECK(screen.focus() == "filter.enabled" && screen.update(chain, band, 0.0, true));
+    CHECK(std::fabs(screen.responseDb(1, 60.0)) < 0.1 && std::fabs(screen.responseDb(1, 5000.0)) < 0.1);
+
+    // Filtre de bande, 300 à 3400 Hz, 24 dB par octave, une résonance à 1500 Hz : son entrée est plus loin dans la
+    // chaîne ; la courbe porte la résonance, coupe loin du grave et de l'aigu. Sans dosage : plate.
+    ResponseScreen radio;
+    radio.prepare(kRate);
+    radio.setKind(ResponseScreen::Kind::Band);
+    CHECK(radio.stages() == ShadowChain::stageBit(kbve::stageOf("band") - 1));
+    kbve::EngineParams phone = params;
+    phone.bandFilterEnabled = true;
+    phone.bandFilter = kbve::BandFilterParams{};
+    phone.bandFilter.peakDb = 6.0;
+    radio.setSettings(phone, phone);
+    chain.setStages(radio.stages());
+    CHECK(!chain.filled(ShadowChain::Current));
+    radio.update(chain, band, 0.0, true);
+    CHECK(!radio.hasVoice() && radio.responseDb(1, 1500.0) > 4.0 && radio.responseDb(1, 100.0) < -20.0 && radio.responseDb(1, 12000.0) < -20.0);
+    chain.setSettings(phone, phone);
+    chain.update(1.0);
+    radio.update(chain, band, 0.0, true);
+    CHECK(radio.hasVoice() && radio.regionGainDb(0) < -3.0);
+    RecordingCanvas radioCanvas(800.0f, 500.0f);
+    radio.draw(radioCanvas, area, labels);
+    CHECK(radioCanvas.finite && radioCanvas.drew("INPUT"));
+    kbve::EngineParams dry = phone;
+    dry.bandFilter.mix = 0.0;
+    radio.setSettings(dry, phone);
+    radio.update(chain, band, 0.0, true);
+    CHECK(std::fabs(radio.responseDb(1, 100.0)) < 0.05 && std::fabs(radio.responseDb(1, 12000.0)) < 0.05);
+
+    // Un long silence : la voix sort du passage montré.
+    const std::vector<float> silence(static_cast<std::size_t>(13.0 * kRate), 0.0f);
+    for (std::size_t at = 0; at < silence.size(); at += 1000) {
+        const std::size_t n = std::min<std::size_t>(1000, silence.size() - at);
+        chain.push(silence.data() + at, n);
+        band.push(silence.data() + at, n, chain.pushed());
+    }
+    band.update(1.0, false);
+    radio.update(chain, band, 1.0, false);
+    CHECK(!radio.hasVoice());
+
+    // Le temps d'une courbe (deux par réglage retouché, au plus quinze fois par seconde).
+    ResponseScreen timed;
+    timed.prepare(kRate);
+    timed.setKind(ResponseScreen::Kind::Band);
+    const auto started = std::chrono::steady_clock::now();
+    for (int k = 0; k < 10; ++k) {
+        phone.bandFilter.lowHz = 200.0 + 10.0 * k;
+        timed.setSettings(phone, phone);
+        timed.update(chain, band, 0.0, true);
+    }
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count() / 10.0;
+    std::printf("   (courbe d'un filtre : %.1f ms pour un réglage retouché)\n", ms);
+}
+
 int main() {
     testIcons();
     testChrome();
@@ -2438,6 +2600,7 @@ int main() {
     testLiveBand();
     testPitchScreen();
     testDynamicsScreen();
+    testResponseScreen();
     testSpectrum();
     testModuleViews();
     testPauseKeepsLastPhrase();

@@ -10,6 +10,7 @@ add_library(kbve_viz STATIC
   src/DynamicsScreen.cpp
   src/EchoView.cpp
   src/EnvelopeView.cpp
+  src/Gesture.cpp
   src/Icons.cpp
   src/LiveBand.cpp
   src/Materials.cpp
@@ -20,6 +21,7 @@ add_library(kbve_viz STATIC
   src/PresetView.cpp
   src/Raster.cpp
   src/ReverbView.cpp
+  src/ResponseScreen.cpp
   src/ResponseView.cpp
   src/RingScope.cpp
   src/ScopeView.cpp

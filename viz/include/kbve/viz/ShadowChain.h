@@ -93,6 +93,9 @@ public:
     const EngineParams& params(Which which) const noexcept { return params_[which]; }
     /// Augmente à chaque recalcul complet de cette voix (repris) : les vues refont alors leurs mesures.
     std::uint64_t generation(Which which) const noexcept { return generation_[which]; }
+    /// Les étages gardés de cette voix sont calculés. Faux après un changement d'étages (setStages, prepare), jusqu'à la
+    /// reprise du recalcul qui les remplit : en attendant, ils se lisent nuls, et une vue garde ce qu'elle montrait.
+    bool filled(Which which) const noexcept { return filled_[which]; }
 
     static constexpr double kVoiceDb = -50.0;  ///< niveau efficace sous lequel il n'y a pas de voix
 
@@ -160,6 +163,7 @@ private:
     bool dirty_[2] = {true, true};
     double sinceRebuild_ = 1e9;
     std::uint64_t generation_[2] = {0, 0};
+    bool filled_[2] = {false, false};
     std::uint64_t epoch_ = 0;  ///< change à chaque prepare()/clear() : un recalcul lancé avant est ignoré
 
     // Fil de travail : un recalcul par voix au plus ; l'état de chaque Job passe sous le verrou.

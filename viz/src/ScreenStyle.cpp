@@ -22,6 +22,31 @@ Color shade(Color c, float alpha, bool dimmed) {
     return {byte(r), byte(g), byte(b), byte(static_cast<float>(c.a) * std::clamp(alpha, 0.0f, 1.0f))};
 }
 
+float ease(double t) {
+    const double rest = 1.0 - std::clamp(t, 0.0, 1.0);
+    return static_cast<float>(1.0 - rest * rest * rest);
+}
+
+std::string dbLabel(int db, const std::string& unit, bool sign) {
+    const std::string s = db < 0 ? "\xE2\x88\x92" : (sign && db > 0 ? "+" : "");
+    return s + std::to_string(std::abs(db)) + "\xC2\xA0" + unit;
+}
+
+std::string hzLabel(double hz, char decimal) {
+    if (hz < 1000.0) return std::to_string(static_cast<long>(std::lround(hz))) + "\xC2\xA0Hz";
+    const long tenths = std::lround(hz / 100.0);
+    std::string s = std::to_string(tenths / 10);
+    if (tenths % 10 != 0 && hz < 10000.0) s += std::string(1, decimal) + std::to_string(tenths % 10);
+    return s + "\xC2\xA0kHz";
+}
+
+void tickLabel(Canvas& c, float x, float y, const std::string& text, bool right, bool dimmed) {
+    const float w = c.textWidth(text.c_str(), TextStyle::Tiny);
+    const float left = right ? x - w - 10.0f : x;
+    roundedRect(c, left, y - 7.0f, w + 10.0f, 14.0f, 3.0f, shade(kPill, 1.0f, dimmed));
+    c.text(left + 5.0f, y, text.c_str(), shade(kInput, 0.8f, dimmed), Align::Left, TextStyle::Tiny);
+}
+
 void glowing(Canvas& c, const std::vector<Point>& points, Color color, float width, float blur, float alpha, bool dimmed) {
     if (points.size() < 2) return;
     for (const float k : {1.1f, 0.7f, 0.35f}) c.polyline(points.data(), points.size(), shade(color, 0.05f * alpha, dimmed), width + k * blur);

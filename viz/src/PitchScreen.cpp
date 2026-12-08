@@ -58,12 +58,6 @@ std::string noteName(int midi, const PitchLabels& l) {
     return std::string(l.noteNames[pc]) + " " + std::to_string((midi - pc) / 12 - 1);
 }
 
-/// Avancée d'une glissade (0..1) : départ vif, arrivée douce.
-float ease(double t) {
-    const double rest = 1.0 - std::clamp(t, 0.0, 1.0);
-    return static_cast<float>(1.0 - rest * rest * rest);
-}
-
 }  // namespace
 
 void PitchScreen::prepare(double sampleRate) {

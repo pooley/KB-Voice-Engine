@@ -35,12 +35,6 @@ unsigned litElements(const std::string& focus) {
     return kOutputCurve | kGainLane;  // nivellement, attaque, retour, compensation, réduction max
 }
 
-/// Avancée d'une glissade (0..1) : départ vif, arrivée douce.
-float ease(double t) {
-    const double rest = 1.0 - std::clamp(t, 0.0, 1.0);
-    return static_cast<float>(1.0 - rest * rest * rest);
-}
-
 double rmsDb(double squares, int count) {
     return 10.0 * std::log10(squares / static_cast<double>(std::max(1, count)) + 1e-20);
 }
@@ -51,20 +45,6 @@ double gapDb(std::vector<double> levels) {
     std::sort(levels.begin(), levels.end());
     const auto at = [&](double q) { return levels[static_cast<std::size_t>(q * static_cast<double>(levels.size() - 1))]; };
     return at(0.9) - at(0.1);
-}
-
-const char* prefixOf(DynamicsScreen::Kind kind) {
-    return kind == DynamicsScreen::Kind::Compressor ? "compressor." : "deesser.";
-}
-
-bool ofModule(const Parameter& p, const char* prefix) {
-    return std::strncmp(p.id, prefix, std::strlen(prefix)) == 0;
-}
-
-/// « −12 dB » : le moins typographique, une espace insécable avant l'unité.
-std::string dbLabel(int db, const std::string& unit, bool sign) {
-    std::string s = db < 0 ? "\xE2\x88\x92" : (sign && db > 0 ? "+" : "");
-    return s + std::to_string(std::abs(db)) + "\xC2\xA0" + unit;
 }
 
 }  // namespace
@@ -85,15 +65,12 @@ void DynamicsScreen::prepare(double sampleRate) {
 void DynamicsScreen::setKind(Kind kind) {
     if (kind == kind_ && !ring_.empty()) return;
     kind_ = kind;
-    const char* id = kind == Kind::Compressor ? "compressor" : "deesser";
+    const char* id = module();
     for (int k = 0; k < Engine::kStages; ++k)
         if (std::strcmp(Engine::stageModule(k), id) == 0) stage_ = k;  // l'entrée du module : la sortie du précédent
-    focus_.clear();
-    focusAge_ = kExplainSeconds + kFadeSeconds;
+    gesture_.setModule(id);
+    differ_ = Gesture::differ(current_, initial_, id);
     prepare(sampleRate_);
-    // Réglages déjà reçus : les mêmes, comparés pour ce module (aucun geste). Sinon, les premiers reçus ne seront pas un
-    // geste non plus.
-    if (hasSettings_) setSettings(current_, initial_);
 }
 
 unsigned DynamicsScreen::stages() const noexcept {
@@ -101,49 +78,11 @@ unsigned DynamicsScreen::stages() const noexcept {
 }
 
 void DynamicsScreen::setSettings(const EngineParams& current, const EngineParams& initial) {
-    const char* prefix = prefixOf(kind_);
-    if (hasSettings_) {
-        // Un seul réglage du module qui change : un geste, expliqué. Plusieurs à la fois : un preset qu'on charge.
-        const Parameter* moved = nullptr;
-        int count = 0;
-        for (const Parameter& p : parameters())
-            if (ofModule(p, prefix) && p.get(current) != p.get(current_)) {
-                moved = &p;
-                ++count;
-            }
-        if (count == 1) {
-            focus_ = moved->id;
-            focusAge_ = 0.0;
-        } else if (count > 1) {
-            focus_.clear();
-            focusAge_ = kExplainSeconds + kFadeSeconds;
-        }
-    }
+    gesture_.setModule(module());  // sans effet si c'est déjà lui
+    gesture_.observe(current);
     current_ = current;
     initial_ = initial;
-    hasSettings_ = true;
-    differ_ = false;
-    for (const Parameter& p : parameters())
-        if (ofModule(p, prefix) && p.get(current) != p.get(initial)) differ_ = true;
-    if (kind_ == Kind::Compressor) {  // la courbe de nivellement n'est pas un réglage de la table
-        const CompressorParams &a = current.compressor, &b = initial.compressor;
-        if (a.points != b.points) differ_ = true;
-        for (int k = 0; k < std::min(a.points, CompressorParams::kMaxPoints) && !differ_; ++k) {
-            const auto u = static_cast<std::size_t>(k);
-            differ_ = a.levelDb[u] != b.levelDb[u] || a.gainDb[u] != b.gainDb[u];
-        }
-    }
-}
-
-const std::string& DynamicsScreen::focus() const noexcept {
-    static const std::string none;
-    return emphasis() > 0.0 ? focus_ : none;
-}
-
-double DynamicsScreen::emphasis() const noexcept {
-    if (focus_.empty()) return 0.0;
-    if (focusAge_ <= kExplainSeconds) return 1.0;
-    return std::max(0.0, 1.0 - (focusAge_ - kExplainSeconds) / kFadeSeconds);
+    differ_ = Gesture::differ(current, initial, module());
 }
 
 DynamicsScreen::Slot& DynamicsScreen::slot(long long number) noexcept {
@@ -284,12 +223,13 @@ void DynamicsScreen::measure(long long begin, long long end) {
 }
 
 bool DynamicsScreen::update(const ShadowChain& chain, const LiveBand& band, double seconds, bool frozen) {
-    const bool fading = !focus_.empty() && focusAge_ > kExplainSeconds && focusAge_ < kExplainSeconds + kFadeSeconds;
-    bool redraw = glide_ < kGlideSeconds || fading;
+    bool redraw = glide_ < kGlideSeconds;
+    if (gesture_.advance(seconds)) redraw = true;  // l'explication s'efface
     seconds = std::max(0.0, seconds);
     glide_ = frozen ? kGlideSeconds : std::min(kGlideSeconds, glide_ + seconds);
-    focusAge_ = std::min(kExplainSeconds + kFadeSeconds, focusAge_ + seconds);
     if (ring_.empty()) return redraw;
+    // Étages pas encore calculés (l'écran vient de s'ouvrir) : ce qui est montré reste, jusqu'au recalcul.
+    if (!chain.filled(ShadowChain::Current) || !chain.filled(ShadowChain::Initial)) return redraw;
 
     // Ce qui est à refaire : une voix recalculée par la chaîne d'ombre, une autre bande des sifflantes, une voix
     // perdue (chaîne vidée, ou restée trop longtemps sans être lue).
@@ -495,12 +435,7 @@ void DynamicsScreen::draw(Canvas& c, Rect area, const LiveBand& band, const Labe
     }
 
     // Noms des graduations, à droite.
-    for (const auto& [y, name] : ticks) {
-        const float w = c.textWidth(name.c_str(), TextStyle::Tiny);
-        const float x = area.x + area.w - 6.0f - w - 10.0f;
-        roundedRect(c, x, y - 7.0f, w + 10.0f, 14.0f, 3.0f, shade(kPill, 1.0f, dimmed));
-        c.text(x + 5.0f, y, name.c_str(), shade(kInput, 0.8f, dimmed), Align::Left, TextStyle::Tiny);
-    }
+    for (const auto& [y, name] : ticks) tickLabel(c, area.x + area.w - 6.0f, y, name, true, dimmed);
 
     // Noms des courbes, à leur couleur, et celui de la voie du gain.
     std::vector<std::pair<const std::string*, Color>> parts{{&labels.input, kInput}, {&labels.current, kOutput}};

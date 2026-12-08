@@ -7,6 +7,7 @@
 #include "kbve/EngineParams.h"
 #include "kbve/util/Biquad.h"
 #include "kbve/viz/Canvas.h"
+#include "kbve/viz/Gesture.h"
 #include "kbve/viz/LiveBand.h"
 #include "kbve/viz/ShadowChain.h"
 
@@ -42,10 +43,10 @@ public:
         std::string gain = "GAIN APPLIED", db = "dB";
     };
 
-    static constexpr double kGlideSeconds = 0.2;    ///< les courbes glissent vers leur nouvelle forme
-    static constexpr double kExplainSeconds = 2.5;  ///< un geste est expliqué
-    static constexpr double kFadeSeconds = 0.5;     ///< puis l'explication s'efface
-    static constexpr double kFloorDb = -60.0;       ///< bas de l'échelle des niveaux
+    static constexpr double kGlideSeconds = 0.2;  ///< les courbes glissent vers leur nouvelle forme
+    static constexpr double kExplainSeconds = Gesture::kExplainSeconds;
+    static constexpr double kFadeSeconds = Gesture::kFadeSeconds;
+    static constexpr double kFloorDb = -60.0;  ///< bas de l'échelle des niveaux
 
     void prepare(double sampleRate);
     /// Le module montré ; en changer efface ce qui était écrit.
@@ -63,9 +64,9 @@ public:
     bool hasVoice() const noexcept { return voiced_; }
     /// Le réglage qui vient de bouger, pendant son explication : son identifiant (« compressor.threshold »,
     /// « compressor.enabled » quand on allume ou coupe le module) ; vide sinon.
-    const std::string& focus() const noexcept;
+    const std::string& focus() const noexcept { return gesture_.focus(); }
     /// Force de l'explication : 1 pendant kExplainSeconds, puis s'efface en kFadeSeconds.
-    double emphasis() const noexcept;
+    double emphasis() const noexcept { return gesture_.emphasis(); }
 
     // Mesures sur la voix montrée, aux passages où elle parle (réglage en cours, sauf indication).
     /// Écart entre passages forts et faibles (dB ; niveau dépassé 10 % du temps moins niveau dépassé 90 % du temps) :
@@ -100,6 +101,7 @@ private:
         float gainFrom[2] = {};  ///< gain montré au dernier recalcul : preset, réglage en cours ; NaN : rien
     };
 
+    const char* module() const noexcept { return kind_ == Kind::Compressor ? "compressor" : "deesser"; }
     int inputStage() const noexcept { return stage_; }
     int outputStage() const noexcept { return stage_ + 1; }
     Slot& slot(long long number) noexcept;
@@ -129,10 +131,8 @@ private:
     long long processed_ = -1;
 
     EngineParams current_, initial_;
-    bool hasSettings_ = false;
     bool differ_ = false;
-    std::string focus_;
-    double focusAge_ = kExplainSeconds + kFadeSeconds;
+    Gesture gesture_;
     double glide_ = kGlideSeconds;
     bool voiced_ = false;
 

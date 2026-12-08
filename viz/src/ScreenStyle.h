@@ -21,6 +21,14 @@ constexpr Color kMark{0xE4, 0xE9, 0xEE, 255};
 
 /// Couleur à l'opacité `alpha` ; `dimmed` : le filtre du module coupé (opacity: .5, saturate(.25)).
 Color shade(Color c, float alpha, bool dimmed);
+/// Avancée d'une glissade (0..1) : départ vif, arrivée douce.
+float ease(double t);
+/// « −12 dB », « +6 dB » (signe forcé si `sign`) : le moins typographique, une espace insécable avant l'unité.
+std::string dbLabel(int db, const std::string& unit, bool sign);
+/// « 500 Hz », « 1,5 kHz » : une fréquence de graduation ou de réglage (`decimal` : le séparateur décimal).
+std::string hzLabel(double hz, char decimal);
+/// Nom d'une graduation, détaché des courbes sur une pastille : aligné à gauche de `x` (ou à droite si `right`).
+void tickLabel(Canvas& c, float x, float y, const std::string& text, bool right, bool dimmed);
 /// Un trait et son halo (shadowBlur de la maquette), approché par des traits plus larges et translucides qui
 /// s'additionnent : le halo s'éclaircit vers le trait, sans bord.
 void glowing(Canvas& c, const std::vector<Point>& points, Color color, float width, float blur, float alpha, bool dimmed);
