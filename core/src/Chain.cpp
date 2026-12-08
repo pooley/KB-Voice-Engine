@@ -45,4 +45,10 @@ int Chain::latencySamples() const noexcept {
     return total;
 }
 
+int Chain::latencyThrough(std::size_t k) const noexcept {
+    int total = 0;
+    for (std::size_t i = 0; i <= k && i < modules_.size(); ++i) total += modules_[i]->latencySamples();
+    return total;
+}
+
 }  // namespace kbve

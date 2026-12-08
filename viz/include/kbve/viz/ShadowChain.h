@@ -34,6 +34,7 @@ namespace kbve::viz {
 class ShadowChain {
 public:
     static constexpr int kStages = Engine::kStages;
+    static constexpr unsigned kAllStages = (1u << kStages) - 1u;
     enum Which { Initial = 0, Current = 1 };
 
     ShadowChain() = default;
@@ -44,6 +45,16 @@ public:
     void prepare(double sampleRate, double historySeconds = 3.0);
     void clear();
     void setActive(bool active);
+    /// Étages gardés : le bit s - 1 garde la sortie du module s (1..kStages) ; l'entrée l'est toujours, et la phase de
+    /// la porteuse avec la sortie du modulateur en anneau. Par défaut, tous. Un étage non gardé se lit nul. En changer
+    /// fait tout recalculer ; garder peu d'étages permet un long historique sans beaucoup de mémoire.
+    void setStages(unsigned mask);
+    unsigned stages() const noexcept { return mask_; }
+    /// Bit d'un étage pour setStages : la sortie du module s (1..kStages).
+    static constexpr unsigned stageBit(int stage) noexcept { return stage >= 1 && stage <= kStages ? 1u << (stage - 1) : 0u; }
+    /// Retard (échantillons) du signal de l'étage `stage` sur l'entrée : 0 pour l'entrée, la latence des modules
+    /// 1..stage pour la sortie du module `stage`. Le signal de l'étage à l'indice i vient de l'entrée à i - retard.
+    int stageLatency(int stage) const noexcept { return stage <= 0 ? 0 : latency_[std::min(stage, kStages)]; }
     /// Recalculs dans un fil de travail (true) ou sur place, dans update() (false, par défaut).
     void setBackground(bool background);
     /// Attend que les recalculs lancés soient finis et les reprend (fond seulement ; utile aux tests).
@@ -106,6 +117,7 @@ private:
         std::uint64_t epoch = 0;
         double sampleRate = 48000.0;
         long long begin = 0, end = 0;
+        unsigned mask = kAllStages;  ///< étages gardés au lancement
         std::vector<float> input;
         std::vector<float> stages[kStages];
         std::vector<float> phase;  ///< phase de la porteuse
@@ -113,6 +125,9 @@ private:
     };
 
     std::size_t ring(long long index) const noexcept { return static_cast<std::size_t>(index) % input_.size(); }
+    static bool keeps(unsigned mask, int s) noexcept { return (mask & (1u << s)) != 0u; }  ///< s : 0..kStages-1
+    static bool keepsPhase(unsigned mask) noexcept;  ///< la sortie du modulateur en anneau est gardée
+    void allocate();  ///< anneaux des étages gardés, à la capacité
     void launch(int which);
     void adopt(int which);
     void collectFinished();
@@ -126,6 +141,9 @@ private:
 
     double sampleRate_ = 48000.0;
     bool active_ = false;
+    unsigned mask_ = kAllStages;
+    std::size_t capacity_ = 0;
+    int latency_[kStages + 1] = {};  ///< retard de chaque étage (0 : l'entrée)
     std::vector<float> input_;
     std::vector<float> stages_[2][kStages];
     std::vector<float> phase_[2];  ///< phase de la porteuse, même anneau

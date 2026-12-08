@@ -7,6 +7,7 @@ add_library(kbve_viz STATIC
   src/Controls.cpp
   src/CurveView.cpp
   src/DeEsserView.cpp
+  src/DynamicsScreen.cpp
   src/EchoView.cpp
   src/EnvelopeView.cpp
   src/Icons.cpp

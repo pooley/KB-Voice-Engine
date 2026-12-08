@@ -18,7 +18,11 @@
 //   de la voix reçue, curseur qui suit le son sans à-coups et s'arrête avec lui, figée page par page, repère d'un
 //   passage) et la place, dans le flux de la voix, des échantillons que la chaîne d'ombre garde ; l'écran de la
 //   hauteur (même mesure que le module du moteur, aux mêmes instants, sur le temps de la bande ; échelle qui couvre la
-//   voix montrée ; glissade après un réglage, trace du preset, module coupé, voix sortie du passage montré).
+//   voix montrée ; glissade après un réglage, trace du preset, module coupé, voix sortie du passage montré) ; la chaîne
+//   d'ombre réduite aux étages qu'un écran lit (au bit près, les autres nuls ; retard de chaque étage) ; les écrans du
+//   compresseur et du de-esser (entrée recalée sur la bande, tranche par tranche ; écart réduit par le nivellement ;
+//   compression classique, seuil et trace du preset ; geste expliqué qui s'efface ; sifflantes baissées ; rien de
+//   redessiné au repos).
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -35,6 +39,7 @@
 #include "kbve/Telemetry.h"
 #include "kbve/viz/Chrome.h"
 #include "kbve/viz/Controls.h"
+#include "kbve/viz/DynamicsScreen.h"
 #include "kbve/viz/Events.h"
 #include "kbve/viz/Icons.h"
 #include "kbve/viz/LiveBand.h"
@@ -2282,6 +2287,138 @@ void testPitchScreen() {
     CHECK(!screen.hasVoice());
 }
 
+void testDynamicsScreen() {
+    using kbve::viz::DynamicsScreen;
+    using kbve::viz::LiveBand;
+    using kbve::viz::ShadowChain;
+    // Le module de hauteur coupé rend la voix telle quelle, retardée de sa latence : recalée, l'entrée du compresseur
+    // est la voix de la bande, tranche par tranche.
+    kbve::EngineParams params = kbve::presets::klubbotOriginal();
+    params.pitchEnabled = false;
+    // Des passages forts et des passages faibles (-26 dB), un quart de seconde chacun : un écart que le compresseur réduit.
+    std::vector<float> input = voice(static_cast<int>(4.0 * kRate));
+    for (std::size_t i = 0; i < input.size(); ++i)
+        if (std::fmod(static_cast<double>(i) / kRate, 0.5) >= 0.25) input[i] *= 0.05f;
+    ShadowChain chain, all;
+    for (ShadowChain* c : {&chain, &all}) c->prepare(kRate, 2.0 * LiveBand::kSweepSeconds + 1.0);
+    LiveBand band;
+    band.prepare(kRate);
+    DynamicsScreen screen;
+    screen.prepare(kRate);
+    screen.setKind(DynamicsScreen::Kind::Compressor);
+    chain.setStages(screen.stages());
+    CHECK(chain.stages() == (ShadowChain::stageBit(1) | ShadowChain::stageBit(2)) && all.stages() == ShadowChain::kAllStages);
+    CHECK(chain.stageLatency(0) == 0 && chain.stageLatency(1) > 0 && chain.stageLatency(2) == chain.stageLatency(1) + kbve::Compressor::kBlock);
+    for (ShadowChain* c : {&chain, &all}) {
+        c->setActive(true);
+        c->setSettings(params, params);
+        c->update(1.0);
+    }
+    screen.setSettings(params, params);
+    for (std::size_t at = 0; at < input.size(); at += 1000) {
+        const std::size_t n = std::min<std::size_t>(1000, input.size() - at);
+        chain.push(input.data() + at, n);
+        all.push(input.data() + at, n);
+        band.push(input.data() + at, n, chain.pushed());
+    }
+    // Les étages gardés sont ceux de la chaîne entière, au bit près ; les autres se lisent nuls.
+    bool same = chain.processed() == all.processed() && chain.processed() > 0;
+    for (long long i = 0; same && i < chain.processed(); ++i)
+        same = chain.at(ShadowChain::Current, 2, i) == all.at(ShadowChain::Current, 2, i) &&
+               chain.at(ShadowChain::Initial, 1, i) == all.at(ShadowChain::Initial, 1, i);
+    CHECK(same && chain.at(ShadowChain::Current, 5, chain.processed() / 2) == 0.0f && all.at(ShadowChain::Current, 5, chain.processed() / 2) != 0.0f);
+
+    CHECK(!screen.hasVoice());
+    for (int k = 0; k < 120; ++k) band.update(1.0 / 30.0, false);
+    CHECK(screen.update(chain, band, 1.0 / 30.0, false) && screen.hasVoice());
+    long long begin = 0, end = 0;
+    CHECK(band.shown(begin, end) && end > 3 * static_cast<long long>(kRate));
+    int compared = 0, apart = 0;
+    for (long long position = begin; position < end; position += 441) {
+        float peak = 0.0f, rms = 0.0f, in = 0.0f, out = 0.0f;
+        if (!band.sliceAt(position, peak, rms) || !screen.levels(position, in, out) || peak < 1e-3f) continue;
+        ++compared;
+        if (std::fabs(in - 20.0f * std::log10(peak)) > 1e-3f) ++apart;
+    }
+    CHECK(compared > 200 && apart == 0);
+    // Le nivellement de KlubBot rapproche passages forts et faibles.
+    CHECK(screen.gap(2) < screen.gap(0) - 1.0 && !screen.settingsDiffer());
+
+    // Le plan : l'entrée et la sortie, le gain appliqué ; pas de seuil sans compression classique.
+    const kbve::viz::Rect area{10.0f, 100.0f, 600.0f, 300.0f};
+    const DynamicsScreen::Labels labels;
+    RecordingCanvas canvas(800.0f, 500.0f);
+    screen.draw(canvas, area, band, labels);
+    CHECK(canvas.finite && canvas.polylines >= 4 && canvas.drew("INPUT") && canvas.drew("GAIN APPLIED") && !canvas.drew("THRESHOLD") &&
+          !canvas.drew("PRESET"));
+    CHECK(!screen.update(chain, band, 1.0 / 30.0, false));  // rien de neuf : rien à redessiner
+
+    // Compression classique (deux réglages à la fois, comme un preset : pas d'explication) : la voix est baissée au-dessus
+    // du seuil, les courbes glissent vers leur nouvelle forme, la trace du preset apparaît.
+    kbve::EngineParams classic = params;
+    classic.compressor.ratio = 4.0;
+    classic.compressor.thresholdDb = -30.0;
+    screen.setSettings(classic, params);
+    CHECK(screen.settingsDiffer() && screen.focus().empty());
+    chain.setSettings(classic, params);
+    chain.update(1.0);
+    CHECK(screen.update(chain, band, 1.0 / 30.0, false));
+    CHECK(screen.update(chain, band, 0.0, true));  // figé : tout de suite à sa place
+    CHECK(screen.maxReduction() < -3.0 && screen.gap(2) < screen.gap(1));
+    RecordingCanvas classicCanvas(800.0f, 500.0f);
+    screen.draw(classicCanvas, area, band, labels);
+    CHECK(classicCanvas.finite && classicCanvas.drew("THRESHOLD") && classicCanvas.drew("PRESET") && classicCanvas.polylines > canvas.polylines);
+    CHECK(!screen.update(chain, band, 1.0 / 30.0, false));
+
+    // Un seul réglage : un geste, expliqué, qui s'efface.
+    kbve::EngineParams lower = classic;
+    lower.compressor.thresholdDb = -36.0;
+    screen.setSettings(lower, params);
+    CHECK(screen.focus() == "compressor.threshold" && screen.emphasis() == 1.0);
+    screen.update(chain, band, DynamicsScreen::kExplainSeconds + 0.25, false);
+    CHECK(screen.emphasis() > 0.0 && screen.emphasis() < 1.0 && screen.update(chain, band, 1.0, false));
+    CHECK(screen.focus().empty() && !screen.update(chain, band, 1.0 / 30.0, false));
+
+    // De-esser : la bande des sifflantes, baissée là où elle dépasse le seuil (le preset, de-esser coupé, ne baisse rien).
+    DynamicsScreen sibilants;
+    sibilants.prepare(kRate);
+    sibilants.setKind(DynamicsScreen::Kind::DeEsser);
+    {
+        // Les premiers réglages reçus ne sont pas un geste (la fenêtre s'ouvre sur ce module).
+        DynamicsScreen opened;
+        opened.setKind(DynamicsScreen::Kind::DeEsser);
+        kbve::EngineParams on;
+        on.deEsserEnabled = true;
+        opened.setSettings(on, on);
+        CHECK(opened.focus().empty());
+    }
+    kbve::EngineParams soft = params;
+    soft.deEsserEnabled = true;
+    soft.deEsser.thresholdDb = -60.0;
+    soft.deEsser.rangeDb = 12.0;
+    sibilants.setSettings(soft, params);
+    chain.setStages(sibilants.stages());
+    chain.setSettings(soft, params);
+    chain.update(1.0);
+    CHECK(chain.at(ShadowChain::Current, 2, chain.processed() / 2) == 0.0f);  // plus gardé
+    sibilants.update(chain, band, 0.0, true);
+    CHECK(sibilants.hasVoice() && sibilants.reducedShare(1) > 0.05 && sibilants.reducedShare(0) == 0.0 && sibilants.maxReduction() < -1.0);
+    RecordingCanvas sibilantCanvas(800.0f, 500.0f);
+    sibilants.draw(sibilantCanvas, area, band, labels);
+    CHECK(sibilantCanvas.finite && sibilantCanvas.drew("THRESHOLD") && sibilantCanvas.polygons > 0);
+
+    // Un long silence : la voix sort du passage montré.
+    const std::vector<float> silence(static_cast<std::size_t>(7.0 * kRate), 0.0f);
+    for (std::size_t at = 0; at < silence.size(); at += 1000) {
+        const std::size_t n = std::min<std::size_t>(1000, silence.size() - at);
+        chain.push(silence.data() + at, n);
+        band.push(silence.data() + at, n, chain.pushed());
+    }
+    band.update(1.0, false);
+    sibilants.update(chain, band, 1.0 / 30.0, false);
+    CHECK(!sibilants.hasVoice());
+}
+
 int main() {
     testIcons();
     testChrome();
@@ -2300,6 +2437,7 @@ int main() {
     testStreamIndex();
     testLiveBand();
     testPitchScreen();
+    testDynamicsScreen();
     testSpectrum();
     testModuleViews();
     testPauseKeepsLastPhrase();

@@ -120,6 +120,20 @@ std::string fit(v::Canvas& c, std::string text, float width, v::TextStyle style)
     return text;
 }
 
+/// Rectangle plein aux coins arrondis (rayon `r`), en polygone.
+void pill(v::Canvas& c, float x, float y, float w, float h, float r, v::Color color) {
+    std::vector<v::Point> points;
+    const float cx[4] = {x + w - r, x + w - r, x + r, x + r}, cy[4] = {y + r, y + h - r, y + h - r, y + r};
+    for (int corner = 0; corner < 4; ++corner) {
+        const float from = -1.5707963f + 1.5707963f * static_cast<float>(corner);
+        for (int k = 0; k <= 4; ++k) {
+            const float a = from + 1.5707963f * static_cast<float>(k) / 4.0f;
+            points.push_back({cx[corner] + r * std::cos(a), cy[corner] + r * std::sin(a)});
+        }
+    }
+    c.fillPolygon(points.data(), points.size(), color);
+}
+
 /// Lignes d'au plus `width` pixels, coupées aux espaces ; au-delà de `maxLines`, la dernière finit par « … ».
 std::vector<std::string> wrap(v::Canvas& c, const std::string& text, float width, v::TextStyle style, std::size_t maxLines) {
     std::vector<std::string> lines;
@@ -398,6 +412,25 @@ PluginWindow::PluginWindow(Controller& controller)
     pitchLabels_.notes = upper(get("Viz.Allowed", "Allowed notes"));
     pitchLabels_.monotone = get("Viz.Metric.Monotone", "Monotone");
     pitchLabels_.mean = get("Viz.Mean", "Average pitch");
+
+    // Écrans du compresseur et du de-esser.
+    waiting_ = get("Ui.Screen.Waiting", "Waiting for the voice");
+    compressorKind_ = upper(get("Compressor.Screen.Kind", "Compressor \xC2\xB7 live"));
+    compressorWaitingBody_ = get("Compressor.Screen.Waiting.Body",
+                                 "The level of the voice will be written here as it plays: before the compressor, after it, and the gain it applies.");
+    deEsserKind_ = upper(get("DeEsser.Screen.Kind", "Sibilants \xC2\xB7 live"));
+    deEsserWaitingBody_ = get("DeEsser.Screen.Waiting.Body",
+                              "The sibilants of the voice will be written here as they play: before the de-esser, after it, and how much they are lowered.");
+    deEsserFrom_ = get("DeEsser.Screen.From", "Sibilants from %s");
+    gapLabel_ = get("Chain.Metric.Gap", "Gap");
+    meanGainLabel_ = get("Chain.Metric.Gain", "Average gain");
+    maxReductionLabel_ = get("Chain.Metric.MaxReduction", "Max reduction");
+    reducedLabel_ = get("Chain.Metric.Sibilance", "Voice reduced");
+    dynamicsLabels_.input = pitchLabels_.input;
+    dynamicsLabels_.current = pitchLabels_.current;
+    dynamicsLabels_.preset = pitchLabels_.preset;
+    dynamicsLabels_.threshold = upper(get("Chain.Metric.Threshold", "Threshold"));
+    dynamicsLabels_.gain = upper(get("Chain.GainLane", "Gain applied"));
     shadow_.setBackground(true);  // les recalculs ne bloquent jamais l'interface
 
     values_ = controller_.model().values;
@@ -414,6 +447,57 @@ const kbve::ModuleInfo& PluginWindow::selected() const {
 
 bool PluginWindow::ringShown() const { return std::strcmp(selected().id, "ringmod") == 0; }
 bool PluginWindow::pitchShown() const { return std::strcmp(selected().id, "pitch") == 0; }
+bool PluginWindow::dynamicsShown() const {
+    return std::strcmp(selected().id, "compressor") == 0 || std::strcmp(selected().id, "deesser") == 0;
+}
+
+std::string PluginWindow::dynamicsExplanation() const {
+    // Le réglage qui vient de bouger, et sa valeur : une phrase par réglage. Seuil, attaque et retour du compresseur
+    // n'agissent qu'avec un taux au-dessus de 1 : 1.
+    const std::string& id = dynamics_.focus();
+    if (id.empty()) return {};
+    const kbve::Parameter* p = kbve::findParameter(id.c_str());
+    if (p == nullptr) return {};
+    const double value = p->get(values_);
+    const Texts& texts = Texts::instance();
+    const auto get = [&](const char* key) { return texts.get(key, ""); };
+    if (id == "compressor.enabled") return get(value >= 0.5 ? "Viz.Explain.Comp.On" : "Viz.Explain.Comp.Off");
+    if (id == "deesser.enabled") return get(value >= 0.5 ? "Viz.Explain.DeEsser.On" : "Viz.Explain.DeEsser.Off");
+    const bool classic = values_.compressor.ratio > 1.0;
+    if (!classic && (id == "compressor.threshold" || id == "compressor.attack" || id == "compressor.release"))
+        return fill(get("Viz.Explain.Comp.Idle"), shortLabel(*p) + " " + format(*p, value));
+    static const std::pair<const char*, const char*> keys[] = {
+        {"compressor.amount", "Viz.Explain.Comp.Amount"},       {"compressor.threshold", "Viz.Explain.Comp.Threshold"},
+        {"compressor.attack", "Viz.Explain.Comp.Attack"},       {"compressor.release", "Viz.Explain.Comp.Release"},
+        {"compressor.makeup", "Viz.Explain.Comp.Makeup"},       {"deesser.frequency", "Viz.Explain.DeEsser.Frequency"},
+        {"deesser.threshold", "Viz.Explain.DeEsser.Threshold"}, {"deesser.range", "Viz.Explain.DeEsser.Range"}};
+    if (id == "compressor.ratio") return classic ? fill(get("Viz.Explain.Comp.Ratio"), format(*p, value)) : get("Viz.Explain.Comp.RatioOff");
+    for (const auto& [param, key] : keys)
+        if (id == param) return fill(get(key), format(*p, value));
+    return {};
+}
+
+std::vector<std::string> PluginWindow::dynamicsMetrics() const {
+    // Écart entre passages forts et faibles avant → après, gain moyen, plus forte baisse (compresseur) ; bande
+    // surveillée, part de la voix réduite, plus forte baisse (de-esser). Nombres entiers.
+    const auto number = [](double v, bool sign) {
+        const long n = std::lround(v);
+        return std::string(n < 0 ? "\xE2\x88\x92" : (sign && n > 0 ? "+" : "")) + std::to_string(std::labs(n));
+    };
+    const auto db = [&](double v, bool sign) { return number(v, sign) + "\xC2\xA0" "dB"; };
+    if (!dynamics_.hasVoice()) return {};
+    if (dynamics_.kind() == v::DynamicsScreen::Kind::Compressor) {
+        return {gapLabel_ + " " + number(dynamics_.gap(0), false) + " \xE2\x86\x92 " + db(dynamics_.gap(2), false),
+                meanGainLabel_ + " " + db(dynamics_.meanGain(), true), maxReductionLabel_ + " " + db(dynamics_.maxReduction(), true)};
+    }
+    const kbve::Parameter* frequency = kbve::findParameter("deesser.frequency");
+    const std::string percent = fill(ViewTexts::instance().pitch().percent, number(100.0 * dynamics_.reducedShare(1), false));
+    std::vector<std::string> out;
+    if (frequency != nullptr) out.push_back(fill(deEsserFrom_, format(*frequency, values_.deEsser.frequencyHz)));
+    out.push_back(reducedLabel_ + " " + percent);
+    out.push_back(maxReductionLabel_ + " " + db(dynamics_.maxReduction(), true));
+    return out;
+}
 
 // --- Gestes ------------------------------------------------------------------------------------------------------------
 
@@ -700,9 +784,18 @@ void PluginWindow::sync(const PluginState& model, const kbve::EngineParams& refe
     reference_ = reference;
     program_ = model.program;
     if (builtModule_ != controller_.window.module || builtAdvanced_ != controller_.window.advanced) rebuild();
+    // La chaîne d'ombre ne calcule que si un écran qui s'en sert est ouvert, et ne garde que ce qu'il lit.
+    if (dynamicsShown()) {
+        dynamics_.setKind(std::strcmp(selected().id, "deesser") == 0 ? v::DynamicsScreen::Kind::DeEsser : v::DynamicsScreen::Kind::Compressor);
+        shadow_.setStages(dynamics_.stages());
+    } else if (ringShown()) {
+        const int ring = kbve::stageOf("ringmod");  // la voix qui entre, et la phase de sa porteuse
+        shadow_.setStages(v::ShadowChain::stageBit(ring - 1) | v::ShadowChain::stageBit(ring));
+    }
     shadow_.setSettings(values_, reference_);
-    shadow_.setActive(ringShown() && sampleRate_ > 0.0);  // ne calcule que si son écran est ouvert
+    shadow_.setActive((ringShown() || dynamicsShown()) && sampleRate_ > 0.0);
     pitch_.setSettings({values_.pitchEnabled, values_.pitch}, {reference_.pitchEnabled, reference_.pitch});
+    dynamics_.setSettings(values_, reference_);
     const Texts& texts = Texts::instance();
 
     // Afficheur : famille, nom, retouches ; sa bulle donne la description du preset et la liste des retouches.
@@ -817,10 +910,12 @@ void PluginWindow::prepare(double sampleRate) {
     engine.prepare({sampleRate, 512, 2});
     const double ms = 1000.0 * engine.latencySamples() / sampleRate;
     latencyText_ = decimal(ms, 1, language_) + "\xC2\xA0ms";
-    shadow_.prepare(sampleRate);
+    // Deux traversées de la bande, et un peu plus : figée, elle montre la précédente, que les écrans recalculent aussi.
+    shadow_.prepare(sampleRate, 2.0 * v::LiveBand::kSweepSeconds + 1.0);
     scope_.prepare(sampleRate);
     band_.prepare(sampleRate);
     pitch_.prepare(sampleRate);
+    dynamics_.prepare(sampleRate);
     ++revision_;
 }
 
@@ -834,15 +929,16 @@ void PluginWindow::pushVoice(const float* samples, std::size_t count) {
 void PluginWindow::settle() {
     if (sampleRate_ <= 0.0) return;
     band_.update(0.0, surface_.reducedMotion());
-    if (ringShown()) {
+    if (ringShown() || dynamicsShown()) {
         // Recalculs lancés sans le délai entre deux recalculs, finis et repris ; deux tours : un recalcul repris en
         // retard de plus que la voix gardée (voix arrivée pendant qu'il tournait) en demande un autre.
         for (int round = 0; round < 2; ++round) {
             shadow_.update(1.0);
             shadow_.finishPending();
         }
-        scope_.update(shadow_, values_, 0.0, true);  // l'extrait montré tout de suite, sans fondu
     }
+    if (ringShown()) scope_.update(shadow_, values_, 0.0, true);  // l'extrait montré tout de suite, sans fondu
+    if (dynamicsShown()) dynamics_.update(shadow_, band_, 0.0, true);
     pitch_.update(band_, 0.0, true);  // courbes et échelle à leur place, sans glissade
     ++revision_;
 }
@@ -877,14 +973,14 @@ bool PluginWindow::animate(double seconds) {
         }
     }
     // Les écrans : la bande en direct (sur chacun) ; celui du modulateur en anneau, recalculs de la chaîne d'ombre
-    // repris et l'extrait qui défile au ralenti ; celui de la hauteur, ses courbes qui glissent après un réglage.
+    // repris et l'extrait qui défile au ralenti ; ceux de la hauteur, du compresseur et du de-esser, leurs courbes qui
+    // glissent après un réglage.
     if (sampleRate_ > 0.0) {
         const bool frozen = surface_.reducedMotion();
         if (band_.update(seconds, frozen)) moved = true;
-        if (ringShown()) {
-            shadow_.update(seconds);
-            if (scope_.update(shadow_, values_, seconds, frozen)) moved = true;
-        }
+        if (ringShown() || dynamicsShown()) shadow_.update(seconds);
+        if (ringShown() && scope_.update(shadow_, values_, seconds, frozen)) moved = true;
+        if (dynamicsShown() && dynamics_.update(shadow_, band_, seconds, frozen)) moved = true;
         if (pitchShown() && pitch_.update(band_, seconds, frozen)) moved = true;
     }
     // L'encoche glisse vers le module choisi (courbe « emphasized »), ou saute si les mouvements sont réduits.
@@ -1437,6 +1533,7 @@ void PluginWindow::drawScreen(v::Canvas& c, float scale) {
     // L'écran du module, posé dans sa lunette, sous son verre : en haut, la voix qui entre, en direct ; dessous, ce que
     // montre le module. Celui du modulateur en anneau : un extrait au ralenti, la voix et sa porteuse, puis le
     // résultat. Celui de la hauteur : la hauteur de la voix qui entre et celle qu'il produit, au temps de la bande.
+    // Ceux du compresseur et du de-esser : ce qu'ils reçoivent et ce qu'ils rendent, et leur gain, au temps de la bande.
     // « À concevoir » pour les autres modules jusqu'à leur lot du jalon 5.
     const m::Tokens t = light_ ? m::Tokens::light() : m::Tokens::dark();
     const v::Rect s = lay_.screen;
@@ -1445,8 +1542,9 @@ void PluginWindow::drawScreen(v::Canvas& c, float scale) {
         if (s.y > vp.y + vp.h || s.y + s.h < vp.y) return;
         c.clip(vp.x, vp.y, vp.w, vp.h);
     }
-    const bool ring = ringShown(), pitch = pitchShown();
-    const std::string& kind = ring ? ringKind_ : pitch ? pitchKind_ : todoKind_;
+    const bool ring = ringShown(), pitch = pitchShown(), dynamics = dynamicsShown();
+    const bool deEsser = dynamics && dynamics_.kind() == v::DynamicsScreen::Kind::DeEsser;
+    const std::string& kind = ring ? ringKind_ : pitch ? pitchKind_ : dynamics ? (deEsser ? deEsserKind_ : compressorKind_) : todoKind_;
     // Étiquette de droite : le ralenti du modulateur en anneau ; « figé » quand l'écran ne bouge plus.
     const std::string* motion = surface_.reducedMotion() ? &frozenTag_ : ring ? &ringSlow_ : nullptr;
     const float tagW = spacedWidth(c, kind, v::TextStyle::Tiny, 1.14f) + 12.0f;
@@ -1481,10 +1579,10 @@ void PluginWindow::drawScreen(v::Canvas& c, float scale) {
     if (motion != nullptr) spaced(c, motionX + 6.0f, tagY + 8.0f, *motion, kindInk, v::Align::Left, v::TextStyle::Tiny, 1.14f);
 
     // En-tête, entre les étiquettes. Anneau : la porteuse (fixe, ou multiple de la voix et sa fréquence du moment).
-    // Hauteur : ses réglages en quelques mots ; après un geste, la phrase qui l'explique, puis les réglages reviennent
-    // (l'une s'efface avant que les autres n'apparaissent).
+    // Hauteur : ses réglages en quelques mots ; compresseur et de-esser : leurs mesures. Autant de mesures qu'il en
+    // tient, jamais coupées.
     std::string readout;
-    float readoutAlpha = 1.0f;
+    std::vector<std::string> items;
     if (ring) {
         const kbve::RingModulatorParams& r = values_.ringModulator;
         const kbve::Parameter* frequency = kbve::findParameter("ringmod.frequency");
@@ -1496,22 +1594,31 @@ void PluginWindow::drawScreen(v::Canvas& c, float scale) {
             readout = fill(ringFixed_, format(*frequency, r.frequencyHz));
         }
     } else if (pitch) {
-        const v::PitchView& model = pitch_.model();
-        const v::PitchLabels& names = ViewTexts::instance().pitch();
-        const float emphasis = static_cast<float>(model.emphasis());
-        if (emphasis > 0.5f) {
-            readout = model.explanation(names);
-            readoutAlpha = 2.0f * emphasis - 1.0f;
-        } else {
-            for (const v::Metric& metric : model.metrics(names))
-                readout += (readout.empty() ? "" : "  \xC2\xB7  ") + metric.label + " " + metric.value;
-            readoutAlpha = 1.0f - 2.0f * emphasis;
-        }
+        for (const v::Metric& metric : pitch_.model().metrics(ViewTexts::instance().pitch())) items.push_back(metric.label + " " + metric.value);
+    } else if (dynamics) {
+        items = dynamicsMetrics();
     }
     const float readoutRight = motionW > 0.0f ? motionX - 10.0f : s.x + s.w - 6.0f - 12.0f, readoutLeft = tagX + tagW + 10.0f;
+    for (const std::string& item : items) {
+        std::string next = readout.empty() ? item : readout + "  \xC2\xB7  " + item;
+        if (c.textWidth(next.c_str(), v::TextStyle::Strong) > readoutRight - readoutLeft) break;
+        readout = std::move(next);
+    }
     if (!readout.empty() && readoutRight - readoutLeft > 24.0f)
-        c.text(readoutRight, tagY + 8.0f, fit(c, readout, readoutRight - readoutLeft, v::TextStyle::Strong).c_str(), ink(hex(0xE4E9EE), readoutAlpha),
+        c.text(readoutRight, tagY + 8.0f, fit(c, readout, readoutRight - readoutLeft, v::TextStyle::Strong).c_str(), ink(hex(0xE4E9EE)),
                v::Align::Right, v::TextStyle::Strong);
+
+    // Après un geste (hauteur, compresseur, de-esser), la phrase qui l'explique, posée sur la bande en direct, que les
+    // réglages ne changent jamais ; elle s'efface ensuite.
+    std::string explanation;
+    float explained = 0.0f;
+    if (pitch && pitch_.model().emphasis() > 0.0) {
+        explanation = pitch_.model().explanation(ViewTexts::instance().pitch());
+        explained = static_cast<float>(pitch_.model().emphasis());
+    } else if (dynamics && dynamics_.emphasis() > 0.0) {
+        explanation = dynamicsExplanation();
+        explained = static_cast<float>(dynamics_.emphasis());
+    }
 
     // La bande en direct, puis le plan du module, découpés à l'écran (et à la zone qui défile). Anneau : le zoom et
     // ses deux plans, et sur la bande le repère de l'extrait montré en grand. Hauteur : son plan, au temps de la bande.
@@ -1538,6 +1645,20 @@ void PluginWindow::drawScreen(v::Canvas& c, float scale) {
             }
         } else if (pitch) {
             pitch_.draw(c, below, band_, pitchLabels_, ViewTexts::instance().pitch());
+        } else if (dynamics) {
+            dynamics_.draw(c, below, band_, dynamicsLabels_);
+        }
+        if (!explanation.empty()) {
+            const float maxW = std::min(live.w - 24.0f, 480.0f);
+            const std::vector<std::string> lines = wrap(c, explanation, maxW - 20.0f, v::TextStyle::Body, 2);
+            float widest = 0.0f;
+            for (const std::string& line : lines) widest = std::max(widest, c.textWidth(line.c_str(), v::TextStyle::Body));
+            const float lineH = 16.0f, boxW = std::round(widest + 20.0f), boxH = lineH * static_cast<float>(lines.size()) + 10.0f;
+            const float boxX = std::round(live.x + 0.5f * (live.w - boxW)), boxY = std::round(live.y + 0.5f * (live.h - boxH));
+            pill(c, boxX, boxY, boxW, boxH, 5.0f, v::Color{13, 15, 18, static_cast<std::uint8_t>(std::lround(225.0f * explained))});
+            for (std::size_t i = 0; i < lines.size(); ++i)
+                c.text(live.x + 0.5f * live.w, boxY + 5.0f + lineH * (static_cast<float>(i) + 0.5f), lines[i].c_str(), ink(hex(0xE4E9EE), explained),
+                       v::Align::Center, v::TextStyle::Body);
         }
         if (lay_.narrow) c.clip(vp.x, vp.y, vp.w, vp.h);
         else c.resetClip();
@@ -1546,6 +1667,8 @@ void PluginWindow::drawScreen(v::Canvas& c, float scale) {
         if (!scope_.hasVoice()) message(ringWaiting_, ringWaitingBody_, below.y, below.y + below.h);
     } else if (pitch) {
         if (!pitch_.hasVoice()) message(pitchWaiting_, pitchWaitingBody_, below.y, below.y + below.h);
+    } else if (dynamics) {
+        if (!dynamics_.hasVoice()) message(waiting_, deEsser ? deEsserWaitingBody_ : compressorWaitingBody_, below.y, below.y + below.h);
     } else {
         const Texts& texts = Texts::instance();
         message(todoTitle_, fill(todoBody_, texts.get(std::string("Module.Todo.") + selected().id, "")), below.y, below.y + below.h);

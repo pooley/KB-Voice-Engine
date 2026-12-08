@@ -1439,22 +1439,30 @@ void testLocaleFiles() {
     for (const kbve::Parameter& p : kbve::parameters()) everyModule = everyModule && kbve::moduleInfoOf(p.id) != nullptr;
     CHECK(everyModule);
     // Fenêtre du plugin : un libellé court par réglage (sous les potards), la phrase de chaque module (en-tête du
-    // panneau, bulle d'un module de la chaîne) et son écran à venir ; ceux du modulateur en anneau et de la hauteur
-    // sont faits.
+    // panneau, bulle d'un module de la chaîne) et son écran à venir ; ceux du modulateur en anneau, de la hauteur, du
+    // compresseur et du de-esser sont faits.
     for (const kbve::Parameter& p : kbve::parameters())
         if (kbve::moduleNameOfToggle(p.id) == nullptr) CHECK(has(std::string(p.id) + ".Short"));
     for (const kbve::ModuleInfo& m : kbve::kModules) {
-        const bool designed = std::strcmp(m.id, "ringmod") == 0 || std::strcmp(m.id, "pitch") == 0;
+        bool designed = false;
+        for (const char* id : {"ringmod", "pitch", "compressor", "deesser"}) designed = designed || std::strcmp(m.id, id) == 0;
         CHECK(has(std::string("Module.Desc.") + m.id) && has(std::string("Module.Todo.") + m.id) != designed);
     }
     for (const char* key : {"RingMod.Screen.Kind", "RingMod.Screen.Voice", "RingMod.Screen.Carrier", "RingMod.Screen.Right", "RingMod.Screen.Result",
                             "RingMod.Screen.Waiting", "RingMod.Screen.Waiting.Body", "Pitch.Screen.Kind", "Pitch.Screen.Waiting",
-                            "Pitch.Screen.Waiting.Body", "Ui.Screen.Live", "Ui.Screen.Frozen"})
+                            "Pitch.Screen.Waiting.Body", "Ui.Screen.Live", "Ui.Screen.Frozen", "Ui.Screen.Waiting", "Compressor.Screen.Kind",
+                            "Compressor.Screen.Waiting.Body", "DeEsser.Screen.Kind", "DeEsser.Screen.Waiting.Body", "Viz.Explain.Comp.RatioOff",
+                            "Viz.Explain.Comp.On", "Viz.Explain.Comp.Off", "Viz.Explain.DeEsser.On", "Viz.Explain.DeEsser.Off",
+                            "Chain.Metric.Gap", "Chain.Metric.Gain", "Chain.Metric.MaxReduction", "Chain.Metric.Sibilance",
+                            "Chain.Metric.Threshold", "Chain.GainLane"})
         CHECK(has(key));
     // Modèles à remplir : autant de « %s » dans chaque langue.
     for (const char* key : {"Ui.Retouch.One", "Ui.Retouch.Many", "Ui.Hidden.One", "Ui.Hidden.Many", "Ui.Retouches.Help", "Ui.RetouchLine",
                             "Ui.Advanced.None", "Ui.Screen.TodoBody", "Ui.More", "RingMod.Screen.Slow", "RingMod.Screen.Fixed",
-                            "RingMod.Screen.Track"}) {
+                            "RingMod.Screen.Track", "DeEsser.Screen.From", "Viz.Explain.Comp.Amount", "Viz.Explain.Comp.Threshold",
+                            "Viz.Explain.Comp.Ratio", "Viz.Explain.Comp.Idle", "Viz.Explain.Comp.Attack", "Viz.Explain.Comp.Release",
+                            "Viz.Explain.Comp.Makeup", "Viz.Explain.DeEsser.Frequency", "Viz.Explain.DeEsser.Threshold",
+                            "Viz.Explain.DeEsser.Range"}) {
         const auto holes = [](const std::string& s) {
             int n = 0;
             for (std::size_t at = s.find("%s"); at != std::string::npos; at = s.find("%s", at + 2)) ++n;

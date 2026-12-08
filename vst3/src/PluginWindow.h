@@ -13,6 +13,7 @@
 #include "kbve/viz/Chrome.h"
 #include "kbve/viz/Controls.h"
 #include "kbve/viz/LiveBand.h"
+#include "kbve/viz/DynamicsScreen.h"
 #include "kbve/viz/PitchScreen.h"
 #include "kbve/viz/RingScope.h"
 #include "kbve/viz/ShadowChain.h"
@@ -35,8 +36,10 @@ class Controller;
 ///   (composition de la maquette), la voix réelle et sa porteuse, puis le résultat, au ralenti (RingScope.h), calculés
 ///   par la chaîne d'ombre (ShadowChain.h, recalculs dans un fil de travail), et en mode avancé la forme de la porteuse
 ///   sur une période ; pour la hauteur, la hauteur de la voix qui entre et celle qu'il produit, sur le temps de la
-///   bande (PitchScreen.h). Les autres modules ont une composition générique (réglages principaux, puis avancés), et
-///   le bas de leur écran est « à concevoir » jusqu'à leur lot du jalon 5.
+///   bande (PitchScreen.h) ; pour le compresseur et le de-esser, ce qu'ils reçoivent et ce qu'ils rendent, et le gain
+///   qu'ils appliquent, sur le temps de la bande (DynamicsScreen.h, par la chaîne d'ombre). Après un geste, une phrase
+///   posée sur la bande dit ce que fait le réglage. Les autres modules ont une composition générique (réglages
+///   principaux, puis avancés), et le bas de leur écran est « à concevoir » jusqu'à leur lot du jalon 5.
 /// - Pied : latence exacte, charge du processeur.
 /// - Largeurs : celles de la maquette (sous 1000 px, réglages rapides sans graduation et chaîne resserrée ; sous 840 px,
 ///   chaîne en icônes, réglages rapides sous les vu-mètres, écran au-dessus des réglages). Une zone trop haute défile.
@@ -134,6 +137,12 @@ private:
     bool ringShown() const;
     /// Le module de hauteur est ouvert.
     bool pitchShown() const;
+    /// Le compresseur ou le de-esser est ouvert : leur écran se sert de la chaîne d'ombre.
+    bool dynamicsShown() const;
+    /// La phrase qui explique le dernier geste sur le compresseur ou le de-esser (vide sans geste).
+    std::string dynamicsExplanation() const;
+    /// Mesures du compresseur ou du de-esser, pour l'en-tête de l'écran : « nom valeur ».
+    std::vector<std::string> dynamicsMetrics() const;
 
     Controller& controller_;
     kbve::Language language_;
@@ -174,7 +183,10 @@ private:
     kbve::viz::RingScope::Labels ringLabels_;
     std::string pitchKind_, pitchWaiting_, pitchWaitingBody_;
     kbve::viz::PitchScreen::Labels pitchLabels_;
-    std::string liveLabel_, frozenTag_;
+    std::string compressorKind_, compressorWaitingBody_, deEsserKind_, deEsserWaitingBody_, deEsserFrom_;
+    std::string gapLabel_, meanGainLabel_, maxReductionLabel_, reducedLabel_;
+    kbve::viz::DynamicsScreen::Labels dynamicsLabels_;
+    std::string liveLabel_, frozenTag_, waiting_;
     // Textes du moment.
     std::string description_, retouchText_, hiddenText_, latencyText_, cpuText_;
 
@@ -184,6 +196,7 @@ private:
     kbve::viz::RingScope scope_;
     kbve::viz::LiveBand band_;  ///< la voix reçue, en direct (silences compris)
     kbve::viz::PitchScreen pitch_;  ///< sa hauteur, mesurée au fil du son
+    kbve::viz::DynamicsScreen dynamics_;  ///< compresseur ou de-esser, lu sur la chaîne d'ombre
     std::deque<kbve::LoadFrame> loads_;  ///< blocs de la dernière seconde
     double loadSeconds_ = 0.0, loadFrames_ = 0.0, cpuShownAt_ = -1.0, clock_ = 0.0;
 

@@ -64,6 +64,9 @@ public:
     static const char* stageModule(int stage) noexcept;
     /// Identifiant du module réellement placé à la position `k` de la chaîne (doit être stageModule(k)).
     const char* chainModule(int k) const noexcept { return chain_.moduleId(static_cast<std::size_t>(k)); }
+    /// Retard (échantillons) de la sortie du module à la position `k` sur l'entrée du moteur : la latence des modules
+    /// 0..k. Après prepare().
+    int latencyThrough(int k) const noexcept { return k < 0 ? 0 : chain_.latencyThrough(static_cast<std::size_t>(k)); }
 
     /// Comme process(), en recopiant le premier canal après chaque module : stages[k] reçoit la sortie du module
     /// stageModule(k). Pour les vues, qui montrent ce qui entre dans un module et ce qui en sort. `carrierPhase`

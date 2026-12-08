@@ -39,8 +39,7 @@ C'est celle de la maquette validée (`src/PluginWindow.h`) :
   réglages avancés et compte leurs retouches). En haut de l'écran de chaque module, une bande en direct montre la voix qui
   entre (voir plus bas). Le modulateur en anneau a la composition de la maquette (porteuse fixe ou qui suit la voix,
   dosage ; en avancé, la forme de la porteuse sur une période) et son écran, la voix réelle et sa porteuse puis le
-  résultat ; la hauteur a son écran, la hauteur de la voix qui entre et celle qu'elle produit (voir plus bas). Les
-  autres modules ont une composition générique (réglages principaux, puis avancés), et le bas de leur écran est
+  résultat ; la hauteur, le compresseur et le de-esser ont leur écran (voir plus bas). Les autres modules ont une composition générique (réglages principaux, puis avancés), et le bas de leur écran est
   « à concevoir » jusqu'à leur lot du jalon 5 ;
 - **pied** : latence exacte, charge du processeur (moyenne sur une seconde).
 
@@ -73,10 +72,22 @@ d'entrée est mesurée par le détecteur même du module, sur la voix reçue (le
 la voix qu'il analyse) ; la voix produite est la correction du moteur rejouée sur cette mesure. Les notes permises
 sont des lignes vertes, la note du monocorde une ligne plus franche, la hauteur moyenne un pointillé vert quand
 l'intonation en écarte la voix. Un réglage retouché recalcule tout ce qui est montré, et les courbes glissent vers leur
-nouvelle forme ; la trace du preset apparaît alors en pointillés. L'en-tête résume les réglages, puis, après un geste,
-dit en une phrase ce que fait le réglage qui vient de bouger : ce qu'il touche ressort, le reste s'estompe, et la zone
-libre autour des notes apparaît quand on la règle. L'échelle suit la voix montrée sans va-et-vient. Figé, rien ne
-glisse.
+nouvelle forme ; la trace du preset apparaît alors en pointillés. L'en-tête résume les réglages (autant qu'il en tient,
+jamais coupés). Après un geste, une phrase posée sur la bande dit ce que fait le réglage qui vient de bouger, puis
+s'efface : ce qu'il touche ressort, le reste s'estompe, et la zone libre autour des notes apparaît quand on la règle.
+L'échelle suit la voix montrée sans va-et-vient. Figé, rien ne glisse.
+
+Les écrans du compresseur et du de-esser suivent aussi le temps de la bande. Celui du compresseur montre, toutes les
+10 ms, le niveau crête de la voix avant le module (en gris) et après (en ambre), de −60 à 0 dB, avec le seuil de la
+compression classique en vert quand elle agit ; dessous, le gain qu'il applique là où la voix parle, de −18 à +18 dB
+(le nivellement remonte les passages faibles, la compression tasse les pointes). Celui du de-esser montre de la même
+façon la bande des sifflantes (le passe-haut de détection du module, à la fréquence réglée) et son seuil, puis la
+baisse de cette bande. Les deux lisent la chaîne d'ombre, qui ne garde alors que l'entrée et la sortie du module, sur
+deux traversées de la bande ; leurs courbes sont recalées sur la bande (la latence des modules placés avant est
+retirée). L'en-tête donne les mesures (écart entre passages forts et faibles avant → après, gain moyen, plus forte
+baisse ; bande surveillée, part de la voix réduite), et un geste est expliqué comme pour la hauteur. Un réglage
+retouché recalcule la voix déjà écrite, les courbes glissent vers leur nouvelle forme, et la trace du preset apparaît
+en pointillés.
 
 Chaque commande agit sur le réglage de l'hôte, en un geste que l'hôte enregistre comme tel (automatisation comprise),
 et suit les changements venus de l'hôte ; « Rétablir » rend en un seul geste les valeurs du preset à tous les réglages

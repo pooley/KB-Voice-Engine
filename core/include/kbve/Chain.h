@@ -27,6 +27,8 @@ public:
 
     /// Latence totale de la chaîne, en échantillons.
     int latencySamples() const noexcept;
+    /// Latence des modules 0..k (k compris), en échantillons : le retard de la sortie du k-ième module sur l'entrée.
+    int latencyThrough(std::size_t k) const noexcept;
 
 private:
     std::vector<Module*> modules_;

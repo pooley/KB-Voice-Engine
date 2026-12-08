@@ -116,7 +116,10 @@ bande, la porteuse dont le moteur a noté la phase, et le résultat recalculé a
 passe-haut), égal à sa sortie gauche. Celui de la hauteur (`PitchScreen.h`) écrit, au temps de la bande, la hauteur
 de la voix reçue, mesurée par le détecteur du module (`PitchDetector`, mêmes réglages, mêmes instants que le moteur),
 et la voix produite : la correction du moteur rejouée sur cette mesure par le modèle de la vue de hauteur d'OBS
-(`PitchView.h`, réglages en cours et preset, glissade, explication du réglage qui vient de bouger).
+(`PitchView.h`, réglages en cours et preset, glissade, explication du réglage qui vient de bouger). Ceux du
+compresseur et du de-esser (`DynamicsScreen.h`) écrivent, au même temps, le niveau de ce qui entre dans le module et de
+ce qui en sort, et le gain appliqué, lus dans la chaîne d'ombre et recalés sur la bande (`ShadowChain::stageLatency`,
+d'après `Engine::latencyThrough`) ; pour le de-esser, sur la bande des sifflantes (`DeEsser::designDetector`).
 
 Quand une vue dessine une formule d'un module (la courbe de la saturation, la porteuse du modulateur en anneau, les
 niveaux du bitcrusher, la durée des résonances, le temps de l'écho, la bande des sifflantes du de-esser), elle appelle
@@ -129,7 +132,8 @@ chaque module : une vue montre ce qui entre dans son module et ce qui en sort, 
 phase de la porteuse du modulateur en anneau est gardée aussi (`Engine::processStages` la demande au module,
 `RingModulator::setPhaseTap`, sans effet sur le son). Elle écarte le silence après une seconde de voix tue, et sait
 replacer chaque échantillon gardé dans le flux reçu (`streamIndex`) : c'est ce qui place sur la bande en direct le
-repère d'un extrait. Dans OBS et dans le plugin, ces recalculs tournent dans un fil de travail, pour ne jamais figer
+repère d'un extrait, et les courbes des écrans au temps de la bande. Elle peut ne garder que les étages qu'un écran lit
+(`setStages`) : le plugin garde ainsi deux traversées de la bande (13 s) sans multiplier la mémoire. Dans OBS et dans le plugin, ces recalculs tournent dans un fil de travail, pour ne jamais figer
 l'interface. Le résultat est le même, au bit près, que s'ils étaient faits sur place.
 
 ## Tests
@@ -143,7 +147,9 @@ l'interface. Le résultat est le même, au bit près, que s'ils étaient faits s
   - les modules coupés puis rallumés en pleine voix ;
   - les vues et la chaîne d'ombre (dont l'écran du modulateur en anneau : résultat égal au module, ralenti, fondus ;
     sa bande en direct : curseur sans à-coups, arrêt avec le son, figée page par page ; l'écran de la hauteur : même
-    mesure que le module du moteur, échelle, glissade, trace du preset) ;
+    mesure que le module du moteur, échelle, glissade, trace du preset ; ceux du compresseur et du de-esser : entrée
+    recalée sur la bande tranche par tranche, voix compressée, sifflantes baissées, geste expliqué ; la chaîne d'ombre
+    réduite à quelques étages, au bit près) ;
   - les commandes (gestes de la souris et du clavier, focus, bulles d'aide, rien à redessiner au repos) ;
   - le moteur des matières (aires exactes, ombres, dégradés, grain conforme à celui du navigateur).
 - **Empreintes du son** : `tests/golden_presets.inc` garde une empreinte de la sortie des 30 presets d'usine, à
