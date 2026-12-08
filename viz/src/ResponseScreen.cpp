@@ -9,6 +9,7 @@
 #include "kbve/Engine.h"
 #include "kbve/Modules.h"
 #include "kbve/Parameters.h"
+#include "kbve/Resonator.h"
 
 namespace kbve::viz {
 
@@ -27,6 +28,9 @@ constexpr unsigned kCurve = 1u, kLow = 2u, kHigh = 4u, kPeak = 8u, kShelf = 16u,
 
 unsigned litElements(const std::string& focus) {
     if (focus == "filter.frequency" || focus == "band.low") return kCurve | kLow;
+    if (focus == "resonator.frequency" || focus == "resonator.odd") return kCurve | kLow;  // kLow : les harmoniques
+    if (focus == "resonator.feedback") return kCurve;
+    if (focus == "resonator.dry" || focus == "resonator.wet") return kCurve | kVoice;
     if (focus == "band.high") return kCurve | kHigh;
     if (focus == "band.steep") return kCurve | kLow | kHigh;
     if (focus == "band.peakHz" || focus == "band.peakDb" || focus == "band.peakQ") return kCurve | kPeak;
@@ -85,7 +89,8 @@ void ResponseScreen::prepare(double sampleRate) {
     hasResponse_ = false;
     sinceResponse_ = 1e9;
     glide_ = kGlideSeconds;
-    topFrom_ = topTo_ = 12.0;
+    topFrom_ = topTo_ = majorDb();
+    highFrom_ = highTo_ = highHz();
     windows_.clear();
     windowsGeneration_ = ~std::uint64_t{0};
     lastProcessed_ = -1;
@@ -138,15 +143,35 @@ void ResponseScreen::computeResponse(int which) {
     dirty_[which] = false;
 }
 
+double ResponseScreen::highHz() const noexcept {
+    const double top = std::min(16000.0, 0.45 * sampleRate_);
+    if (!linear()) return top;
+    // Résonateur : une douzaine d'harmoniques, arrondi à 500 Hz.
+    const double f0 = std::max(Resonator::kMinFrequencyHz, current_.resonator.frequencyHz);
+    return std::min(top, std::clamp(std::ceil(12.0 * f0 / 500.0) * 500.0, 1000.0, 4000.0));
+}
+
 double ResponseScreen::topFor() const noexcept {
-    const double fHigh = std::min(16000.0, 0.45 * sampleRate_);
+    const double fLow = std::max(lowHz(), 1.0), fHigh = highHz();
     double peak = 0.0;
     for (int w = differ_ ? 0 : 1; w < 2; ++w)
         for (std::size_t k = 1; k < response_[w].size(); ++k) {
             const double f = static_cast<double>(k) * impulse_.binHz();
-            if (f >= kLowHz && f <= fHigh) peak = std::max(peak, static_cast<double>(response_[w][k]));
+            if (f >= fLow && f <= fHigh) peak = std::max(peak, static_cast<double>(response_[w][k]));
         }
-    return std::max(12.0, std::ceil((peak + kHeadroomDb) / 12.0) * 12.0);
+    const double major = majorDb(), headroom = linear() ? 2.0 : kHeadroomDb;
+    return std::max(major, std::ceil((peak + headroom) / major) * major);
+}
+
+double ResponseScreen::shownHighHz() const noexcept {
+    if (glide_ >= kGlideSeconds) return highTo_;
+    return highFrom_ + (highTo_ - highFrom_) * static_cast<double>(ease(glide_ / kGlideSeconds));
+}
+
+float ResponseScreen::shownBinDb(int which, std::size_t bin) const noexcept {
+    const float to = response_[which][bin];
+    if (glide_ >= kGlideSeconds) return to;
+    return responseFrom_[which][bin] + (to - responseFrom_[which][bin]) * ease(glide_ / kGlideSeconds);
 }
 
 double ResponseScreen::responseDb(int which, double hz) const noexcept {
@@ -234,7 +259,7 @@ bool ResponseScreen::update(const ShadowChain& chain, const LiveBand& band, doub
     // La courbe : remesurée quand un réglage du module a changé, au plus quinze fois par seconde (tout de suite la
     // première fois, et figé). Elle glisse de ce qu'elle montrait vers la nouvelle mesure, l'échelle avec elle.
     if ((dirty_[0] || dirty_[1]) && (!hasResponse_ || frozen || sinceResponse_ >= kResponseEverySeconds)) {
-        const double top = shownTopDb();
+        const double top = shownTopDb(), high = shownHighHz();
         if (hasResponse_)
             for (int w = 0; w < 2; ++w)
                 for (std::size_t k = 0; k < response_[w].size(); ++k) {
@@ -244,12 +269,15 @@ bool ResponseScreen::update(const ShadowChain& chain, const LiveBand& band, doub
         for (int w = 0; w < 2; ++w)
             if (dirty_[w]) computeResponse(w);
         topTo_ = topFor();
+        highTo_ = highHz();
         if (!hasResponse_ || frozen) {
             for (int w = 0; w < 2; ++w) responseFrom_[w] = response_[w];
             topFrom_ = topTo_;
+            highFrom_ = highTo_;
             glide_ = kGlideSeconds;
         } else {
             topFrom_ = top;
+            highFrom_ = high;
             glide_ = 0.0;
         }
         hasResponse_ = true;
@@ -319,15 +347,23 @@ void ResponseScreen::draw(Canvas& c, Rect area, const Labels& labels) const {
     const float left = area.x, right = area.x + area.w;
     const float top = area.y + 30.0f, bottom = area.y + area.h - 24.0f;
     if (bottom - top < 40.0f || right - left < 120.0f) return;
-    const double fLow = kLowHz, fHigh = std::min(16000.0, 0.45 * sampleRate_);
-    const double octaves = std::log(fHigh / fLow);
+    // Fréquences : en octaves pour les filtres, linéaires pour le résonateur.
+    const bool lin = linear();
+    const double fLow = lowHz(), fHigh = shownHighHz();
+    const double octaves = lin ? 1.0 : std::log(fHigh / fLow);
     const auto X = [&](double f) {
-        return left + static_cast<float>(std::log(std::clamp(f, fLow, fHigh) / fLow) / octaves) * (right - left);
+        const double g = std::clamp(f, fLow, fHigh);
+        const double u = lin ? (g - fLow) / (fHigh - fLow) : std::log(g / fLow) / octaves;
+        return left + static_cast<float>(u) * (right - left);
     };
-    const auto F = [&](float x) { return fLow * std::exp(static_cast<double>((x - left) / (right - left)) * octaves); };
-    const double topDb = shownTopDb(), floorDb = topDb - kSpanDb;
+    const auto F = [&](float x) {
+        const double u = static_cast<double>((x - left) / (right - left));
+        return lin ? fLow + u * (fHigh - fLow) : fLow * std::exp(u * octaves);
+    };
+    const double span = spanDb(), major = majorDb();
+    const double topDb = shownTopDb(), floorDb = topDb - span;
     const auto Y = [&](double db) {
-        return bottom - static_cast<float>((std::clamp(db, floorDb, topDb) - floorDb) / kSpanDb) * (bottom - top);
+        return bottom - static_cast<float>((std::clamp(db, floorDb, topDb) - floorDb) / span) * (bottom - top);
     };
 
     // Le réglage expliqué : ce qu'il touche ressort, le reste s'estompe.
@@ -339,19 +375,20 @@ void ResponseScreen::draw(Canvas& c, Rect area, const Labels& labels) const {
         return (lit & element) != 0u ? 1.0f + 0.8f * emphasis : 1.0f - 0.65f * emphasis;
     };
 
-    // Échelle : une ligne toutes les 12 dB, 0 dB (la voix telle quelle) marquée ; noms à droite (une ligne sur deux si
-    // la place manque), posés après les courbes.
+    // Échelle : une ligne toutes les 12 dB (6 pour le résonateur), 0 dB (la voix telle quelle) marquée ; noms à droite
+    // (une ligne sur deux si la place manque), posés après les courbes.
     std::vector<std::pair<float, std::string>> ticks;
-    const int named = (bottom - top) / 4.0f >= 20.0f ? 12 : 24;
-    for (int db = static_cast<int>(std::floor(topDb / 12.0)) * 12; db > floorDb + 1e-6; db -= 12) {
+    const int step = static_cast<int>(major);
+    const int named = (bottom - top) / static_cast<float>(span / major) >= 20.0f ? step : 2 * step;
+    for (int db = static_cast<int>(std::floor(topDb / major)) * step; db > floorDb + 1e-6; db -= step) {
         const float y = std::round(Y(db)) + 0.5f;
         if (y < top + 4.0f) continue;
         c.line({left, y}, {right, y}, db == 0 ? shade(kSeparator, 0.55f, dimmed) : shade(kGrid, 1.0f, dimmed), 1.0f);
         if (db % named == 0) ticks.emplace_back(y, dbLabel(db, labels.db, true));
     }
-    // Zones du spectre : séparées par un trait, nommées en haut ; fréquences repères dessous.
+    // Zones du spectre (filtres) : séparées par un trait, nommées en haut ; fréquences repères dessous.
     std::vector<std::pair<float, float>> regions;
-    for (std::size_t r = 0; r < draw::kRegions; ++r) {
+    for (std::size_t r = 0; r < draw::kRegions && !lin; ++r) {
         const double lo = std::max(fLow, draw::kRegionEdges[r]), hi = std::min(fHigh, draw::kRegionEdges[r + 1]);
         if (hi <= lo) {
             regions.emplace_back(0.0f, 0.0f);
@@ -365,18 +402,38 @@ void ResponseScreen::draw(Canvas& c, Rect area, const Labels& labels) const {
         }
     }
     c.line({left, bottom + 0.5f}, {right, bottom + 0.5f}, shade(kLaneEdge, 1.0f, dimmed), 1.0f);
-    for (const double f : {100.0, 1000.0, 10000.0}) {
+    std::vector<double> marks;  // fréquences repères : 100 Hz, 1 kHz, 10 kHz ; tous les 500 Hz ou 1 kHz en linéaire
+    if (lin) {
+        const double every = fHigh > 2000.0 ? 1000.0 : 500.0;
+        for (double f = every; f < fHigh - 0.25 * every; f += every) marks.push_back(f);
+    } else {
+        marks = {100.0, 1000.0, 10000.0};
+    }
+    for (const double f : marks) {
         if (f <= fLow || f >= fHigh) continue;
         const float x = std::round(X(f)) + 0.5f;
         c.line({x, bottom + 1.0f}, {x, bottom + 5.0f}, shade(kSeparator, 1.0f, dimmed), 1.0f);
         c.text(x, bottom + 14.0f, hzLabel(f, labels.decimal).c_str(), shade(kInput, 0.7f, dimmed), Align::Center, TextStyle::Tiny);
     }
 
-    // Une colonne toutes les 3 px : les fréquences de la courbe et de la voix.
-    const int columns = std::max(2, static_cast<int>((right - left) / 3.0f));
+    // Une colonne toutes les 3 px (1,5 px en linéaire, où chaque pic doit rester) : les fréquences de la courbe et de
+    // la voix. En linéaire, la courbe prend le plus haut de sa colonne : les pics étroits ne disparaissent pas.
+    const int columns = std::max(2, static_cast<int>((right - left) / (lin ? 1.5f : 3.0f)));
     std::vector<double> lows(static_cast<std::size_t>(columns) + 1);
     for (int i = 0; i <= columns; ++i) lows[static_cast<std::size_t>(i)] = F(left + (right - left) * static_cast<float>(i) / static_cast<float>(columns));
-    const auto centerOf = [&](int i) { return std::sqrt(lows[static_cast<std::size_t>(i)] * lows[static_cast<std::size_t>(i) + 1]); };
+    const auto centerOf = [&](int i) {
+        const double a = lows[static_cast<std::size_t>(i)], b = lows[static_cast<std::size_t>(i) + 1];
+        return lin ? 0.5 * (a + b) : std::sqrt(a * b);
+    };
+    const auto curveAt = [&](int which, int i) {
+        if (!lin) return shownResponseDb(which, centerOf(i));
+        const auto k0 = static_cast<std::size_t>(lows[static_cast<std::size_t>(i)] / impulse_.binHz());
+        const auto k1 = static_cast<std::size_t>(lows[static_cast<std::size_t>(i) + 1] / impulse_.binHz());
+        double best = -1e9;
+        for (std::size_t k = k0; k <= std::max(k0, k1) && k < response_[which].size(); ++k)
+            best = std::max(best, static_cast<double>(shownBinDb(which, k)));
+        return best;
+    };
 
     c.clip(left, top - 2.0f, right - left, bottom - top + 3.0f);
     // La voix : ce qui entre (gris), et ce qui sort, la même passée dans la courbe (ambre). Même pente que l'échelle :
@@ -392,9 +449,9 @@ void ResponseScreen::draw(Canvas& c, Rect area, const Labels& labels) const {
             level[static_cast<std::size_t>(i)] = best;
             loudest = std::max(loudest, best);
         }
-        const double base = loudest - kVoiceShare * kSpanDb;
+        const double base = loudest - kVoiceShare * span;
         const auto yVoice = [&](double db) {
-            return bottom - static_cast<float>(std::clamp((db - base) / kSpanDb, 0.0, 1.0)) * (bottom - top);
+            return bottom - static_cast<float>(std::clamp((db - base) / span, 0.0, 1.0)) * (bottom - top);
         };
         std::vector<Point> in, out;
         for (int i = 0; i < columns; ++i) {
@@ -421,10 +478,25 @@ void ResponseScreen::draw(Canvas& c, Rect area, const Labels& labels) const {
     const auto cutoffs = [&](const EngineParams& p) {
         std::vector<std::pair<double, unsigned>> f;
         if (kind_ == Kind::LowCut) f.emplace_back(p.filter.frequencyHz, kLow);
-        else f = {{p.bandFilter.lowHz, kLow}, {p.bandFilter.highHz, kHigh}};
+        else if (kind_ == Kind::Band) f = {{p.bandFilter.lowHz, kLow}, {p.bandFilter.highHz, kHigh}};
         return f;
     };
     const auto now = cutoffs(current_);
+    std::string fundamental;
+    float fundamentalX = 0.0f;
+    if (kind_ == Kind::Resonator) {
+        // Les harmoniques réglées, en haut du plan : la fondamentale plus longue (et nommée), les autres plus courtes ;
+        // en harmoniques impaires, une sur deux.
+        const ResonatorParams& r = current_.resonator;
+        const double f0 = std::max(Resonator::kMinFrequencyHz, r.frequencyHz);
+        const float alpha = std::min(1.0f, 0.85f * weight(kLow));
+        for (int k = 1; f0 * k < fHigh; k += r.oddHarmonics ? 2 : 1) {
+            const float x = std::round(X(f0 * k)) + 0.5f;
+            c.line({x, top}, {x, top + (k == 1 ? 12.0f : 7.0f)}, shade(kTuned, k == 1 ? alpha : 0.6f * alpha, dimmed), k == 1 ? 2.0f : 1.5f);
+        }
+        fundamental = hzLabel(f0, labels.decimal);
+        fundamentalX = X(f0);
+    }
     if (differ_) {
         const auto was = cutoffs(initial_);
         for (std::size_t i = 0; i < was.size(); ++i) {
@@ -444,8 +516,8 @@ void ResponseScreen::draw(Canvas& c, Rect area, const Labels& labels) const {
     std::vector<Point> current, preset;
     for (int i = 0; i < columns; ++i) {
         const float x = i == 0 ? left : (i == columns - 1 ? right : X(centerOf(i)));
-        current.push_back({x, Y(shownResponseDb(1, centerOf(i)))});
-        if (differ_) preset.push_back({x, Y(shownResponseDb(0, centerOf(i)))});
+        current.push_back({x, Y(curveAt(1, i))});
+        if (differ_) preset.push_back({x, Y(curveAt(0, i))});
     }
     if (preset.size() >= 2) c.polyline(preset.data(), preset.size(), shade(kOutput, 0.5f, dimmed), 1.4f, true);
     glowing(c, current, kOutput, 2.0f, 6.0f, std::min(1.0f, weight(kCurve)), dimmed);
@@ -473,6 +545,11 @@ void ResponseScreen::draw(Canvas& c, Rect area, const Labels& labels) const {
         const float w = c.textWidth(labels.regions[r].c_str(), TextStyle::Tiny) + 10.0f;
         if (w > x1 - x0 - 8.0f) continue;
         tickLabel(c, std::round(0.5f * (x0 + x1) - 0.5f * w), top + 10.0f, labels.regions[r], false, dimmed);
+    }
+    if (!fundamental.empty()) {
+        const float w = c.textWidth(fundamental.c_str(), TextStyle::Tiny) + 10.0f;
+        const bool fits = fundamentalX + 6.0f + w <= right - 6.0f;
+        tickLabel(c, fits ? fundamentalX + 6.0f : fundamentalX - 6.0f, top + 7.0f, fundamental, !fits, dimmed);
     }
     std::vector<std::pair<const std::string*, Color>> parts;
     if (hasInput_) parts.push_back({&labels.input, kInput});

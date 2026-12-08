@@ -18,6 +18,7 @@
 #include "kbve/viz/ResponseScreen.h"
 #include "kbve/viz/RingScope.h"
 #include "kbve/viz/ShadowChain.h"
+#include "kbve/viz/ShapeScreen.h"
 
 namespace kbve::vst3 {
 
@@ -38,9 +39,11 @@ class Controller;
 ///   par la chaîne d'ombre (ShadowChain.h, recalculs dans un fil de travail), et en mode avancé la forme de la porteuse
 ///   sur une période ; pour la hauteur, la hauteur de la voix qui entre et celle qu'il produit, sur le temps de la
 ///   bande (PitchScreen.h) ; pour le compresseur et le de-esser, ce qu'ils reçoivent et ce qu'ils rendent, et le gain
-///   qu'ils appliquent, sur le temps de la bande (DynamicsScreen.h, par la chaîne d'ombre) ; pour le coupe-bas et le
-///   filtre de bande, leur courbe en fréquence posée sur la voix qui entre et sur ce qu'ils en font
-///   (ResponseScreen.h). Après un geste, une phrase posée sur la bande dit ce que fait le réglage. Les autres modules
+///   qu'ils appliquent, sur le temps de la bande (DynamicsScreen.h, par la chaîne d'ombre) ; pour le coupe-bas, le
+///   filtre de bande et le résonateur, leur courbe en fréquence posée sur la voix qui entre et sur ce qu'ils en font
+///   (ResponseScreen.h) ; pour la saturation et le bitcrusher, leur courbe de transfert sur les valeurs de la voix, et un
+///   extrait de la voix avant et après eux (ShapeScreen.h). Après un geste, une phrase posée sur la bande dit ce que
+///   fait le réglage. Les autres modules
 ///   ont une composition générique (réglages principaux, puis avancés), et le bas de leur écran est « à concevoir »
 ///   jusqu'à leur lot du jalon 5.
 /// - Pied : latence exacte, charge du processeur.
@@ -142,15 +145,23 @@ private:
     bool pitchShown() const;
     /// Le compresseur ou le de-esser est ouvert : leur écran se sert de la chaîne d'ombre.
     bool dynamicsShown() const;
-    /// Le coupe-bas ou le filtre de bande est ouvert : leur écran se sert de la chaîne d'ombre.
+    /// Le coupe-bas, le filtre de bande ou le résonateur est ouvert : leur écran se sert de la chaîne d'ombre.
     bool responseShown() const;
-    /// La phrase qui explique un geste sur le réglage `id` (compresseur, de-esser, coupe-bas, filtre de bande), avec sa
-    /// valeur ; vide sans geste.
+    /// La saturation ou le bitcrusher est ouvert : leur écran se sert de la chaîne d'ombre.
+    bool shapeShown() const;
+    /// L'écran ouvert se sert de la chaîne d'ombre.
+    bool shadowShown() const;
+    /// La phrase qui explique un geste sur le réglage `id` (modules qui ont leur écran), avec sa valeur ; vide sans
+    /// geste.
     std::string explanation(const std::string& id) const;
     /// Mesures du compresseur ou du de-esser, pour l'en-tête de l'écran : « nom valeur ».
     std::vector<std::string> dynamicsMetrics() const;
-    /// Celles du coupe-bas ou du filtre de bande : coupure ou bande, puis ce qu'ils font à la voix, par zone.
+    /// Celles du coupe-bas ou du filtre de bande (coupure ou bande, puis ce qu'ils font à la voix, par zone), ou du
+    /// résonateur (fréquence, harmoniques, durée de résonance).
     std::vector<std::string> responseMetrics() const;
+    /// Celles de la saturation (intensité, part de la voix dans la courbe) ou du bitcrusher (résolution, échantillonnage,
+    /// niveaux que la voix parcourt).
+    std::vector<std::string> shapeMetrics() const;
 
     Controller& controller_;
     kbve::Language language_;
@@ -194,7 +205,10 @@ private:
     std::string compressorKind_, compressorWaitingBody_, deEsserKind_, deEsserWaitingBody_, deEsserFrom_;
     std::string gapLabel_, meanGainLabel_, maxReductionLabel_, reducedLabel_;
     kbve::viz::DynamicsScreen::Labels dynamicsLabels_;
-    std::string lowCutKind_, bandKind_, cutoffLabel_, bandLabel_;
+    std::string lowCutKind_, bandKind_, resonatorKind_, cutoffLabel_, bandLabel_;
+    std::string frequencyLabel_, harmonicsLabel_, oddLabel_, allLabel_, ringingLabel_;
+    std::string saturatorKind_, bitcrusherKind_, driveLabel_, inCurveLabel_, resolutionLabel_, rateLabel_, levelsPattern_;
+    kbve::viz::ShapeScreen::Labels shapeLabels_;
     std::array<std::string, 4> regionNames_;  ///< graves, médiums, présence, aigus (mesures de l'en-tête)
     kbve::viz::ResponseScreen::Labels responseLabels_;
     std::string liveLabel_, frozenTag_, waiting_;
@@ -208,7 +222,8 @@ private:
     kbve::viz::LiveBand band_;  ///< la voix reçue, en direct (silences compris)
     kbve::viz::PitchScreen pitch_;  ///< sa hauteur, mesurée au fil du son
     kbve::viz::DynamicsScreen dynamics_;  ///< compresseur ou de-esser, lu sur la chaîne d'ombre
-    kbve::viz::ResponseScreen response_;  ///< coupe-bas ou filtre de bande, leur courbe et la voix qui entre
+    kbve::viz::ResponseScreen response_;  ///< coupe-bas, filtre de bande ou résonateur, leur courbe et la voix qui entre
+    kbve::viz::ShapeScreen shape_;  ///< saturation ou bitcrusher, leur courbe de transfert et un extrait de la voix
     std::deque<kbve::LoadFrame> loads_;  ///< blocs de la dernière seconde
     double loadSeconds_ = 0.0, loadFrames_ = 0.0, cpuShownAt_ = -1.0, clock_ = 0.0;
 

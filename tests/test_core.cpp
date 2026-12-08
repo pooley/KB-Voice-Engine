@@ -1440,12 +1440,14 @@ void testLocaleFiles() {
     CHECK(everyModule);
     // Fenêtre du plugin : un libellé court par réglage (sous les potards), la phrase de chaque module (en-tête du
     // panneau, bulle d'un module de la chaîne) et son écran à venir ; ceux du modulateur en anneau, de la hauteur, du
-    // compresseur, du de-esser, du coupe-bas et du filtre de bande sont faits.
+    // compresseur, du de-esser, du coupe-bas, du filtre de bande, du résonateur, de la saturation et du bitcrusher sont
+    // faits.
     for (const kbve::Parameter& p : kbve::parameters())
         if (kbve::moduleNameOfToggle(p.id) == nullptr) CHECK(has(std::string(p.id) + ".Short"));
     for (const kbve::ModuleInfo& m : kbve::kModules) {
         bool designed = false;
-        for (const char* id : {"ringmod", "pitch", "compressor", "deesser", "filter", "band"}) designed = designed || std::strcmp(m.id, id) == 0;
+        for (const char* id : {"ringmod", "pitch", "compressor", "deesser", "filter", "band", "resonator", "saturator", "bitcrusher"})
+            designed = designed || std::strcmp(m.id, id) == 0;
         CHECK(has(std::string("Module.Desc.") + m.id) && has(std::string("Module.Todo.") + m.id) != designed);
     }
     for (const char* key : {"RingMod.Screen.Kind", "RingMod.Screen.Voice", "RingMod.Screen.Carrier", "RingMod.Screen.Right", "RingMod.Screen.Result",
@@ -1457,7 +1459,13 @@ void testLocaleFiles() {
                             "Chain.Metric.Threshold", "Chain.GainLane", "LowCut.Screen.Kind", "Band.Screen.Kind", "Chain.Metric.Cutoff",
                             "Chain.Metric.Band", "Viz.Explain.LowCut.On", "Viz.Explain.LowCut.Off", "Viz.Explain.Band.Steep",
                             "Viz.Explain.Band.SteepOff", "Viz.Explain.Band.PeakIdle", "Viz.Explain.Band.ShelfIdle", "Viz.Explain.Band.On",
-                            "Viz.Explain.Band.Off", "Spectrum.Region.0", "Spectrum.Region.1", "Spectrum.Region.2", "Spectrum.Region.3"})
+                            "Viz.Explain.Band.Off", "Spectrum.Region.0", "Spectrum.Region.1", "Spectrum.Region.2", "Spectrum.Region.3",
+                            "Resonator.Screen.Kind", "Saturator.Screen.Kind", "Bitcrusher.Screen.Kind", "Chain.Metric.Frequency",
+                            "Chain.Metric.Harmonics", "Chain.Metric.Odd", "Chain.Metric.All", "Chain.Metric.Ringing", "Chain.Metric.Drive",
+                            "Chain.Metric.InCurve", "Chain.Metric.Resolution", "Chain.Metric.Rate", "Chain.NoEffect", "Chain.InputAxis",
+                            "Chain.OutputAxis", "Viz.Explain.Res.OddOn", "Viz.Explain.Res.OddOff", "Viz.Explain.Res.On",
+                            "Viz.Explain.Res.Off", "Viz.Explain.Sat.On", "Viz.Explain.Sat.Off", "Viz.Explain.Crush.On",
+                            "Viz.Explain.Crush.Off"})
         CHECK(has(key));
     // Modèles à remplir : autant de « %s » dans chaque langue.
     for (const char* key : {"Ui.Retouch.One", "Ui.Retouch.Many", "Ui.Hidden.One", "Ui.Hidden.Many", "Ui.Retouches.Help", "Ui.RetouchLine",
@@ -1467,7 +1475,10 @@ void testLocaleFiles() {
                             "Viz.Explain.Comp.Makeup", "Viz.Explain.DeEsser.Frequency", "Viz.Explain.DeEsser.Threshold",
                             "Viz.Explain.DeEsser.Range", "Viz.Explain.LowCut.Frequency", "Viz.Explain.Band.Low", "Viz.Explain.Band.High",
                             "Viz.Explain.Band.PeakHz", "Viz.Explain.Band.PeakDb", "Viz.Explain.Band.PeakQ", "Viz.Explain.Band.ShelfHz",
-                            "Viz.Explain.Band.ShelfDb", "Viz.Explain.Band.Mix", "Viz.Explain.Band.Output"}) {
+                            "Viz.Explain.Band.ShelfDb", "Viz.Explain.Band.Mix", "Viz.Explain.Band.Output", "Viz.Explain.Res.Frequency",
+                            "Viz.Explain.Res.Feedback", "Viz.Explain.Res.Dry", "Viz.Explain.Res.Wet", "Viz.Explain.Sat.Drive",
+                            "Viz.Explain.Sat.Asymmetry", "Viz.Explain.Sat.Mix", "Viz.Explain.Sat.Output", "Viz.Explain.Crush.Rate",
+                            "Viz.Explain.Crush.Bits", "Viz.Explain.Crush.Mix", "Bitcrusher.Screen.Levels"}) {
         const auto holes = [](const std::string& s) {
             int n = 0;
             for (std::size_t at = s.find("%s"); at != std::string::npos; at = s.find("%s", at + 2)) ++n;

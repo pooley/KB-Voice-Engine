@@ -120,11 +120,15 @@ et la voix produite : la correction du moteur rejouée sur cette mesure par le 
 compresseur et du de-esser (`DynamicsScreen.h`) écrivent, au même temps, le niveau de ce qui entre dans le module et de
 ce qui en sort, et le gain appliqué, lus dans la chaîne d'ombre et recalés sur la bande (`ShadowChain::stageLatency`,
 d'après `Engine::latencyThrough`) ; pour le de-esser, sur la bande des sifflantes (`DeEsser::designDetector`). Ceux
-du coupe-bas et du filtre de bande (`ResponseScreen.h`) tracent la courbe du module, mesurée en passant une impulsion
-dans un moteur où il est seul allumé (le moteur de l'écran est gardé et remis à zéro : même courbe qu'un moteur neuf),
-sur le spectre moyen de la voix qui entre dans le module pendant le passage que montre la bande. Les gestes de ces
-écrans (un seul réglage du module qui change) sont reconnus par `Gesture.h`. Un écran qui vient de s'ouvrir attend que
-la chaîne d'ombre ait rempli les étages qu'il lit (`ShadowChain::filled`) : en attendant, ils se lisent nuls.
+du coupe-bas, du filtre de bande et du résonateur (`ResponseScreen.h`) tracent la courbe du module, mesurée en passant
+une impulsion dans un moteur où il est seul allumé (le moteur de l'écran est gardé et remis à zéro : même courbe qu'un
+moteur neuf), sur le spectre moyen de la voix qui entre dans le module pendant le passage que montre la bande. Ceux
+de la saturation et du bitcrusher (`ShapeScreen.h`) tracent la courbe de transfert du module (`Saturator::transfer`,
+le pas de `Bitcrusher::quantizationStep`) sur la répartition des valeurs de la voix qui entre, et un extrait lu dans
+la chaîne d'ombre à l'entrée et à la sortie du module, au même moment de la voix (latence du module retirée). Les
+gestes de ces écrans (un seul réglage du module qui change) sont reconnus par `Gesture.h`. Un écran qui vient de
+s'ouvrir attend que la chaîne d'ombre ait rempli les étages qu'il lit (`ShadowChain::filled`) : en attendant, ils se
+lisent nuls.
 
 Quand une vue dessine une formule d'un module (la courbe de la saturation, la porteuse du modulateur en anneau, les
 niveaux du bitcrusher, la durée des résonances, le temps de l'écho, la bande des sifflantes du de-esser), elle appelle
@@ -155,7 +159,9 @@ l'interface. Le résultat est le même, au bit près, que s'ils étaient faits s
     mesure que le module du moteur, échelle, glissade, trace du preset ; ceux du compresseur et du de-esser : entrée
     recalée sur la bande tranche par tranche, voix compressée, sifflantes baissées, geste expliqué ; ceux du coupe-bas
     et du filtre de bande : courbe égale à celle d'un moteur neuf, effet par zone, module coupé ou sans dosage à plat ;
-    la chaîne d'ombre réduite à quelques étages, au bit près, remplis seulement après le recalcul) ;
+    celui du résonateur : pics sur les harmoniques, impaires seules ; ceux de la saturation et du bitcrusher : courbe
+    du module, extrait lu dans la chaîne au même moment de la voix, marches sur les niveaux, remplacé en fondu par de
+    la voix nouvelle seulement ; la chaîne d'ombre réduite à quelques étages, au bit près, remplis seulement après le recalcul) ;
   - les commandes (gestes de la souris et du clavier, focus, bulles d'aide, rien à redessiner au repos) ;
   - le moteur des matières (aires exactes, ombres, dégradés, grain conforme à celui du navigateur).
 - **Empreintes du son** : `tests/golden_presets.inc` garde une empreinte de la sortie des 30 presets d'usine, à

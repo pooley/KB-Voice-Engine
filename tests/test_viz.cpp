@@ -24,7 +24,11 @@
 //   compression classique, seuil et trace du preset ; geste expliqué qui s'efface ; sifflantes baissées ; rien de
 //   redessiné au repos) ; ceux du coupe-bas et du filtre de bande (courbe du moteur, égale à celle d'un moteur neuf
 //   après d'autres réglages ; voix qui entre et ce que la courbe en fait par zone ; geste expliqué, glissade, trace du
-//   preset ; module coupé ou sans dosage : courbe plate ; étages remplis seulement après le recalcul).
+//   preset ; module coupé ou sans dosage : courbe plate ; étages remplis seulement après le recalcul) ; celui du
+//   résonateur (pics sur les harmoniques, impaires seules, axe linéaire) ; ceux de la saturation et du bitcrusher
+//   (courbe du module ; seuil d'arrondi et part de la voix au-delà ; extrait lu dans la chaîne au même moment de la
+//   voix, calé sur un passage par zéro, relu après un recalcul, remplacé en fondu seulement par de la voix nouvelle ;
+//   marches sur les niveaux ; rien de redessiné au repos ; figé).
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -34,11 +38,13 @@
 #include <string>
 #include <vector>
 
+#include "kbve/Bitcrusher.h"
 #include "kbve/Engine.h"
 #include "kbve/Modules.h"
 #include "kbve/Parameters.h"
 #include "kbve/Presets.h"
 #include "kbve/RingModulator.h"
+#include "kbve/Saturator.h"
 #include "kbve/Telemetry.h"
 #include "kbve/viz/Chrome.h"
 #include "kbve/viz/Controls.h"
@@ -56,6 +62,7 @@
 #include "kbve/viz/ResponseScreen.h"
 #include "kbve/viz/RingScope.h"
 #include "kbve/viz/ShadowChain.h"
+#include "kbve/viz/ShapeScreen.h"
 #include "kbve/viz/Spectrum.h"
 #include "kbve/viz/SpectrumView.h"
 
@@ -2581,6 +2588,241 @@ void testResponseScreen() {
     std::printf("   (courbe d'un filtre : %.1f ms pour un réglage retouché)\n", ms);
 }
 
+/// Pousse `samples` dans la chaîne d'ombre et la bande, par paquets de 1000.
+void feed(kbve::viz::ShadowChain& chain, kbve::viz::LiveBand& band, const std::vector<float>& samples) {
+    for (std::size_t at = 0; at < samples.size(); at += 1000) {
+        const std::size_t n = std::min<std::size_t>(1000, samples.size() - at);
+        chain.push(samples.data() + at, n);
+        band.push(samples.data() + at, n, chain.pushed());
+    }
+}
+
+void testResonatorScreen() {
+    using kbve::viz::LiveBand;
+    using kbve::viz::ResponseScreen;
+    using kbve::viz::ShadowChain;
+    // Le résonateur à 200 Hz, toutes les harmoniques : l'écran des filtres, sur un axe linéaire. Son entrée seule.
+    ResponseScreen screen;
+    screen.prepare(kRate);
+    screen.setKind(ResponseScreen::Kind::Resonator);
+    CHECK(screen.stages() == ShadowChain::stageBit(kbve::stageOf("resonator") - 1));
+    kbve::EngineParams params = kbve::presets::klubbotOriginal();
+    params.pitchEnabled = false;
+    params.resonatorEnabled = true;
+    params.resonator.frequencyHz = 200.0;
+    params.resonator.oddHarmonics = false;
+    params.resonator.feedback = 0.8;
+    params.resonator.dry = 0.5;
+    params.resonator.wet = 0.5;
+    screen.setSettings(params, params);
+    ShadowChain chain;
+    chain.prepare(kRate, 2.0 * LiveBand::kSweepSeconds + 1.0);
+    chain.setStages(screen.stages());
+    chain.setActive(true);
+    chain.setSettings(params, params);
+    chain.update(1.0);
+    LiveBand band;
+    band.prepare(kRate);
+    feed(chain, band, voice(static_cast<int>(3.0 * kRate)));
+    for (int k = 0; k < 90; ++k) band.update(1.0 / 30.0, false);
+    CHECK(screen.update(chain, band, 0.0, true) && screen.hasVoice());
+
+    // Un pic sur chaque multiple de 200 Hz, un creux entre deux ; l'axe monte à une douzaine d'harmoniques.
+    bool peaks = true;
+    for (int k = 1; k <= 8; ++k) peaks = peaks && screen.responseDb(1, 200.0 * k) > screen.responseDb(1, 200.0 * k + 100.0) + 6.0;
+    CHECK(peaks && screen.highHz() == 2500.0);
+    const kbve::viz::Rect area{10.0f, 100.0f, 600.0f, 300.0f};
+    ResponseScreen::Labels labels;
+    labels.decimal = ',';
+    RecordingCanvas canvas(800.0f, 500.0f);
+    screen.draw(canvas, area, labels);
+    CHECK(canvas.finite && canvas.overflows == 0 && canvas.drew("200\xC2\xA0Hz") && canvas.drew("1\xC2\xA0kHz") && canvas.drew("2\xC2\xA0kHz") &&
+          !canvas.drew("LOWS") && canvas.drew("INPUT"));
+
+    // Harmoniques impaires seulement : un pic sur deux. Un geste, expliqué ; la courbe est celle d'un moteur neuf.
+    kbve::EngineParams odd = params;
+    odd.resonator.oddHarmonics = true;
+    screen.setSettings(odd, params);
+    CHECK(screen.focus() == "resonator.odd" && screen.settingsDiffer() && screen.update(chain, band, 0.0, true));
+    CHECK(screen.responseDb(1, 600.0) > screen.responseDb(1, 400.0) + 6.0 && screen.responseDb(1, 1000.0) > screen.responseDb(1, 800.0) + 6.0);
+    bool same = true;
+    for (const std::size_t bin : {std::size_t{74}, std::size_t{149}, std::size_t{223}, std::size_t{500}, std::size_t{1200}}) {
+        const double hz = static_cast<double>(bin) * kRate / 16384.0;
+        same = same && std::fabs(screen.responseDb(1, hz) - freshResponseDb(odd, "resonator", bin)) < 1e-4 &&
+               std::fabs(screen.responseDb(0, hz) - freshResponseDb(params, "resonator", bin)) < 1e-4;
+    }
+    CHECK(same);
+
+    // Coupé : plat.
+    kbve::EngineParams off = odd;
+    off.resonatorEnabled = false;
+    screen.setSettings(off, params);
+    screen.update(chain, band, 0.0, true);
+    CHECK(std::fabs(screen.responseDb(1, 600.0)) < 0.05 && std::fabs(screen.responseDb(1, 400.0)) < 0.05);
+}
+
+void testShapeScreen() {
+    using kbve::viz::LiveBand;
+    using kbve::viz::ShadowChain;
+    using kbve::viz::ShapeScreen;
+    // La courbe de chaque module : sa formule même ; coupé, la diagonale.
+    kbve::EngineParams params = kbve::presets::klubbotOriginal();
+    params.pitchEnabled = false;
+    params.saturatorEnabled = true;
+    params.saturator = kbve::SaturatorParams{};  // 12 dB, symétrique, dosage plein
+    params.bitcrusherEnabled = true;
+    params.bitcrusher = kbve::BitcrusherParams{8000.0, 4.0, 0.5};
+    bool formula = true;
+    for (const double x : {-0.7, -0.2, 0.05, 0.3, 0.9}) {
+        formula = formula && ShapeScreen::shape(ShapeScreen::Kind::Saturator, params, x) == kbve::Saturator::transfer(params.saturator, x);
+        const double q = std::round(x / 0.125) * 0.125;  // 4 bits : un pas de 1/8
+        formula = formula && std::fabs(ShapeScreen::shape(ShapeScreen::Kind::Bitcrusher, params, x) - (0.5 * x + 0.5 * q)) < 1e-12;
+    }
+    kbve::EngineParams bypassed = params;
+    bypassed.saturatorEnabled = bypassed.bitcrusherEnabled = false;
+    CHECK(formula && ShapeScreen::shape(ShapeScreen::Kind::Saturator, bypassed, 0.3) == 0.3 &&
+          ShapeScreen::shape(ShapeScreen::Kind::Bitcrusher, bypassed, 0.3) == 0.3);
+
+    // La saturation : son entrée et sa sortie, remplies au premier recalcul.
+    const int sat = kbve::stageOf("saturator");
+    ShapeScreen screen;
+    screen.prepare(kRate);
+    screen.setKind(ShapeScreen::Kind::Saturator);
+    CHECK(screen.stages() == (ShadowChain::stageBit(sat - 1) | ShadowChain::stageBit(sat)));
+    ShadowChain chain;
+    chain.prepare(kRate, 2.0 * LiveBand::kSweepSeconds + 1.0);
+    chain.setStages(screen.stages());
+    chain.setActive(true);
+    chain.setSettings(params, params);
+    chain.update(1.0);
+    LiveBand band;
+    band.prepare(kRate);
+    screen.setSettings(params, params);
+    CHECK(screen.focus().empty() && !screen.settingsDiffer());
+    screen.update(chain, band, 1.0 / 30.0, false);
+    CHECK(!screen.hasVoice() && !screen.hasExtract());
+    const kbve::viz::Rect area{10.0f, 100.0f, 700.0f, 300.0f};
+    ShapeScreen::Labels labels;
+    labels.decimal = ',';
+    labels.inputAxis = "AXIS IN";
+    labels.outputAxis = "AXIS OUT";
+    RecordingCanvas waiting(800.0f, 500.0f);
+    screen.draw(waiting, area, labels);
+    CHECK(waiting.finite && waiting.drew("Waiting for the voice") && waiting.drew("NO EFFECT") && waiting.drew("AXIS IN") &&
+          waiting.drew("AXIS OUT") && waiting.drew("+1") && !waiting.drew("INPUT"));
+
+    feed(chain, band, voice(static_cast<int>(4.0 * kRate)));
+    chain.update(1.0 / 30.0);
+    for (int k = 0; k < 120; ++k) band.update(1.0 / 30.0, false);
+    CHECK(screen.update(chain, band, 1.0 / 30.0, false) && screen.hasVoice() && screen.hasExtract() && screen.opacity() < 1.0);
+    // L'étendue couvre la crête de la voix montrée, arrondie au dixième ; le seuil d'arrondi est là où la courbe s'écarte
+    // de 10 % de sa pente au repos ; une part de la voix le dépasse.
+    CHECK(screen.peak() > 0.05 && screen.range() >= screen.peak() && screen.range() - screen.peak() < 0.1 + 1e-9);
+    const double h = 1e-6;
+    const double slope = (kbve::Saturator::transfer(params.saturator, h) - kbve::Saturator::transfer(params.saturator, -h)) / (2.0 * h);
+    const double knee = screen.knee(1);
+    CHECK(std::fabs(kbve::Saturator::transfer(params.saturator, knee) / (slope * knee) - 0.9) < 1e-6 && std::fabs(screen.knee(-1) - knee) < 1e-9);
+    CHECK(screen.share() > 0.0 && screen.share() < 1.0 && screen.voiceLevels() == 0.0);
+
+    // L'extrait : 20 ms, l'entrée et la sortie du module lues dans la chaîne au même moment de la voix, calé sur un
+    // passage par zéro montant à 10 % du bord.
+    const std::size_t n = screen.extractSamples();
+    const long long at = screen.extractIndex();
+    const long long delay = chain.stageLatency(sat) - chain.stageLatency(sat - 1);
+    CHECK(n == static_cast<std::size_t>(std::lround(0.020 * kRate)) && at >= chain.oldest());
+    bool read = screen.extract(0).size() == n && screen.extract(1).size() == n && screen.extract(2).size() == n;
+    for (std::size_t i = 0; read && i < n; ++i) {
+        const long long k = at + static_cast<long long>(i);
+        read = screen.extract(0)[i] == chain.at(ShadowChain::Current, sat - 1, k) && screen.extract(1)[i] == chain.at(ShadowChain::Current, sat, k + delay) &&
+               screen.extract(2)[i] == chain.at(ShadowChain::Initial, sat, k + delay);
+    }
+    CHECK(read && screen.extract(0)[n / 10 - 1] < 0.0f && screen.extract(0)[n / 10] >= 0.0f);
+    long long from = 0, to = 0;
+    CHECK(screen.extractSpan(chain, from, to) && to - from == static_cast<long long>(n));
+
+    // Il apparaît en fondu, puis rien ne bouge : pas de voix nouvelle, il reste, même après kHoldSeconds.
+    CHECK(screen.update(chain, band, ShapeScreen::kFadeSeconds, false) && screen.opacity() == 1.0);
+    CHECK(!screen.update(chain, band, 1.0 / 30.0, false) && !screen.update(chain, band, ShapeScreen::kHoldSeconds + 1.0, false));
+    CHECK(screen.extractIndex() == at);
+    RecordingCanvas canvas(800.0f, 500.0f);
+    screen.draw(canvas, area, labels);
+    CHECK(canvas.finite && canvas.overflows == 0 && canvas.drew("INPUT") && canvas.drew("CURRENT SETTINGS") && !canvas.drew("PRESET") &&
+          canvas.drew("20\xC2\xA0ms") && canvas.drew("0") && !canvas.drew("Waiting for the voice"));
+
+    // Un seul réglage : un geste, expliqué ; la courbe glisse ; la chaîne recalcule et l'extrait est relu au même
+    // endroit (le preset en pointillés).
+    kbve::EngineParams hot = params;
+    hot.saturator.driveDb = 24.0;
+    screen.setSettings(hot, params);
+    CHECK(screen.focus() == "saturator.drive" && screen.emphasis() == 1.0 && screen.settingsDiffer());
+    chain.setSettings(hot, params);
+    chain.update(1.0);
+    CHECK(screen.update(chain, band, 1.0 / 30.0, false) && screen.update(chain, band, 1.0 / 30.0, false));  // en pleine glissade
+    bool reread = screen.extractIndex() == at;
+    for (std::size_t i = 0; reread && i < n; ++i)
+        reread = screen.extract(1)[i] == chain.at(ShadowChain::Current, sat, at + static_cast<long long>(i) + delay);
+    CHECK(reread && screen.knee(1) < knee);
+    RecordingCanvas moved(800.0f, 500.0f);
+    screen.draw(moved, area, labels);
+    CHECK(moved.finite && moved.drew("PRESET"));
+    screen.update(chain, band, ShapeScreen::kGlideSeconds + kbve::viz::Gesture::kExplainSeconds, false);
+    CHECK(screen.update(chain, band, 1.0, false) && screen.focus().empty() && !screen.update(chain, band, 1.0 / 30.0, false));
+
+    // De la voix nouvelle après kHoldSeconds : l'extrait s'efface, le suivant apparaît ailleurs.
+    feed(chain, band, voice(static_cast<int>(1.0 * kRate)));
+    chain.update(1.0 / 30.0);
+    for (int k = 0; k < 30; ++k) band.update(1.0 / 30.0, false);
+    CHECK(screen.update(chain, band, 1.0 / 30.0, false) && screen.opacity() < 1.0 && screen.extractIndex() == at);
+    for (int k = 0; k < 40; ++k) screen.update(chain, band, 1.0 / 30.0, false);
+    CHECK(screen.hasExtract() && screen.extractIndex() != at && screen.opacity() == 1.0);
+
+    // Figé : un extrait arrive tout de suite, sans fondu.
+    ShapeScreen frozen;
+    frozen.prepare(kRate);
+    frozen.setKind(ShapeScreen::Kind::Saturator);
+    frozen.setSettings(hot, params);
+    CHECK(frozen.update(chain, band, 0.0, true) && frozen.hasExtract() && frozen.opacity() == 1.0 && !frozen.update(chain, band, 1.0, true));
+
+    // Le bitcrusher, 4 bits, dosage plein : la sortie de l'extrait tombe sur les niveaux, et chaque valeur est tenue
+    // plusieurs échantillons (8 kHz).
+    const int crush = kbve::stageOf("bitcrusher");
+    kbve::EngineParams steps = params;
+    steps.bitcrusher.mix = 1.0;
+    ShapeScreen crusher;
+    crusher.prepare(kRate);
+    crusher.setKind(ShapeScreen::Kind::Bitcrusher);
+    CHECK(crusher.stages() == (ShadowChain::stageBit(crush - 1) | ShadowChain::stageBit(crush)));
+    crusher.setSettings(steps, steps);
+    chain.setStages(crusher.stages());
+    chain.setSettings(steps, steps);
+    chain.update(1.0);
+    CHECK(crusher.update(chain, band, 0.0, true) && crusher.hasVoice() && crusher.hasExtract());
+    const std::size_t m = crusher.extractSamples();
+    bool onLevels = m == static_cast<std::size_t>(std::lround(0.005 * kRate)) && crusher.extract(1).size() == m;
+    int changes = 0;
+    for (std::size_t i = 0; onLevels && i < m; ++i) {
+        const double v = crusher.extract(1)[i] / 0.125;
+        onLevels = std::fabs(v - std::round(v)) < 1e-4;
+        changes += i > 0 && crusher.extract(1)[i] != crusher.extract(1)[i - 1] ? 1 : 0;
+    }
+    CHECK(onLevels && changes <= static_cast<int>(m / 4));
+    CHECK(crusher.voiceLevels() >= 2.0 && crusher.voiceLevels() <= 2.0 * crusher.range() / 0.125 + 1.0 && crusher.share() == 0.0);
+    RecordingCanvas crushed(800.0f, 500.0f);
+    crusher.draw(crushed, area, labels);
+    CHECK(crushed.finite && crushed.overflows == 0 && crushed.drew("5\xC2\xA0ms") && crushed.drew("INPUT"));
+    kbve::EngineParams crushOff = steps;
+    crushOff.bitcrusherEnabled = false;
+    crusher.setSettings(crushOff, steps);
+    CHECK(crusher.focus() == "bitcrusher.enabled" && crusher.voiceLevels() == 0.0);
+
+    // Un long silence : la voix sort du passage montré ; l'extrait, lui, reste.
+    feed(chain, band, std::vector<float>(static_cast<std::size_t>(13.0 * kRate), 0.0f));
+    chain.update(1.0 / 30.0);
+    band.update(1.0, false);
+    crusher.update(chain, band, 1.0, false);
+    CHECK(!crusher.hasVoice() && crusher.hasExtract());
+}
+
 int main() {
     testIcons();
     testChrome();
@@ -2601,6 +2843,8 @@ int main() {
     testPitchScreen();
     testDynamicsScreen();
     testResponseScreen();
+    testResonatorScreen();
+    testShapeScreen();
     testSpectrum();
     testModuleViews();
     testPauseKeepsLastPhrase();

@@ -22,6 +22,7 @@ add_library(kbve_viz STATIC
   src/Raster.cpp
   src/ReverbView.cpp
   src/ResponseScreen.cpp
+  src/ShapeScreen.cpp
   src/ResponseView.cpp
   src/RingScope.cpp
   src/ScopeView.cpp

@@ -20,8 +20,13 @@ class Engine;
 
 namespace kbve::viz {
 
-/// L'écran du coupe-bas et celui du filtre de bande dans la fenêtre du plugin, sous la bande en direct (LiveBand) : ce
-/// que le filtre fait à chaque fréquence, posé sur la voix qui passe.
+/// L'écran du coupe-bas, celui du filtre de bande et celui du résonateur dans la fenêtre du plugin, sous la bande en
+/// direct (LiveBand) : ce que le module fait à chaque fréquence, posé sur la voix qui passe.
+///
+/// Résonateur : axe des fréquences linéaire (les harmoniques y sont régulièrement espacées), jusqu'à une douzaine de
+/// fois la fréquence réglée ; échelle plus serrée (6 dB par ligne, 30 dB en tout), les pics étant de quelques dB. Les
+/// harmoniques réglées sont repérées en vert en haut du plan, la fondamentale nommée : les pics de la courbe tombent
+/// dessus, et la voix (ses propres harmoniques, en silhouette) montre lesquelles elle fait sonner.
 ///
 /// - La courbe du module (ambre) : son gain à chaque fréquence, mesuré par le code même du moteur (une impulsion passée
 ///   dans le moteur, le module seul allumé), sur une échelle en dB graduée toutes les 12 dB ; 0 dB : la voix passe
@@ -40,7 +45,7 @@ namespace kbve::viz {
 /// Fil d'affichage uniquement.
 class ResponseScreen {
 public:
-    enum class Kind { LowCut, Band };
+    enum class Kind { LowCut, Band, Resonator };
 
     /// Noms écrits sur l'écran (traduits par l'hôte).
     struct Labels {
@@ -52,8 +57,8 @@ public:
     static constexpr double kGlideSeconds = 0.2;             ///< la courbe glisse vers sa nouvelle forme
     static constexpr double kResponseEverySeconds = 1.0 / 15.0;  ///< courbe remesurée au plus quinze fois par seconde
     static constexpr double kInputEverySeconds = 0.25;       ///< voix remesurée au plus quatre fois par seconde
-    static constexpr double kLowHz = 50.0;                   ///< bas de l'axe des fréquences
-    static constexpr double kSpanDb = 48.0;                  ///< hauteur de l'échelle
+    static constexpr double kLowHz = 50.0;                   ///< bas de l'axe des fréquences (filtres)
+    static constexpr double kSpanDb = 48.0;                  ///< hauteur de l'échelle (filtres ; résonateur : 30 dB)
     static constexpr double kNoticeableDb = 1.0;             ///< changement d'une zone qui compte
 
     ResponseScreen();
@@ -88,6 +93,9 @@ public:
     double regionGainDb(std::size_t region) const noexcept;
     /// Les zones qui changent d'au moins kNoticeableDb, les deux qui changent le plus d'abord : (zone, dB).
     std::vector<std::pair<std::size_t, double>> strongestRegions() const;
+    /// Haut de l'axe des fréquences (Hz) pour le réglage en cours : 16 kHz (au plus 0,45 fois la fréquence
+    /// d'échantillonnage) pour les filtres ; pour le résonateur, une douzaine de fois sa fréquence, de 1 à 4 kHz.
+    double highHz() const noexcept;
 
     void draw(Canvas& c, Rect area, const Labels& labels) const;
 
@@ -98,9 +106,16 @@ private:
         std::vector<float> power;
     };
 
-    const char* module() const noexcept { return kind_ == Kind::LowCut ? "filter" : "band"; }
-    int inputStage() const noexcept { return stage_; }
-    bool enabled(const EngineParams& p) const noexcept { return kind_ == Kind::LowCut ? p.filterEnabled : p.bandFilterEnabled; }
+    const char* module() const noexcept { return kind_ == Kind::LowCut ? "filter" : (kind_ == Kind::Band ? "band" : "resonator"); }
+    bool enabled(const EngineParams& p) const noexcept {
+        return kind_ == Kind::LowCut ? p.filterEnabled : (kind_ == Kind::Band ? p.bandFilterEnabled : p.resonatorEnabled);
+    }
+    bool linear() const noexcept { return kind_ == Kind::Resonator; }
+    double spanDb() const noexcept { return linear() ? 30.0 : kSpanDb; }
+    double majorDb() const noexcept { return linear() ? 6.0 : 12.0; }
+    double lowHz() const noexcept { return linear() ? 0.0 : kLowHz; }
+    double shownHighHz() const noexcept;
+    float shownBinDb(int which, std::size_t bin) const noexcept;
     void computeResponse(int which);
     /// Spectre moyen de la voix qui entre, sur le passage [begin, end) du flux ; vrai s'il a changé.
     bool computeInput(const ShadowChain& chain, long long begin, long long end, bool frozen);
@@ -124,6 +139,7 @@ private:
     double sinceResponse_ = 1e9;
     double glide_ = kGlideSeconds;
     double topFrom_ = 12.0, topTo_ = 12.0;
+    double highFrom_ = 16000.0, highTo_ = 16000.0;  ///< haut de l'axe des fréquences (il glisse avec la courbe)
 
     // La voix : fenêtres de la chaîne d'ombre (indices gardés / taille), analysées une fois.
     Spectrum voice_;

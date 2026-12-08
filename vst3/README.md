@@ -39,9 +39,8 @@ C'est celle de la maquette validée (`src/PluginWindow.h`) :
   réglages avancés et compte leurs retouches). En haut de l'écran de chaque module, une bande en direct montre la voix qui
   entre (voir plus bas). Le modulateur en anneau a la composition de la maquette (porteuse fixe ou qui suit la voix,
   dosage ; en avancé, la forme de la porteuse sur une période) et son écran, la voix réelle et sa porteuse puis le
-  résultat ; la hauteur, le compresseur, le de-esser, le coupe-bas et le filtre de bande ont leur écran (voir plus
-  bas). Les autres modules ont une composition générique (réglages principaux, puis avancés), et le bas de leur écran
-  est « à concevoir » jusqu'à leur lot du jalon 5 ;
+  résultat ; les autres modules ont une composition générique (réglages principaux, puis avancés) et leur écran (voir
+  plus bas), sauf l'écho et la réverbération, dont le bas de l'écran est « à concevoir » jusqu'à leur lot du jalon 5 ;
 - **pied** : latence exacte, charge du processeur (moyenne sur une seconde).
 
 Les largeurs suivent la maquette : sous 1000 px, plus de graduation sous les réglages rapides et une chaîne
@@ -99,6 +98,22 @@ spectre (graves, médiums, présence, aigus) sont nommées ; l'en-tête donne l
 change à la voix dans les deux zones qui bougent le plus. La chaîne d'ombre ne garde que l'entrée du module. Un réglage
 retouché fait glisser la courbe (la trace du preset apparaît en pointillés) et il est expliqué comme ailleurs ; la
 voix n'est réanalysée que si un module placé avant change.
+
+Le résonateur a le même écran, sur un axe des fréquences linéaire (ses harmoniques y sont régulièrement espacées)
+jusqu'à une douzaine de fois sa fréquence, et une échelle plus serrée (6 dB par ligne) : ses pics tombent sur les
+harmoniques réglées, repérées en vert en haut du plan (la fondamentale nommée), et la voix montre lesquelles elle fait
+sonner. L'en-tête donne la fréquence, les harmoniques (impaires ou toutes) et la durée de résonance.
+
+Les écrans de la saturation et du bitcrusher montrent ce que le module fait à chaque valeur de la voix. À gauche, sa
+courbe de transfert (l'entrée en abscisse, la sortie en ordonnée) sur l'étendue de la voix montrée, la diagonale
+« sans effet » et, en silhouette, la répartition des valeurs de la voix qui entre ; pour la saturation, le seuil
+d'arrondi de chaque côté, en vert ; pour le bitcrusher, son escalier exact et ses niveaux. À droite, un court extrait
+de la voix avant le module (gris) et après (ambre), lu dans la chaîne d'ombre : 20 ms pour la saturation (les crêtes
+arrondies, chaque courbe ramenée à la même hauteur), 5 ms pour le bitcrusher (les marches, à l'échelle de l'entrée).
+L'extrait est pris au passage le plus fort de la dernière seconde de voix, calé sur un passage par zéro montant, et
+repéré sur la bande ; il reste au moins 4 s, puis s'efface lentement et laisse la place au suivant si de la voix
+nouvelle est arrivée. Un réglage retouché le fait relire au même endroit. L'en-tête donne l'intensité et la part de la
+voix au-delà du seuil, ou la résolution, l'échantillonnage et le nombre de niveaux que la voix parcourt.
 
 Chaque commande agit sur le réglage de l'hôte, en un geste que l'hôte enregistre comme tel (automatisation comprise),
 et suit les changements venus de l'hôte ; « Rétablir » rend en un seul geste les valeurs du preset à tous les réglages

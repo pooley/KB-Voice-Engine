@@ -11,7 +11,9 @@
 #include "Programs.h"
 #include "Texts.h"
 #include "ViewTexts.h"
+#include "kbve/Bitcrusher.h"
 #include "kbve/Presets.h"
+#include "kbve/Resonator.h"
 #include "kbve/viz/Icons.h"
 #include "kbve/viz/Materials.h"
 
@@ -457,6 +459,29 @@ PluginWindow::PluginWindow(Controller& controller)
     responseLabels_.current = pitchLabels_.current;
     responseLabels_.preset = pitchLabels_.preset;
     responseLabels_.decimal = language_ == kbve::Language::French ? ',' : '.';
+
+    // Écran du résonateur (celui des filtres), écrans de la saturation et du bitcrusher.
+    resonatorKind_ = upper(get("Resonator.Screen.Kind", "Resonator \xC2\xB7 frequencies"));
+    frequencyLabel_ = get("Chain.Metric.Frequency", "Frequency");
+    harmonicsLabel_ = get("Chain.Metric.Harmonics", "Harmonics");
+    oddLabel_ = get("Chain.Metric.Odd", "odd");
+    allLabel_ = get("Chain.Metric.All", "all");
+    ringingLabel_ = get("Chain.Metric.Ringing", "Ringing");
+    saturatorKind_ = upper(get("Saturator.Screen.Kind", "Saturation \xC2\xB7 shape"));
+    bitcrusherKind_ = upper(get("Bitcrusher.Screen.Kind", "Bitcrusher \xC2\xB7 steps"));
+    driveLabel_ = get("Chain.Metric.Drive", "Drive");
+    inCurveLabel_ = get("Chain.Metric.InCurve", "In the curve");
+    resolutionLabel_ = get("Chain.Metric.Resolution", "Resolution");
+    rateLabel_ = get("Chain.Metric.Rate", "Sample rate");
+    levelsPattern_ = get("Bitcrusher.Screen.Levels", "Voice over %s levels");
+    shapeLabels_.input = pitchLabels_.input;
+    shapeLabels_.current = pitchLabels_.current;
+    shapeLabels_.preset = pitchLabels_.preset;
+    shapeLabels_.noEffect = upper(get("Chain.NoEffect", "no effect"));
+    shapeLabels_.inputAxis = upper(get("Chain.InputAxis", "Input"));
+    shapeLabels_.outputAxis = upper(get("Chain.OutputAxis", "Output"));
+    shapeLabels_.waiting = waiting_;
+    shapeLabels_.decimal = responseLabels_.decimal;
     shadow_.setBackground(true);  // les recalculs ne bloquent jamais l'interface
 
     values_ = controller_.model().values;
@@ -478,7 +503,16 @@ bool PluginWindow::dynamicsShown() const {
 }
 
 bool PluginWindow::responseShown() const {
-    return std::strcmp(selected().id, "filter") == 0 || std::strcmp(selected().id, "band") == 0;
+    const char* id = selected().id;
+    return std::strcmp(id, "filter") == 0 || std::strcmp(id, "band") == 0 || std::strcmp(id, "resonator") == 0;
+}
+
+bool PluginWindow::shapeShown() const {
+    return std::strcmp(selected().id, "saturator") == 0 || std::strcmp(selected().id, "bitcrusher") == 0;
+}
+
+bool PluginWindow::shadowShown() const {
+    return ringShown() || dynamicsShown() || responseShown() || shapeShown();
 }
 
 std::string PluginWindow::explanation(const std::string& id) const {
@@ -524,6 +558,21 @@ std::string PluginWindow::explanation(const std::string& id) const {
         {"band.shelfDb", "Viz.Explain.Band.ShelfDb", "Viz.Explain.Band.ShelfIdle", noShelf},
         {"band.mix", "Viz.Explain.Band.Mix", nullptr, nullptr},
         {"band.outputDb", "Viz.Explain.Band.Output", nullptr, nullptr},
+        {"resonator.enabled", "Viz.Explain.Res.On", "Viz.Explain.Res.Off", nullptr},
+        {"resonator.frequency", "Viz.Explain.Res.Frequency", nullptr, nullptr},
+        {"resonator.odd", "Viz.Explain.Res.OddOn", "Viz.Explain.Res.OddOff", nullptr},
+        {"resonator.feedback", "Viz.Explain.Res.Feedback", nullptr, nullptr},
+        {"resonator.dry", "Viz.Explain.Res.Dry", nullptr, nullptr},
+        {"resonator.wet", "Viz.Explain.Res.Wet", nullptr, nullptr},
+        {"saturator.enabled", "Viz.Explain.Sat.On", "Viz.Explain.Sat.Off", nullptr},
+        {"saturator.drive", "Viz.Explain.Sat.Drive", nullptr, nullptr},
+        {"saturator.asymmetry", "Viz.Explain.Sat.Asymmetry", nullptr, nullptr},
+        {"saturator.mix", "Viz.Explain.Sat.Mix", nullptr, nullptr},
+        {"saturator.outputDb", "Viz.Explain.Sat.Output", nullptr, nullptr},
+        {"bitcrusher.enabled", "Viz.Explain.Crush.On", "Viz.Explain.Crush.Off", nullptr},
+        {"bitcrusher.rate", "Viz.Explain.Crush.Rate", nullptr, nullptr},
+        {"bitcrusher.bits", "Viz.Explain.Crush.Bits", nullptr, nullptr},
+        {"bitcrusher.mix", "Viz.Explain.Crush.Mix", nullptr, nullptr},
     };
     const Texts& texts = Texts::instance();
     for (const Phrase& phrase : phrases) {
@@ -537,6 +586,16 @@ std::string PluginWindow::explanation(const std::string& id) const {
 
 std::vector<std::string> PluginWindow::responseMetrics() const {
     std::vector<std::string> out;
+    if (response_.kind() == v::ResponseScreen::Kind::Resonator) {
+        // Fréquence, harmoniques (impaires ou toutes), et combien de temps il résonne après la voix.
+        const kbve::ResonatorParams& r = values_.resonator;
+        if (const kbve::Parameter* f = kbve::findParameter("resonator.frequency")) out.push_back(frequencyLabel_ + " " + format(*f, r.frequencyHz));
+        out.push_back(harmonicsLabel_ + " " + (r.oddHarmonics ? oddLabel_ : allLabel_));
+        const double ring = kbve::Resonator::ringSeconds(r);
+        if (values_.resonatorEnabled && ring > 0.0)
+            out.push_back(ringingLabel_ + " " + (ring < 1.0 ? whole(1000.0 * ring, false) + "\xC2\xA0ms" : decimal(ring, 1, language_) + "\xC2\xA0s"));
+        return out;
+    }
     if (response_.kind() == v::ResponseScreen::Kind::LowCut) {
         if (const kbve::Parameter* f = kbve::findParameter("filter.frequency")) out.push_back(cutoffLabel_ + " " + format(*f, values_.filter.frequencyHz));
     } else {
@@ -546,6 +605,22 @@ std::vector<std::string> PluginWindow::responseMetrics() const {
             out.push_back(bandLabel_ + " " + format(*low, values_.bandFilter.lowHz) + " \xE2\x80\x93 " + format(*high, values_.bandFilter.highHz));
     }
     for (const auto& [region, db] : response_.strongestRegions()) out.push_back(regionNames_[region] + " " + wholeDb(db, true));
+    return out;
+}
+
+std::vector<std::string> PluginWindow::shapeMetrics() const {
+    // Saturation : intensité, part de la voix au-delà du seuil d'arrondi. Bitcrusher : résolution, échantillonnage,
+    // niveaux que la voix parcourt.
+    std::vector<std::string> out;
+    if (shape_.kind() == v::ShapeScreen::Kind::Saturator) {
+        if (const kbve::Parameter* drive = kbve::findParameter("saturator.drive")) out.push_back(driveLabel_ + " " + format(*drive, values_.saturator.driveDb));
+        if (shape_.hasVoice() && values_.saturatorEnabled)
+            out.push_back(inCurveLabel_ + " " + fill(ViewTexts::instance().pitch().percent, whole(100.0 * shape_.share(), false)));
+        return out;
+    }
+    if (const kbve::Parameter* bits = kbve::findParameter("bitcrusher.bits")) out.push_back(resolutionLabel_ + " " + format(*bits, values_.bitcrusher.bits));
+    if (const kbve::Parameter* rate = kbve::findParameter("bitcrusher.rate")) out.push_back(rateLabel_ + " " + format(*rate, values_.bitcrusher.rateHz));
+    if (shape_.hasVoice() && shape_.voiceLevels() > 0.0 && shape_.voiceLevels() < 10000.0) out.push_back(fill(levelsPattern_, whole(shape_.voiceLevels(), false)));
     return out;
 }
 
@@ -858,17 +933,24 @@ void PluginWindow::sync(const PluginState& model, const kbve::EngineParams& refe
         dynamics_.setKind(std::strcmp(selected().id, "deesser") == 0 ? v::DynamicsScreen::Kind::DeEsser : v::DynamicsScreen::Kind::Compressor);
         shadow_.setStages(dynamics_.stages());
     } else if (responseShown()) {
-        response_.setKind(std::strcmp(selected().id, "band") == 0 ? v::ResponseScreen::Kind::Band : v::ResponseScreen::Kind::LowCut);
+        const char* id = selected().id;
+        response_.setKind(std::strcmp(id, "band") == 0        ? v::ResponseScreen::Kind::Band
+                          : std::strcmp(id, "resonator") == 0 ? v::ResponseScreen::Kind::Resonator
+                                                              : v::ResponseScreen::Kind::LowCut);
         shadow_.setStages(response_.stages());
+    } else if (shapeShown()) {
+        shape_.setKind(std::strcmp(selected().id, "bitcrusher") == 0 ? v::ShapeScreen::Kind::Bitcrusher : v::ShapeScreen::Kind::Saturator);
+        shadow_.setStages(shape_.stages());
     } else if (ringShown()) {
         const int ring = kbve::stageOf("ringmod");  // la voix qui entre, et la phase de sa porteuse
         shadow_.setStages(v::ShadowChain::stageBit(ring - 1) | v::ShadowChain::stageBit(ring));
     }
     shadow_.setSettings(values_, reference_);
-    shadow_.setActive((ringShown() || dynamicsShown() || responseShown()) && sampleRate_ > 0.0);
+    shadow_.setActive(shadowShown() && sampleRate_ > 0.0);
     pitch_.setSettings({values_.pitchEnabled, values_.pitch}, {reference_.pitchEnabled, reference_.pitch});
     dynamics_.setSettings(values_, reference_);
     response_.setSettings(values_, reference_);
+    shape_.setSettings(values_, reference_);
     const Texts& texts = Texts::instance();
 
     // Afficheur : famille, nom, retouches ; sa bulle donne la description du preset et la liste des retouches.
@@ -990,6 +1072,7 @@ void PluginWindow::prepare(double sampleRate) {
     pitch_.prepare(sampleRate);
     dynamics_.prepare(sampleRate);
     response_.prepare(sampleRate);
+    shape_.prepare(sampleRate);
     ++revision_;
 }
 
@@ -1003,7 +1086,7 @@ void PluginWindow::pushVoice(const float* samples, std::size_t count) {
 void PluginWindow::settle() {
     if (sampleRate_ <= 0.0) return;
     band_.update(0.0, surface_.reducedMotion());
-    if (ringShown() || dynamicsShown() || responseShown()) {
+    if (shadowShown()) {
         // Recalculs lancés sans le délai entre deux recalculs, finis et repris ; deux tours : un recalcul repris en
         // retard de plus que la voix gardée (voix arrivée pendant qu'il tournait) en demande un autre.
         for (int round = 0; round < 2; ++round) {
@@ -1014,6 +1097,7 @@ void PluginWindow::settle() {
     if (ringShown()) scope_.update(shadow_, values_, 0.0, true);  // l'extrait montré tout de suite, sans fondu
     if (dynamicsShown()) dynamics_.update(shadow_, band_, 0.0, true);
     if (responseShown()) response_.update(shadow_, band_, 0.0, true);
+    if (shapeShown()) shape_.update(shadow_, band_, 0.0, true);
     pitch_.update(band_, 0.0, true);  // courbes et échelle à leur place, sans glissade
     ++revision_;
 }
@@ -1048,15 +1132,16 @@ bool PluginWindow::animate(double seconds) {
         }
     }
     // Les écrans : la bande en direct (sur chacun) ; celui du modulateur en anneau, recalculs de la chaîne d'ombre
-    // repris et l'extrait qui défile au ralenti ; ceux de la hauteur, du compresseur, du de-esser, du coupe-bas et du
-    // filtre de bande, leurs courbes qui glissent après un réglage.
+    // repris et l'extrait qui défile au ralenti ; les autres, leurs courbes qui glissent après un réglage, et pour la
+    // saturation et le bitcrusher l'extrait qui s'efface et revient.
     if (sampleRate_ > 0.0) {
         const bool frozen = surface_.reducedMotion();
         if (band_.update(seconds, frozen)) moved = true;
-        if (ringShown() || dynamicsShown() || responseShown()) shadow_.update(seconds);
+        if (shadowShown()) shadow_.update(seconds);
         if (ringShown() && scope_.update(shadow_, values_, seconds, frozen)) moved = true;
         if (dynamicsShown() && dynamics_.update(shadow_, band_, seconds, frozen)) moved = true;
         if (responseShown() && response_.update(shadow_, band_, seconds, frozen)) moved = true;
+        if (shapeShown() && shape_.update(shadow_, band_, seconds, frozen)) moved = true;
         if (pitchShown() && pitch_.update(band_, seconds, frozen)) moved = true;
     }
     // L'encoche glisse vers le module choisi (courbe « emphasized »), ou saute si les mouvements sont réduits.
@@ -1619,13 +1704,17 @@ void PluginWindow::drawScreen(v::Canvas& c, float scale) {
         if (s.y > vp.y + vp.h || s.y + s.h < vp.y) return;
         c.clip(vp.x, vp.y, vp.w, vp.h);
     }
-    const bool ring = ringShown(), pitch = pitchShown(), dynamics = dynamicsShown(), response = responseShown();
+    const bool ring = ringShown(), pitch = pitchShown(), dynamics = dynamicsShown(), response = responseShown(), shaped = shapeShown();
     const bool deEsser = dynamics && dynamics_.kind() == v::DynamicsScreen::Kind::DeEsser;
-    const bool lowCut = response && response_.kind() == v::ResponseScreen::Kind::LowCut;
+    const v::ResponseScreen::Kind responseKind = response_.kind();
+    const std::string& responseTag = responseKind == v::ResponseScreen::Kind::LowCut ? lowCutKind_
+                                     : responseKind == v::ResponseScreen::Kind::Band ? bandKind_
+                                                                                     : resonatorKind_;
     const std::string& kind = ring       ? ringKind_
                               : pitch    ? pitchKind_
                               : dynamics ? (deEsser ? deEsserKind_ : compressorKind_)
-                              : response ? (lowCut ? lowCutKind_ : bandKind_)
+                              : response ? responseTag
+                              : shaped   ? (shape_.kind() == v::ShapeScreen::Kind::Bitcrusher ? bitcrusherKind_ : saturatorKind_)
                                          : todoKind_;
     // Étiquette de droite : le ralenti du modulateur en anneau ; « figé » quand l'écran ne bouge plus.
     const std::string* motion = surface_.reducedMotion() ? &frozenTag_ : ring ? &ringSlow_ : nullptr;
@@ -1681,6 +1770,8 @@ void PluginWindow::drawScreen(v::Canvas& c, float scale) {
         items = dynamicsMetrics();
     } else if (response) {
         items = responseMetrics();
+    } else if (shaped) {
+        items = shapeMetrics();
     }
     const float readoutRight = motionW > 0.0f ? motionX - 10.0f : s.x + s.w - 6.0f - 12.0f, readoutLeft = tagX + tagW + 10.0f;
     for (const std::string& item : items) {
@@ -1692,7 +1783,7 @@ void PluginWindow::drawScreen(v::Canvas& c, float scale) {
         c.text(readoutRight, tagY + 8.0f, fit(c, readout, readoutRight - readoutLeft, v::TextStyle::Strong).c_str(), ink(hex(0xE4E9EE)),
                v::Align::Right, v::TextStyle::Strong);
 
-    // Après un geste (hauteur, compresseur, de-esser, coupe-bas, filtre de bande), la phrase qui l'explique, posée sur
+    // Après un geste (sur un module qui a son écran), la phrase qui l'explique, posée sur
     // la bande en direct, que les réglages ne changent jamais ; elle s'efface ensuite.
     std::string said;
     float explained = 0.0f;
@@ -1705,6 +1796,9 @@ void PluginWindow::drawScreen(v::Canvas& c, float scale) {
     } else if (response && response_.emphasis() > 0.0) {
         said = explanation(response_.focus());
         explained = static_cast<float>(response_.emphasis());
+    } else if (shaped && shape_.emphasis() > 0.0) {
+        said = explanation(shape_.focus());
+        explained = static_cast<float>(shape_.emphasis());
     }
 
     // La bande en direct, puis le plan du module, découpés à l'écran (et à la zone qui défile). Anneau : le zoom et
@@ -1736,6 +1830,11 @@ void PluginWindow::drawScreen(v::Canvas& c, float scale) {
             dynamics_.draw(c, below, band_, dynamicsLabels_);
         } else if (response) {
             response_.draw(c, below, responseLabels_);
+        } else if (shaped) {
+            // L'extrait montré en grand a son repère sur la bande.
+            shape_.draw(c, below, shapeLabels_);
+            long long from = 0, to = 0;
+            if (shape_.extractSpan(shadow_, from, to)) band_.drawMarker(c, live, from, to, static_cast<float>(shape_.opacity()));
         }
         if (!said.empty()) {
             const float maxW = std::min(live.w - 24.0f, 480.0f);
@@ -1758,8 +1857,8 @@ void PluginWindow::drawScreen(v::Canvas& c, float scale) {
         if (!pitch_.hasVoice()) message(pitchWaiting_, pitchWaitingBody_, below.y, below.y + below.h);
     } else if (dynamics) {
         if (!dynamics_.hasVoice()) message(waiting_, deEsser ? deEsserWaitingBody_ : compressorWaitingBody_, below.y, below.y + below.h);
-    } else if (response) {
-        // La courbe se lit sans voix : pas de message d'attente.
+    } else if (response || shaped) {
+        // La courbe se lit sans voix : pas de message d'attente (l'extrait de la saturation et du bitcrusher a le sien).
     } else {
         const Texts& texts = Texts::instance();
         message(todoTitle_, fill(todoBody_, texts.get(std::string("Module.Todo.") + selected().id, "")), below.y, below.y + below.h);
