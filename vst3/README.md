@@ -36,10 +36,12 @@ C'est celle de la maquette validée (`src/PluginWindow.h`) :
   clavier), et le fil du signal, qui s'éclaire avec le niveau d'entrée ;
 - **panneau du module ouvert**, relié à son module par une encoche qui glisse vers lui : icône, nom et phrase, bouton
   marche, retouches du module et « Rétablir le module », mode avancé (le plugin s'ouvre en mode simple, qui cache les
-  réglages avancés et compte leurs retouches). Le modulateur en anneau a la composition de la maquette (porteuse fixe
-  ou qui suit la voix, dosage ; en avancé, la forme de la porteuse sur une période) et son écran, la voix réelle et sa
-  porteuse puis le résultat (voir plus bas) ; les dix autres modules ont une composition générique (réglages
-  principaux, puis avancés), et leur écran est « à concevoir » jusqu'au jalon 5 ;
+  réglages avancés et compte leurs retouches). En haut de l'écran de chaque module, une bande en direct montre la voix qui
+  entre (voir plus bas). Le modulateur en anneau a la composition de la maquette (porteuse fixe ou qui suit la voix,
+  dosage ; en avancé, la forme de la porteuse sur une période) et son écran, la voix réelle et sa porteuse puis le
+  résultat ; la hauteur a son écran, la hauteur de la voix qui entre et celle qu'elle produit (voir plus bas). Les
+  autres modules ont une composition générique (réglages principaux, puis avancés), et le bas de leur écran est
+  « à concevoir » jusqu'à leur lot du jalon 5 ;
 - **pied** : latence exacte, charge du processeur (moyenne sur une seconde).
 
 Les largeurs suivent la maquette : sous 1000 px, plus de graduation sous les réglages rapides et une chaîne
@@ -48,20 +50,33 @@ les vu-mètres et l'écran au-dessus des réglages ; sous 760 px (plus étroit
 touche A → B de la barre du haut s'effacent. Une zone trop haute défile (molette, barre de défilement) et s'efface vers
 le haut et vers le bas.
 
-L'écran du modulateur en anneau a deux parties. En haut, une bande en direct montre le niveau de la voix qui entre
-dans le plugin, comme les vu-mètres d'entrée (crête et niveau efficace de chaque tranche de 10 ms, de −60 à 0 dB),
-dessiné comme une piste. Elle ne défile pas : un curseur la balaie de gauche à droite en 6 s et y écrit le son, et ce
-qui est écrit ne bouge plus ; lecture arrêtée, le curseur s'arrête. En dessous, le zoom montre 32 ms de la voix réelle
+En haut de l'écran de chaque module, une bande en direct montre le niveau de la voix qui entre dans le plugin, comme
+les vu-mètres d'entrée (crête et niveau efficace de chaque tranche de 10 ms, de −60 à 0 dB), dessiné comme une piste.
+Elle ne défile pas : un curseur la balaie de gauche à droite en 6 s et y écrit le son, et ce qui est écrit ne bouge
+plus ; lecture arrêtée, le curseur s'arrête. Si le système demande moins d'animations, elle est figée : elle montre sa
+dernière traversée complète, remplacée d'un coup à la fin de la suivante.
+
+Sous la bande, l'écran du modulateur en anneau montre le zoom montre 32 ms de la voix réelle
 au ralenti ×1/100 (une seconde à l'écran, 10 ms de son) : en haut la voix et la porteuse superposées (celle de droite,
 décalée par l'écart stéréo, en pointillés), en bas le résultat. La voix est un extrait du son le plus récent (le
 passage le plus fort de la dernière seconde de voix), pris à l'entrée du module dans la chaîne d'ombre : elle a passé
 les modules placés avant lui, avec les réglages en cours. La porteuse est celle que le moteur a réellement multipliée
 avec la voix (le module note sa phase pour les vues, sans effet sur le son), et le résultat est calculé avec les
 formules du module. Un extrait défile pendant 4 s, puis s'efface et un autre apparaît ; un repère sur la bande montre
-d'où il vient. Un réglage qui change le recalcule sur place, la porteuse gardant sa phase au milieu de l'écran. Si le
-système demande moins d'animations, l'écran est figé (la bande montre sa dernière traversée complète, remplacée d'un
-coup à la fin de la suivante) ; sans voix, le zoom l'attend. Les calculs de la
-chaîne d'ombre tournent dans un fil de travail, seulement quand l'écran est ouvert : ils ne figent jamais la fenêtre.
+d'où il vient. Un réglage qui change le recalcule sur place, la porteuse gardant sa phase au milieu de l'écran. Figé, le zoom
+ne défile plus ; sans voix, il l'attend. Les calculs de la chaîne d'ombre tournent dans un fil de travail, seulement
+quand l'écran est ouvert : ils ne figent jamais la fenêtre.
+
+L'écran de la hauteur suit le temps de la bande : sous elle, au même curseur, s'écrit la hauteur de la voix qui entre
+(en gris) et celle de la voix produite avec les réglages en cours (en ambre), sur une échelle de notes. La hauteur
+d'entrée est mesurée par le détecteur même du module, sur la voix reçue (le module est le premier de la chaîne : c'est
+la voix qu'il analyse) ; la voix produite est la correction du moteur rejouée sur cette mesure. Les notes permises
+sont des lignes vertes, la note du monocorde une ligne plus franche, la hauteur moyenne un pointillé vert quand
+l'intonation en écarte la voix. Un réglage retouché recalcule tout ce qui est montré, et les courbes glissent vers leur
+nouvelle forme ; la trace du preset apparaît alors en pointillés. L'en-tête résume les réglages, puis, après un geste,
+dit en une phrase ce que fait le réglage qui vient de bouger : ce qu'il touche ressort, le reste s'estompe, et la zone
+libre autour des notes apparaît quand on la règle. L'échelle suit la voix montrée sans va-et-vient. Figé, rien ne
+glisse.
 
 Chaque commande agit sur le réglage de l'hôte, en un geste que l'hôte enregistre comme tel (automatisation comprise),
 et suit les changements venus de l'hôte ; « Rétablir » rend en un seul geste les valeurs du preset à tous les réglages

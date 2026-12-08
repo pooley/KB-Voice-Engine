@@ -16,7 +16,9 @@
 //   modulateur en anneau (phase de la porteuse notée par le moteur sans changer le son, résultat égal au module,
 //   ralenti, arrêt sur image, fondu entre deux extraits, recalcul qui garde la phase) ; sa bande en direct (tranches
 //   de la voix reçue, curseur qui suit le son sans à-coups et s'arrête avec lui, figée page par page, repère d'un
-//   passage) et la place, dans le flux de la voix, des échantillons que la chaîne d'ombre garde.
+//   passage) et la place, dans le flux de la voix, des échantillons que la chaîne d'ombre garde ; l'écran de la
+//   hauteur (même mesure que le module du moteur, aux mêmes instants, sur le temps de la bande ; échelle qui couvre la
+//   voix montrée ; glissade après un réglage, trace du preset, module coupé, voix sortie du passage montré).
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -38,6 +40,7 @@
 #include "kbve/viz/LiveBand.h"
 #include "kbve/viz/Materials.h"
 #include "kbve/viz/ModuleViews.h"
+#include "kbve/viz/PitchScreen.h"
 #include "kbve/viz/PerformanceView.h"
 #include "kbve/viz/PitchView.h"
 #include "kbve/viz/PresetView.h"
@@ -2186,6 +2189,99 @@ void testLiveBand() {
     CHECK(band.update(1.0 / 30.0, false) && std::fabs(band.cursor() - (static_cast<double>(pushed) - LiveBand::kLagSeconds * kRate)) < 1.0);
 }
 
+void testPitchScreen() {
+    using kbve::viz::LiveBand;
+    using kbve::viz::PitchScreen;
+    const kbve::EngineParams params = kbve::presets::klubbotOriginal();
+    const std::vector<float> input = voice(static_cast<int>(4.0 * kRate));
+    std::vector<kbve::PitchFrame> frames;
+    renderEngine(params, input, &frames);
+
+    // La voix reçue par paquets : l'écran mesure la même hauteur, aux mêmes instants, que le module du moteur (le
+    // premier de la chaîne : il analyse la voix qui entre).
+    LiveBand band;
+    PitchScreen screen;
+    band.prepare(kRate);
+    screen.prepare(kRate);
+    screen.setSettings(pitchSettings(params), pitchSettings(params));
+    long long pushed = 0;
+    const auto feed = [&](const float* samples, std::size_t count) {
+        pushed += static_cast<long long>(count);
+        band.push(samples, count, pushed);
+        screen.push(samples, count, pushed);
+    };
+    for (std::size_t at = 0; at < input.size(); at += 1000) feed(input.data() + at, std::min<std::size_t>(1000, input.size() - at));
+    const kbve::viz::PitchView& model = screen.model();
+    CHECK(model.size() == frames.size());
+    bool same = model.size() == frames.size();
+    int voiced = 0;
+    for (std::size_t i = 0; same && i < frames.size(); ++i) {
+        const auto& s = model.sample(i);
+        same = s.time == frames[i].time && s.voiced == frames[i].voiced && (!s.voiced || s.input == frames[i].midi);
+        voiced += s.voiced ? 1 : 0;
+    }
+    CHECK(same && voiced > 100);
+
+    // Le passage montré est celui de la bande ; l'échelle glisse vers la voix montrée et la couvre (au moins une octave).
+    CHECK(!screen.hasVoice());
+    band.update(1.0 / 30.0, false);
+    CHECK(screen.update(band, 1.0 / 30.0, false) && screen.hasVoice());
+    screen.update(band, 1.0, false);  // fin d'une glissade de l'échelle, s'il y en a une
+    long long begin = 0, end = 0;
+    CHECK(band.shown(begin, end) && begin == 0 && end > 3 * static_cast<long long>(kRate));
+    double lo = 1e9, hi = -1e9;
+    for (std::size_t i = 0; i < model.size(); ++i) {
+        const auto& s = model.sample(i);
+        if (!s.voiced || s.time < begin || s.time >= end) continue;
+        lo = std::min({lo, s.input, s.current});
+        hi = std::max({hi, s.input, s.current});
+    }
+    CHECK(screen.low() <= lo && screen.high() >= hi && screen.high() - screen.low() >= PitchScreen::kMinSpan);
+    CHECK(screen.high() - screen.low() < 2.0 * (hi - lo) + 6.0);  // et pas beaucoup plus
+
+    // Le plan : la voix qui entre et la voix produite, les notes permises, leurs noms.
+    const kbve::viz::Rect area{10.0f, 100.0f, 600.0f, 260.0f};
+    const PitchScreen::Labels labels;
+    const kbve::viz::PitchLabels names;
+    RecordingCanvas canvas(800.0f, 400.0f);
+    screen.draw(canvas, area, band, labels, names);
+    CHECK(canvas.finite && canvas.polylines >= 2 && canvas.lines > 3 && canvas.drew("INPUT") && canvas.drew("ALLOWED NOTES") &&
+          !canvas.drew("PRESET"));
+
+    // Plus rien ne bouge : plus rien à redessiner.
+    for (int k = 0; k < 60; ++k) band.update(1.0 / 30.0, false);
+    CHECK(!screen.update(band, 1.0 / 30.0, false));
+
+    // Un réglage retouché : les courbes glissent vers leur nouvelle forme, la trace du preset apparaît en pointillés.
+    kbve::EngineParams tuned = params;
+    tuned.pitch.shiftSemitones += 3.0;
+    screen.setSettings(pitchSettings(tuned), pitchSettings(params));
+    CHECK(model.settingsDiffer() && model.focus() == kbve::viz::PitchView::Focus::Shift);
+    CHECK(screen.update(band, 1.0 / 30.0, false) && model.animating());
+    screen.update(band, 0.0, true);  // figé : tout de suite à sa place
+    bool arrived = true;
+    for (std::size_t i = 0; i < model.size(); ++i) arrived = arrived && model.shownCurrent(model.sample(i)) == model.sample(i).current;
+    CHECK(arrived && !model.animating());
+    RecordingCanvas tunedCanvas(800.0f, 400.0f);
+    screen.draw(tunedCanvas, area, band, labels, names);
+    CHECK(tunedCanvas.finite && tunedCanvas.polylines > canvas.polylines && tunedCanvas.drew("PRESET"));
+
+    // Module coupé : dessiné estompé, sans notes permises.
+    kbve::EngineParams off = tuned;
+    off.pitchEnabled = false;
+    screen.setSettings(pitchSettings(off), pitchSettings(params));
+    RecordingCanvas offCanvas(800.0f, 400.0f);
+    screen.draw(offCanvas, area, band, labels, names);
+    CHECK(offCanvas.finite && offCanvas.polylines >= 2 && !offCanvas.drew("ALLOWED NOTES"));
+
+    // Un long silence : la voix sort du passage montré.
+    const std::vector<float> silence(static_cast<std::size_t>(7.0 * kRate), 0.0f);
+    for (std::size_t at = 0; at < silence.size(); at += 1000) feed(silence.data() + at, std::min<std::size_t>(1000, silence.size() - at));
+    band.update(1.0, false);
+    screen.update(band, 1.0 / 30.0, false);
+    CHECK(!screen.hasVoice());
+}
+
 int main() {
     testIcons();
     testChrome();
@@ -2203,6 +2299,7 @@ int main() {
     testRingScope();
     testStreamIndex();
     testLiveBand();
+    testPitchScreen();
     testSpectrum();
     testModuleViews();
     testPauseKeepsLastPhrase();

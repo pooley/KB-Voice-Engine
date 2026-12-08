@@ -108,12 +108,15 @@ lents et continus, et figés si le système demande moins d'animations.
 
 Les pièces de la fenêtre (`Chrome.h` : touche, afficheur du preset, module de la chaîne, barre de défilement) suivent
 le même contrat, avec leurs icônes (`Icons.h` : les tracés SVG de la maquette et le monogramme, lus et peints sans
-bibliothèque). La composition de la fenêtre, propre au plugin, est dans `vst3/src/PluginWindow.h`. L'écran du
-modulateur en anneau y montre, en haut, la voix reçue en direct (`LiveBand.h` : le niveau de chaque tranche de 10 ms,
-écrit par un curseur qui balaie la bande sans la faire défiler), et en dessous la voix réelle au ralenti
-(`RingScope.h`) : un extrait du son le plus récent pris dans la chaîne d'ombre à l'entrée du module, repéré sur la
+bibliothèque). La composition de la fenêtre, propre au plugin, est dans `vst3/src/PluginWindow.h`. En haut de
+l'écran de chaque module, la voix reçue en direct (`LiveBand.h` : le niveau de chaque tranche de 10 ms, écrit par un
+curseur qui balaie la bande sans la faire défiler). Dessous, l'écran du modulateur en anneau montre la voix réelle au
+ralenti (`RingScope.h`) : un extrait du son le plus récent pris dans la chaîne d'ombre à l'entrée du module, repéré sur la
 bande, la porteuse dont le moteur a noté la phase, et le résultat recalculé avec les formules du module (porteuse,
-passe-haut), égal à sa sortie gauche.
+passe-haut), égal à sa sortie gauche. Celui de la hauteur (`PitchScreen.h`) écrit, au temps de la bande, la hauteur
+de la voix reçue, mesurée par le détecteur du module (`PitchDetector`, mêmes réglages, mêmes instants que le moteur),
+et la voix produite : la correction du moteur rejouée sur cette mesure par le modèle de la vue de hauteur d'OBS
+(`PitchView.h`, réglages en cours et preset, glissade, explication du réglage qui vient de bouger).
 
 Quand une vue dessine une formule d'un module (la courbe de la saturation, la porteuse du modulateur en anneau, les
 niveaux du bitcrusher, la durée des résonances, le temps de l'écho, la bande des sifflantes du de-esser), elle appelle
@@ -139,7 +142,8 @@ l'interface. Le résultat est le même, au bit près, que s'ils étaient faits s
   - les entrées invalides ;
   - les modules coupés puis rallumés en pleine voix ;
   - les vues et la chaîne d'ombre (dont l'écran du modulateur en anneau : résultat égal au module, ralenti, fondus ;
-    sa bande en direct : curseur sans à-coups, arrêt avec le son, figée page par page) ;
+    sa bande en direct : curseur sans à-coups, arrêt avec le son, figée page par page ; l'écran de la hauteur : même
+    mesure que le module du moteur, échelle, glissade, trace du preset) ;
   - les commandes (gestes de la souris et du clavier, focus, bulles d'aide, rien à redessiner au repos) ;
   - le moteur des matières (aires exactes, ombres, dégradés, grain conforme à celui du navigateur).
 - **Empreintes du son** : `tests/golden_presets.inc` garde une empreinte de la sortie des 30 presets d'usine, à

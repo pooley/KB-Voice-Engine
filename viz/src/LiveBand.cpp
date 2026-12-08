@@ -116,6 +116,13 @@ bool LiveBand::span(long long begin, long long end, Rect area, float& x0, float&
     return true;
 }
 
+bool LiveBand::shown(long long& begin, long long& end) const noexcept {
+    if (ring_.empty() || cursor_ < 0.0) return false;
+    begin = firstShown() * sliceSamples_;
+    end = endShown() * sliceSamples_;
+    return true;
+}
+
 void LiveBand::draw(Canvas& c, Rect area, const std::string& label) const {
     const float mid = area.y + 0.5f * area.h, half = 0.5f * area.h - 3.0f;
     c.line({area.x, mid + 0.5f}, {area.x + area.w, mid + 0.5f}, kGrid, 1.0f);

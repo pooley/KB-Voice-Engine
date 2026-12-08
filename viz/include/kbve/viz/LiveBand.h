@@ -38,6 +38,12 @@ public:
     bool sliceAt(long long position, float& peak, float& rms) const noexcept;
     /// Abscisses, dans `area`, du passage [begin, end) du flux ; faux s'il n'est pas (ou plus) montré en entier.
     bool span(long long begin, long long end, Rect area, float& x0, float& x1) const noexcept;
+    /// Passage du flux montré, [begin, end) : la fin de la traversée précédente, puis la traversée en cours jusqu'au
+    /// curseur. Faux avant le premier son. Un écran posé sous la bande y écrit ce qu'il montre, au même temps.
+    bool shown(long long& begin, long long& end) const noexcept;
+    /// Abscisse, dans `area`, de la position `position` du flux : sa place dans sa traversée.
+    float x(double position, Rect area) const noexcept { return xOf(position, area); }
+    bool frozen() const noexcept { return frozen_; }
 
     /// Dessine la bande dans `area`, son nom au coin.
     void draw(Canvas& c, Rect area, const std::string& label) const;

@@ -13,6 +13,7 @@
 #include "kbve/viz/Chrome.h"
 #include "kbve/viz/Controls.h"
 #include "kbve/viz/LiveBand.h"
+#include "kbve/viz/PitchScreen.h"
 #include "kbve/viz/RingScope.h"
 #include "kbve/viz/ShadowChain.h"
 
@@ -29,11 +30,13 @@ class Controller;
 ///   (un clic ouvre le module, son voyant le coupe ou le rallume), le fil du signal de la prise d'entrée à la prise de
 ///   sortie, qui s'éclaire avec le niveau d'entrée.
 /// - Panneau du module ouvert, relié à son module par une encoche : en-tête (icône, nom, phrase, bouton marche,
-///   retouches et « Rétablir le module », mode avancé), écran, réglages. Le modulateur en anneau a la composition de
-///   la maquette et son écran : la voix réelle et sa porteuse, puis le résultat, au ralenti (RingScope.h), calculés
-///   par la chaîne d'ombre (ShadowChain.h, recalculs dans un fil de travail) ; en mode avancé, la forme de la porteuse
-///   sur une période. Les dix autres modules ont une composition générique (réglages principaux, puis avancés), et
-///   leur écran est « à concevoir » jusqu'au jalon 5.
+///   retouches et « Rétablir le module », mode avancé), écran, réglages. En haut de chaque écran, la bande en direct
+///   (LiveBand.h) : le niveau de la voix qui entre. Dessous, ce que montre le module : pour le modulateur en anneau
+///   (composition de la maquette), la voix réelle et sa porteuse, puis le résultat, au ralenti (RingScope.h), calculés
+///   par la chaîne d'ombre (ShadowChain.h, recalculs dans un fil de travail), et en mode avancé la forme de la porteuse
+///   sur une période ; pour la hauteur, la hauteur de la voix qui entre et celle qu'il produit, sur le temps de la
+///   bande (PitchScreen.h). Les autres modules ont une composition générique (réglages principaux, puis avancés), et
+///   le bas de leur écran est « à concevoir » jusqu'à leur lot du jalon 5.
 /// - Pied : latence exacte, charge du processeur.
 /// - Largeurs : celles de la maquette (sous 1000 px, réglages rapides sans graduation et chaîne resserrée ; sous 840 px,
 ///   chaîne en icônes, réglages rapides sous les vu-mètres, écran au-dessus des réglages). Une zone trop haute défile.
@@ -53,7 +56,7 @@ public:
     void prepare(double sampleRate);
     void push(const kbve::LevelFrame& frame);
     void pushLoad(const kbve::LoadFrame& frame);
-    /// Voix d'entrée du moteur (canaux mélangés), pour l'écran du modulateur en anneau.
+    /// Voix d'entrée du moteur (canaux mélangés), pour les écrans des modules.
     void pushVoice(const float* samples, std::size_t count);
     /// Attend les calculs de la chaîne d'ombre en cours et les montre (instantanés et tests).
     void settle();
@@ -129,6 +132,8 @@ private:
     float notchShown() const;
     /// Le modulateur en anneau est ouvert : son écran se sert de la chaîne d'ombre.
     bool ringShown() const;
+    /// Le module de hauteur est ouvert.
+    bool pitchShown() const;
 
     Controller& controller_;
     kbve::Language language_;
@@ -165,9 +170,11 @@ private:
     std::string word_, retouchOne_, retouchMany_, hiddenOne_, hiddenMany_, advancedLabel_, todoKind_, todoTitle_, todoBody_;
     std::string mainTitle_, advancedTitle_, carrierTitle_, shapeTitle_, shapeKind_, shapePeriod_, notesTitle_;
     std::string latencyLabel_, cpuLabel_, modifiedPattern_, presetNote_;
-    std::string ringKind_, ringSlow_, ringFrozen_, ringFixed_, ringTrack_, ringWaiting_, ringWaitingBody_;
+    std::string ringKind_, ringSlow_, ringFixed_, ringTrack_, ringWaiting_, ringWaitingBody_;
     kbve::viz::RingScope::Labels ringLabels_;
-    std::string liveLabel_;
+    std::string pitchKind_, pitchWaiting_, pitchWaitingBody_;
+    kbve::viz::PitchScreen::Labels pitchLabels_;
+    std::string liveLabel_, frozenTag_;
     // Textes du moment.
     std::string description_, retouchText_, hiddenText_, latencyText_, cpuText_;
 
@@ -176,6 +183,7 @@ private:
     kbve::viz::ShadowChain shadow_;  ///< la voix reçue, passée dans des copies du moteur
     kbve::viz::RingScope scope_;
     kbve::viz::LiveBand band_;  ///< la voix reçue, en direct (silences compris)
+    kbve::viz::PitchScreen pitch_;  ///< sa hauteur, mesurée au fil du son
     std::deque<kbve::LoadFrame> loads_;  ///< blocs de la dernière seconde
     double loadSeconds_ = 0.0, loadFrames_ = 0.0, cpuShownAt_ = -1.0, clock_ = 0.0;
 

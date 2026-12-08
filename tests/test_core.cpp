@@ -1439,15 +1439,17 @@ void testLocaleFiles() {
     for (const kbve::Parameter& p : kbve::parameters()) everyModule = everyModule && kbve::moduleInfoOf(p.id) != nullptr;
     CHECK(everyModule);
     // Fenêtre du plugin : un libellé court par réglage (sous les potards), la phrase de chaque module (en-tête du
-    // panneau, bulle d'un module de la chaîne) et son écran à venir ; celui du modulateur en anneau est fait.
+    // panneau, bulle d'un module de la chaîne) et son écran à venir ; ceux du modulateur en anneau et de la hauteur
+    // sont faits.
     for (const kbve::Parameter& p : kbve::parameters())
         if (kbve::moduleNameOfToggle(p.id) == nullptr) CHECK(has(std::string(p.id) + ".Short"));
     for (const kbve::ModuleInfo& m : kbve::kModules) {
-        const bool designed = std::strcmp(m.id, "ringmod") == 0;
+        const bool designed = std::strcmp(m.id, "ringmod") == 0 || std::strcmp(m.id, "pitch") == 0;
         CHECK(has(std::string("Module.Desc.") + m.id) && has(std::string("Module.Todo.") + m.id) != designed);
     }
-    for (const char* key : {"RingMod.Screen.Kind", "RingMod.Screen.Frozen", "RingMod.Screen.Voice", "RingMod.Screen.Carrier", "RingMod.Screen.Right",
-                            "RingMod.Screen.Result", "RingMod.Screen.Waiting", "RingMod.Screen.Waiting.Body", "Ui.Screen.Live"})
+    for (const char* key : {"RingMod.Screen.Kind", "RingMod.Screen.Voice", "RingMod.Screen.Carrier", "RingMod.Screen.Right", "RingMod.Screen.Result",
+                            "RingMod.Screen.Waiting", "RingMod.Screen.Waiting.Body", "Pitch.Screen.Kind", "Pitch.Screen.Waiting",
+                            "Pitch.Screen.Waiting.Body", "Ui.Screen.Live", "Ui.Screen.Frozen"})
         CHECK(has(key));
     // Modèles à remplir : autant de « %s » dans chaque langue.
     for (const char* key : {"Ui.Retouch.One", "Ui.Retouch.Many", "Ui.Hidden.One", "Ui.Hidden.Many", "Ui.Retouches.Help", "Ui.RetouchLine",

@@ -10,6 +10,7 @@
 #include "Ids.h"
 #include "Programs.h"
 #include "Texts.h"
+#include "ViewTexts.h"
 #include "kbve/Presets.h"
 #include "kbve/viz/Icons.h"
 #include "kbve/viz/Materials.h"
@@ -375,7 +376,6 @@ PluginWindow::PluginWindow(Controller& controller)
     // Écran du modulateur en anneau.
     ringKind_ = upper(get("RingMod.Screen.Kind", "Signal \xC2\xB7 last phrase"));
     ringSlow_ = upper(fill(get("RingMod.Screen.Slow", "Slowed down \xC3\x97" "1/%s"), std::to_string(static_cast<int>(v::RingScope::kSlowdown))));
-    ringFrozen_ = upper(get("RingMod.Screen.Frozen", "Frozen"));
     ringFixed_ = get("RingMod.Screen.Fixed", "Carrier %s");
     ringTrack_ = get("RingMod.Screen.Track", "Carrier %s voice \xE2\x89\x88 %s");
     ringWaiting_ = get("RingMod.Screen.Waiting", "Waiting for the voice");
@@ -385,6 +385,19 @@ PluginWindow::PluginWindow(Controller& controller)
     ringLabels_.right = upper(get("RingMod.Screen.Right", "Right dashed"));
     ringLabels_.result = upper(get("RingMod.Screen.Result", "Result"));
     liveLabel_ = upper(get("Ui.Screen.Live", "Input \xC2\xB7 live"));
+    frozenTag_ = upper(get("Ui.Screen.Frozen", "Frozen"));
+
+    // Écran de la hauteur.
+    pitchKind_ = upper(get("Pitch.Screen.Kind", "Pitch \xC2\xB7 live"));
+    pitchWaiting_ = get("Pitch.Screen.Waiting", "Waiting for the voice");
+    pitchWaitingBody_ = get("Pitch.Screen.Waiting.Body",
+                            "The pitch of the voice will be written here as it plays: the voice that comes in, and the voice the module produces.");
+    pitchLabels_.input = upper(get("Viz.Legend.Input", "Input"));
+    pitchLabels_.current = upper(get("Viz.Legend.Current", "Current settings"));
+    pitchLabels_.preset = upper(get("Viz.Legend.Preset", "Preset"));
+    pitchLabels_.notes = upper(get("Viz.Allowed", "Allowed notes"));
+    pitchLabels_.monotone = get("Viz.Metric.Monotone", "Monotone");
+    pitchLabels_.mean = get("Viz.Mean", "Average pitch");
     shadow_.setBackground(true);  // les recalculs ne bloquent jamais l'interface
 
     values_ = controller_.model().values;
@@ -400,6 +413,7 @@ const kbve::ModuleInfo& PluginWindow::selected() const {
 }
 
 bool PluginWindow::ringShown() const { return std::strcmp(selected().id, "ringmod") == 0; }
+bool PluginWindow::pitchShown() const { return std::strcmp(selected().id, "pitch") == 0; }
 
 // --- Gestes ------------------------------------------------------------------------------------------------------------
 
@@ -688,6 +702,7 @@ void PluginWindow::sync(const PluginState& model, const kbve::EngineParams& refe
     if (builtModule_ != controller_.window.module || builtAdvanced_ != controller_.window.advanced) rebuild();
     shadow_.setSettings(values_, reference_);
     shadow_.setActive(ringShown() && sampleRate_ > 0.0);  // ne calcule que si son écran est ouvert
+    pitch_.setSettings({values_.pitchEnabled, values_.pitch}, {reference_.pitchEnabled, reference_.pitch});
     const Texts& texts = Texts::instance();
 
     // Afficheur : famille, nom, retouches ; sa bulle donne la description du preset et la liste des retouches.
@@ -805,6 +820,7 @@ void PluginWindow::prepare(double sampleRate) {
     shadow_.prepare(sampleRate);
     scope_.prepare(sampleRate);
     band_.prepare(sampleRate);
+    pitch_.prepare(sampleRate);
     ++revision_;
 }
 
@@ -812,18 +828,22 @@ void PluginWindow::pushVoice(const float* samples, std::size_t count) {
     if (sampleRate_ <= 0.0) return;
     shadow_.push(samples, count);  // gardée même écran fermé : il s'ouvre sur la dernière phrase
     band_.push(samples, count, shadow_.pushed());
+    pitch_.push(samples, count, shadow_.pushed());  // mesurée même écran fermé : il s'ouvre sur la voix déjà écrite
 }
 
 void PluginWindow::settle() {
-    if (!ringShown() || sampleRate_ <= 0.0) return;
-    // Recalculs lancés sans le délai entre deux recalculs, finis et repris ; deux tours : un recalcul repris en retard
-    // de plus que la voix gardée (voix arrivée pendant qu'il tournait) en demande un autre.
-    for (int round = 0; round < 2; ++round) {
-        shadow_.update(1.0);
-        shadow_.finishPending();
-    }
-    scope_.update(shadow_, values_, 0.0, true);  // l'extrait montré tout de suite, sans fondu
+    if (sampleRate_ <= 0.0) return;
     band_.update(0.0, surface_.reducedMotion());
+    if (ringShown()) {
+        // Recalculs lancés sans le délai entre deux recalculs, finis et repris ; deux tours : un recalcul repris en
+        // retard de plus que la voix gardée (voix arrivée pendant qu'il tournait) en demande un autre.
+        for (int round = 0; round < 2; ++round) {
+            shadow_.update(1.0);
+            shadow_.finishPending();
+        }
+        scope_.update(shadow_, values_, 0.0, true);  // l'extrait montré tout de suite, sans fondu
+    }
+    pitch_.update(band_, 0.0, true);  // courbes et échelle à leur place, sans glissade
     ++revision_;
 }
 
@@ -856,12 +876,16 @@ bool PluginWindow::animate(double seconds) {
             moved = true;
         }
     }
-    // L'écran du modulateur en anneau : recalculs de la chaîne d'ombre repris, l'extrait qui défile au ralenti, la
-    // bande en direct.
-    if (ringShown() && sampleRate_ > 0.0) {
-        shadow_.update(seconds);
-        if (scope_.update(shadow_, values_, seconds, surface_.reducedMotion())) moved = true;
-        if (band_.update(seconds, surface_.reducedMotion())) moved = true;
+    // Les écrans : la bande en direct (sur chacun) ; celui du modulateur en anneau, recalculs de la chaîne d'ombre
+    // repris et l'extrait qui défile au ralenti ; celui de la hauteur, ses courbes qui glissent après un réglage.
+    if (sampleRate_ > 0.0) {
+        const bool frozen = surface_.reducedMotion();
+        if (band_.update(seconds, frozen)) moved = true;
+        if (ringShown()) {
+            shadow_.update(seconds);
+            if (scope_.update(shadow_, values_, seconds, frozen)) moved = true;
+        }
+        if (pitchShown() && pitch_.update(band_, seconds, frozen)) moved = true;
     }
     // L'encoche glisse vers le module choisi (courbe « emphasized »), ou saute si les mouvements sont réduits.
     if (notchTime_ >= 0.0) {
@@ -1410,9 +1434,10 @@ void PluginWindow::drawEditor(v::Canvas& c, float scale) {
 }
 
 void PluginWindow::drawScreen(v::Canvas& c, float scale) {
-    // L'écran du module, posé dans sa lunette, sous son verre : celui du modulateur en anneau (la voix en direct, puis
-    // un extrait au ralenti : la voix et sa porteuse, puis le résultat) ; « à concevoir » pour les autres modules
-    // jusqu'au jalon 5.
+    // L'écran du module, posé dans sa lunette, sous son verre : en haut, la voix qui entre, en direct ; dessous, ce que
+    // montre le module. Celui du modulateur en anneau : un extrait au ralenti, la voix et sa porteuse, puis le
+    // résultat. Celui de la hauteur : la hauteur de la voix qui entre et celle qu'il produit, au temps de la bande.
+    // « À concevoir » pour les autres modules jusqu'à leur lot du jalon 5.
     const m::Tokens t = light_ ? m::Tokens::light() : m::Tokens::dark();
     const v::Rect s = lay_.screen;
     const v::Rect& vp = lay_.viewport;
@@ -1420,12 +1445,13 @@ void PluginWindow::drawScreen(v::Canvas& c, float scale) {
         if (s.y > vp.y + vp.h || s.y + s.h < vp.y) return;
         c.clip(vp.x, vp.y, vp.w, vp.h);
     }
-    const bool ring = ringShown();
-    const std::string& kind = ring ? ringKind_ : todoKind_;
-    const std::string& motion = surface_.reducedMotion() ? ringFrozen_ : ringSlow_;
+    const bool ring = ringShown(), pitch = pitchShown();
+    const std::string& kind = ring ? ringKind_ : pitch ? pitchKind_ : todoKind_;
+    // Étiquette de droite : le ralenti du modulateur en anneau ; « figé » quand l'écran ne bouge plus.
+    const std::string* motion = surface_.reducedMotion() ? &frozenTag_ : ring ? &ringSlow_ : nullptr;
     const float tagW = spacedWidth(c, kind, v::TextStyle::Tiny, 1.14f) + 12.0f;
     const float tagX = s.x + 6.0f + 12.0f, tagY = s.y + 6.0f + 8.0f;
-    const float motionW = ring ? spacedWidth(c, motion, v::TextStyle::Tiny, 1.14f) + 12.0f : 0.0f;
+    const float motionW = motion != nullptr ? spacedWidth(c, *motion, v::TextStyle::Tiny, 1.14f) + 12.0f : 0.0f;
     const float motionX = s.x + s.w - 6.0f - 12.0f - motionW;
     if (screenArt_.prepare({s.x - 20.0f, s.y - 20.0f, s.w + 40.0f, s.h + 40.0f}, scale,
                            keyOf("%.2f %.2f %d %.2f %.2f", static_cast<double>(s.w), static_cast<double>(s.h), light_ ? 1 : 0, static_cast<double>(tagW),
@@ -1452,53 +1478,77 @@ void PluginWindow::drawScreen(v::Canvas& c, float scale) {
             c.text(cx, ty + 21.0f + 8.5f + 17.0f * static_cast<float>(i), lines[i].c_str(), kindInk, v::Align::Center, v::TextStyle::Body);
     };
 
+    if (motion != nullptr) spaced(c, motionX + 6.0f, tagY + 8.0f, *motion, kindInk, v::Align::Left, v::TextStyle::Tiny, 1.14f);
+
+    // En-tête, entre les étiquettes. Anneau : la porteuse (fixe, ou multiple de la voix et sa fréquence du moment).
+    // Hauteur : ses réglages en quelques mots ; après un geste, la phrase qui l'explique, puis les réglages reviennent
+    // (l'une s'efface avant que les autres n'apparaissent).
+    std::string readout;
+    float readoutAlpha = 1.0f;
     if (ring) {
-        // En-tête : la porteuse (fixe, ou multiple de la voix et sa fréquence du moment), le ralenti.
-        spaced(c, motionX + 6.0f, tagY + 8.0f, motion, kindInk, v::Align::Left, v::TextStyle::Tiny, 1.14f);
         const kbve::RingModulatorParams& r = values_.ringModulator;
         const kbve::Parameter* frequency = kbve::findParameter("ringmod.frequency");
         const kbve::Parameter* track = kbve::findParameter("ringmod.track");
-        std::string readout;
         if (r.trackRatio > 0.0) {
             const double hz = scope_.carrierHz();
             readout = fill(ringTrack_, format(*track, r.trackRatio), hz > 0.0 ? format(*frequency, hz) : std::string("\xE2\x80\x94"));
         } else {
             readout = fill(ringFixed_, format(*frequency, r.frequencyHz));
         }
-        const float readoutRight = motionX - 10.0f, readoutLeft = tagX + tagW + 10.0f;
-        if (readoutRight - readoutLeft > 24.0f)
-            c.text(readoutRight, tagY + 8.0f, fit(c, readout, readoutRight - readoutLeft, v::TextStyle::Strong).c_str(), ink(hex(0xE4E9EE)),
-                   v::Align::Right, v::TextStyle::Strong);
-
-        // La bande en direct, puis le zoom et ses deux plans, découpés à l'écran (et à la zone qui défile). Sur la
-        // bande, le repère de l'extrait montré en grand.
-        const float top = tagY + 16.0f + 8.0f, bottom = s.y + s.h - 6.0f;
-        const v::Rect plot{s.x + 6.0f, top, s.w - 12.0f, bottom - top};
-        const float bandH = std::round(std::clamp(0.2f * plot.h, 44.0f, 64.0f));
-        const v::Rect live{plot.x, plot.y, plot.w, bandH};
-        const v::Rect zoom{plot.x, plot.y + bandH + 4.0f, plot.w, plot.h - bandH - 4.0f};
-        float clipTop = plot.y, clipBottom = plot.y + plot.h;
-        if (lay_.narrow) {
-            clipTop = std::max(clipTop, vp.y);
-            clipBottom = std::min(clipBottom, vp.y + vp.h);
+    } else if (pitch) {
+        const v::PitchView& model = pitch_.model();
+        const v::PitchLabels& names = ViewTexts::instance().pitch();
+        const float emphasis = static_cast<float>(model.emphasis());
+        if (emphasis > 0.5f) {
+            readout = model.explanation(names);
+            readoutAlpha = 2.0f * emphasis - 1.0f;
+        } else {
+            for (const v::Metric& metric : model.metrics(names))
+                readout += (readout.empty() ? "" : "  \xC2\xB7  ") + metric.label + " " + metric.value;
+            readoutAlpha = 1.0f - 2.0f * emphasis;
         }
-        if (clipBottom > clipTop) {
-            c.clip(plot.x, clipTop, plot.w, clipBottom - clipTop);
-            band_.draw(c, live, liveLabel_);
-            c.line({plot.x, zoom.y + 0.5f}, {plot.x + plot.w, zoom.y + 0.5f}, ink(hex(0x20242A)), 1.0f);
-            scope_.draw(c, zoom, ringLabels_, !values_.ringModulatorEnabled);
+    }
+    const float readoutRight = motionW > 0.0f ? motionX - 10.0f : s.x + s.w - 6.0f - 12.0f, readoutLeft = tagX + tagW + 10.0f;
+    if (!readout.empty() && readoutRight - readoutLeft > 24.0f)
+        c.text(readoutRight, tagY + 8.0f, fit(c, readout, readoutRight - readoutLeft, v::TextStyle::Strong).c_str(), ink(hex(0xE4E9EE), readoutAlpha),
+               v::Align::Right, v::TextStyle::Strong);
+
+    // La bande en direct, puis le plan du module, découpés à l'écran (et à la zone qui défile). Anneau : le zoom et
+    // ses deux plans, et sur la bande le repère de l'extrait montré en grand. Hauteur : son plan, au temps de la bande.
+    const float top = tagY + 16.0f + 8.0f, bottom = s.y + s.h - 6.0f;
+    const v::Rect plot{s.x + 6.0f, top, s.w - 12.0f, bottom - top};
+    const float bandH = std::round(std::clamp(0.2f * plot.h, 44.0f, 64.0f));
+    const v::Rect live{plot.x, plot.y, plot.w, bandH};
+    const v::Rect below{plot.x, plot.y + bandH + 4.0f, plot.w, plot.h - bandH - 4.0f};
+    float clipTop = plot.y, clipBottom = plot.y + plot.h;
+    if (lay_.narrow) {
+        clipTop = std::max(clipTop, vp.y);
+        clipBottom = std::min(clipBottom, vp.y + vp.h);
+    }
+    if (clipBottom > clipTop) {
+        c.clip(plot.x, clipTop, plot.w, clipBottom - clipTop);
+        band_.draw(c, live, liveLabel_);
+        c.line({plot.x, below.y + 0.5f}, {plot.x + plot.w, below.y + 0.5f}, ink(hex(0x20242A)), 1.0f);
+        if (ring) {
+            scope_.draw(c, below, ringLabels_, !values_.ringModulatorEnabled);
             if (scope_.hasVoice()) {
                 const long long shown = scope_.shownIndex();
                 band_.drawMarker(c, live, shadow_.streamIndex(shown), shadow_.streamIndex(shown + static_cast<long long>(scope_.windowSamples())),
                                  static_cast<float>(scope_.opacity()));
             }
-            if (lay_.narrow) c.clip(vp.x, vp.y, vp.w, vp.h);
-            else c.resetClip();
+        } else if (pitch) {
+            pitch_.draw(c, below, band_, pitchLabels_, ViewTexts::instance().pitch());
         }
-        if (!scope_.hasVoice()) message(ringWaiting_, ringWaitingBody_, zoom.y, zoom.y + zoom.h);
+        if (lay_.narrow) c.clip(vp.x, vp.y, vp.w, vp.h);
+        else c.resetClip();
+    }
+    if (ring) {
+        if (!scope_.hasVoice()) message(ringWaiting_, ringWaitingBody_, below.y, below.y + below.h);
+    } else if (pitch) {
+        if (!pitch_.hasVoice()) message(pitchWaiting_, pitchWaitingBody_, below.y, below.y + below.h);
     } else {
         const Texts& texts = Texts::instance();
-        message(todoTitle_, fill(todoBody_, texts.get(std::string("Module.Todo.") + selected().id, "")), tagY + 16.0f, s.y + s.h - 6.0f);
+        message(todoTitle_, fill(todoBody_, texts.get(std::string("Module.Todo.") + selected().id, "")), below.y, below.y + below.h);
     }
 
     // Le verre, par-dessus tout ce qui s'affiche (::before de la maquette).

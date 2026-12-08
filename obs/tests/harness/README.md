@@ -19,12 +19,15 @@ cmake --build --preset windows-x64 --target kbve-obs-harness
 
 ## Lancer
 
-Le moteur d'OBS (`obs.dll`) doit être dans le `PATH` : celui d'une installation d'OBS 31 suffit
-(`C:\Program Files\obs-studio\bin\64bit`). Le dossier de configuration doit être vide (le banc y écrit ses presets ;
-la configuration de l'utilisateur n'est jamais touchée).
+À lancer dans `obs/`. Le moteur d'OBS (`obs.dll`) doit être dans le `PATH` : celui d'une installation d'OBS 31 suffit
+(`C:\Program Files\obs-studio\bin\64bit`). Le dossier `data` à donner est celui de `rundir`, qui réunit les textes du
+filtre et ceux du moteur (pas `obs/data`). Le dossier de configuration doit être vide, et neuf à chaque passage : le
+banc y écrit ses presets et ses exports, puis compte ce qu'il y trouve (la configuration de l'utilisateur n'est jamais
+touchée). Les chemins peuvent être relatifs, écrits avec `\` comme avec `/`.
 
 ```
-kbve-obs-harness build_x64\RelWithDebInfo\kb-voice-engine.dll build_x64\rundir\RelWithDebInfo\kb-voice-engine <dossier vide>
+$env:PATH = "C:\Program Files\obs-studio\bin\64bit;$env:PATH"
+.\build_x64\RelWithDebInfo\kbve-obs-harness.exe build_x64\RelWithDebInfo\kb-voice-engine.dll build_x64\rundir\RelWithDebInfo\kb-voice-engine <dossier vide>
 ```
 
 Le banc sert aussi à vérifier un zip de version : on le lance sur la DLL et le dossier `data` décompressés.

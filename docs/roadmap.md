@@ -310,6 +310,11 @@ Problème connu : Alien sort environ 1,1 dB plus bas à 48 kHz qu'à 44,1 kHz. 
   la fenêtre (réglages grisés, réglages rapides, annuler / rétablir, comparaison A/B, bibliothèque de presets), les
   textes traduits communs (`locale/`, noms des modules en anglais), les bascules sans clic, les formules des modules
   appelées par les vues, les niveaux gauche / droite et les préférences d'affichage.
+  Fait (jalons 3 et 4) : le plugin (son égal à celui du moteur au bit près, latence déclarée à l'hôte, état au format
+  `.kbvoice`, presets d'usine dans la liste de programmes de l'hôte, contrôle par le `validator` du SDK), le kit
+  d'interface dessiné sans bibliothèque graphique, la fenêtre de la maquette et le modulateur en anneau complet, avec
+  son écran. En cours (jalon 5) : l'écran de chaque module (faits : la bande en direct en haut de chacun, la hauteur),
+  puis la bibliothèque de presets, annuler / rétablir, la comparaison A/B et la navigation au clavier.
 
 - **Son, déjà corrigé pour cette version** :
   - quand les formants descendent (Alien, Géant, Démon), le niveau ne dépend plus de l'instant où la voix commence :
@@ -326,8 +331,8 @@ Problème connu : Alien sort environ 1,1 dB plus bas à 48 kHz qu'à 44,1 kHz. 
   - le cœur portable (son, presets, latence, mesure du coût) ;
   - le format de presets commun : les mêmes fichiers `.kbvoice` passeront d'OBS au VST3 ;
   - les vues, dessinées sur une surface abstraite.
-- **Dépendances** : le SDK VST3 (licence à vérifier au moment du choix) ; une surface de dessin pour l'interface
-  du plugin ; l'état du plugin, enregistré au format des presets.
+- **Dépendances** : le SDK VST3, sous licence MIT depuis sa version 3.8, et VSTGUI, livré avec (licence de type
+  BSD), qui porte l'interface du plugin ; l'état du plugin, enregistré au format des presets.
 - **Complexité** : élevée.
 - **Critères d'acceptation** :
   - même son que le filtre OBS au bit près, à réglages égaux ;

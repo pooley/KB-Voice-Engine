@@ -116,6 +116,8 @@ public:
     /// Temps écoulé depuis l'appel précédent, en secondes : fait avancer la glissade et l'explication après un
     /// changement de réglage. L'hôte l'appelle avant chaque dessin.
     void animate(double seconds) noexcept;
+    /// Les courbes arrivent tout de suite à leur nouvelle forme (moins d'animations demandé par le système).
+    void finishGlide() noexcept { glide_ = kGlideSeconds; }
     /// Une animation est en cours (glissade, fondu de l'explication) : l'hôte redessine à chaque image.
     bool animating() const noexcept;
     /// Change quand ce qui est montré change (mesure reçue, réglage) : l'hôte ne redessine qu'alors.

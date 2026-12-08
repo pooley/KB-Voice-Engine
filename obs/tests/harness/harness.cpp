@@ -237,8 +237,14 @@ int main(int argc, char **argv)
 	obs_audio_info ai{48000, SPEAKERS_STEREO};  // la fréquence par défaut d'OBS
 	if (!obs_reset_audio(&ai))
 		return std::printf("obs_reset_audio a échoué\n"), 1;
+	// libobs tire le nom du module de son chemin en ne coupant qu'aux « / » : écrit avec des « \ », le nom serait le
+	// chemin entier, et le filtre rangerait ses presets dans un sous-dossier de ce nom.
+	std::string modulePath = argv[1];
+	for (char &ch : modulePath)
+		if (ch == '\\')
+			ch = '/';
 	obs_module_t *module = nullptr;
-	if (obs_open_module(&module, argv[1], argv[2]) != MODULE_SUCCESS || !obs_init_module(module))
+	if (obs_open_module(&module, modulePath.c_str(), argv[2]) != MODULE_SUCCESS || !obs_init_module(module))
 		return std::printf("module non chargé\n"), 1;
 
 	// Chaque preset d'usine a sa description (ce qu'on entend) et sa famille, traduites.
