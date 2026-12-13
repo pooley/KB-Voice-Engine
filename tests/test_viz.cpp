@@ -28,7 +28,10 @@
 //   résonateur (pics sur les harmoniques, impaires seules, axe linéaire) ; ceux de la saturation et du bitcrusher
 //   (courbe du module ; seuil d'arrondi et part de la voix au-delà ; extrait lu dans la chaîne au même moment de la
 //   voix, calé sur un passage par zéro, relu après un recalcul, remplacé en fondu seulement par de la voix nouvelle ;
-//   marches sur les niveaux ; rien de redessiné au repos ; figé).
+//   marches sur les niveaux ; rien de redessiné au repos ; figé) ; ceux de l'écho et de la réverbération (son bref
+//   mesuré comme les vues d'OBS ; fin de la dernière phrase trouvée dans la chaîne, niveaux par tranches de 10 ms, la
+//   queue du module après la voix ; geste expliqué, glissade, trace du preset ; rien de redessiné au repos ; figé ;
+//   silence seul : pas d'extrait).
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -65,6 +68,7 @@
 #include "kbve/viz/ShapeScreen.h"
 #include "kbve/viz/Spectrum.h"
 #include "kbve/viz/SpectrumView.h"
+#include "kbve/viz/TailScreen.h"
 
 namespace {
 
@@ -2823,6 +2827,210 @@ void testShapeScreen() {
     CHECK(!crusher.hasVoice() && crusher.hasExtract());
 }
 
+/// Niveau efficace (dB) d'une tranche de la chaîne, calculé comme l'écran de l'écho et de la réverbération.
+float sliceDb(const kbve::viz::ShadowChain& chain, kbve::viz::ShadowChain::Which which, int stage, long long begin, long long n) {
+    double e = 0.0;
+    for (long long i = begin; i < begin + n; ++i) {
+        const double v = chain.at(which, stage, i);
+        e += v * v;
+    }
+    return static_cast<float>(std::max(-120.0, 10.0 * std::log10(e / static_cast<double>(n) + 1e-20)));
+}
+
+void testTailScreen() {
+    using kbve::viz::EchoView;
+    using kbve::viz::LiveBand;
+    using kbve::viz::ReverbView;
+    using kbve::viz::ShadowChain;
+    using kbve::viz::TailScreen;
+    kbve::EngineParams params = kbve::presets::klubbotOriginal();
+    params.pitchEnabled = false;
+    params.delayEnabled = true;
+    params.delay.timeMs = 250.0;
+    params.delay.feedback = 0.5;
+    params.delay.toneHz = 6000.0;
+    params.delay.pingPong = false;
+    params.delay.mix = 0.5;
+    params.reverbEnabled = true;
+    params.reverb.size = 0.5;
+    params.reverb.decaySeconds = 1.5;
+    params.reverb.toneHz = 8000.0;
+    params.reverb.preDelayMs = 20.0;
+    params.reverb.mix = 0.4;
+
+    // L'écho : son entrée et sa sortie ; le son bref, mesuré comme la vue d'OBS, tout de suite.
+    const int echo = kbve::stageOf("delay");
+    TailScreen screen;
+    screen.prepare(kRate);
+    screen.setKind(TailScreen::Kind::Delay);
+    CHECK(screen.stages() == (ShadowChain::stageBit(echo - 1) | ShadowChain::stageBit(echo)));
+    screen.setSettings(params, params);
+    CHECK(screen.focus().empty() && !screen.settingsDiffer());
+    ShadowChain chain;
+    chain.prepare(kRate, 2.0 * LiveBand::kSweepSeconds + 1.0);
+    chain.setStages(screen.stages());
+    chain.setActive(true);
+    chain.setSettings(params, params);
+    chain.update(1.0);
+    LiveBand band;
+    band.prepare(kRate);
+    CHECK(screen.update(chain, band, 1.0 / 30.0, false) && !screen.hasExtract());
+    const std::vector<EchoView::Tap> taps = EchoView::measureTaps(params, kRate);
+    bool same = taps.size() >= 3 && taps.size() == screen.taps(1).size() && taps.size() == screen.taps(0).size();
+    for (std::size_t k = 0; same && k < taps.size(); ++k) same = taps[k].seconds == screen.taps(1)[k].seconds && taps[k].db == screen.taps(1)[k].db;
+    int audible = 0;
+    for (const EchoView::Tap& tap : taps) audible += tap.db >= EchoView::kAudibleDb ? 1 : 0;
+    CHECK(same && audible >= 3 && screen.repeats(1) == audible && screen.repeats(0) == audible && std::fabs(taps[0].seconds - 0.25) < 0.002);
+    // Au moins trois répétitions et demie, au plus 3 s ; jusqu'à la dernière au-dessus de -48 dB, et une demi-période.
+    double last = 0.0;
+    for (const EchoView::Tap& tap : taps)
+        if (tap.db >= -48.0) last = tap.seconds;
+    CHECK(std::fabs(screen.span() - std::min(3.0, std::max(0.875, last + 0.125))) < 1e-9);
+    const kbve::viz::Rect area{10.0f, 100.0f, 700.0f, 300.0f};
+    TailScreen::Labels labels;
+    labels.decimal = ',';
+    RecordingCanvas waiting(800.0f, 500.0f);
+    screen.draw(waiting, area, labels);
+    CHECK(waiting.finite && waiting.overflows == 0 && waiting.drew("Waiting for the voice") && waiting.drew("A SHORT SOUND") &&
+          waiting.drew("END OF THE LAST PHRASE") && waiting.drew("+0,5\xC2\xA0s") && waiting.drew("+1\xC2\xA0s") &&
+          waiting.drew("\xE2\x88\x92" "24\xC2\xA0" "dB") && !waiting.drew("PRESET"));
+
+    // Trois secondes de voix (coupée de silences de 200 ms, trop courts pour finir une phrase), puis elle se tait : la
+    // chaîne garde une seconde de silence. La fin de la phrase est trouvée, figé : tout de suite, sans fondu.
+    feed(chain, band, voice(static_cast<int>(3.0 * kRate)));
+    feed(chain, band, std::vector<float>(static_cast<std::size_t>(1.5 * kRate), 0.0f));
+    chain.update(1.0 / 30.0);
+    for (int k = 0; k < 135; ++k) band.update(1.0 / 30.0, false);
+    CHECK(chain.paused() && chain.processed() == chain.received());
+    CHECK(screen.update(chain, band, 0.0, true) && screen.hasExtract() && screen.opacity() == 1.0);
+    const long long n = screen.sliceSamples();
+    const long long at = screen.extractIndex();
+    const std::size_t valid = screen.extractValid();
+    const long long lag = chain.stageLatency(echo - 1);  // l'entrée du module, en retard sur la voix reçue
+    CHECK(n == std::lround(0.01 * kRate) && at >= chain.oldest() && (at - lag) % n == 0 && screen.extractSlices() == 130 && valid >= 90 &&
+          valid <= 130);
+    // Les niveaux : ceux de la chaîne, tranche par tranche (les sorties au même moment de la voix) ; la voix reçue se
+    // tait entre la 30e et la 31e tranche (0,3 s), et ne reprend pas.
+    const long long delay = chain.stageLatency(echo) - chain.stageLatency(echo - 1);
+    bool read = screen.extractDb(0).size() == 130 && screen.extractDb(1).size() == 130 && screen.extractDb(2).size() == 130;
+    for (std::size_t k = 0; read && k < valid; ++k) {
+        const long long begin = at + static_cast<long long>(k) * n;
+        read = std::fabs(screen.extractDb(0)[k] - sliceDb(chain, ShadowChain::Current, echo - 1, begin, n)) < 1e-4f &&
+               std::fabs(screen.extractDb(1)[k] - sliceDb(chain, ShadowChain::Current, echo, begin + delay, n)) < 1e-4f &&
+               std::fabs(screen.extractDb(2)[k] - sliceDb(chain, ShadowChain::Initial, echo, begin + delay, n)) < 1e-4f;
+    }
+    bool silent = true;
+    for (std::size_t k = 30; k < valid; ++k) silent = silent && sliceDb(chain, ShadowChain::Current, 0, at - lag + static_cast<long long>(k) * n, n) <= ShadowChain::kVoiceDb;
+    CHECK(read && sliceDb(chain, ShadowChain::Current, 0, at - lag + 29 * n, n) > ShadowChain::kVoiceDb && silent);
+    // Après la voix, ses répétitions : 250 ms après la fin, la sortie est bien au-dessus de l'entrée.
+    CHECK(screen.extractDb(1)[30 + 26] > screen.extractDb(0)[30 + 26] + 30.0f && screen.extractDb(1)[30 + 26] > -40.0f);
+    long long from = 0, to = 0;
+    CHECK(screen.extractSpan(chain, from, to) && to - from == static_cast<long long>(valid) * n);
+    CHECK(!screen.update(chain, band, 1.0, true) && !screen.update(chain, band, 1.0, false));  // au repos : rien ne bouge
+    RecordingCanvas canvas(800.0f, 500.0f);
+    screen.draw(canvas, area, labels);
+    CHECK(canvas.finite && canvas.overflows == 0 && canvas.drew("INPUT") && canvas.drew("CURRENT SETTINGS") && !canvas.drew("PRESET") &&
+          !canvas.drew("Waiting for the voice") && canvas.drew("0,5\xC2\xA0s"));
+
+    // Sans figer : l'extrait apparaît en fondu, puis plus rien ne bouge.
+    TailScreen fading;
+    fading.prepare(kRate);
+    fading.setKind(TailScreen::Kind::Delay);
+    fading.setSettings(params, params);
+    CHECK(fading.update(chain, band, 1.0 / 30.0, false) && fading.hasExtract() && fading.opacity() < 1.0 && fading.extractIndex() == at);
+    CHECK(fading.update(chain, band, TailScreen::kGlideSeconds + 0.6, false) && fading.opacity() == 1.0);
+    CHECK(!fading.update(chain, band, 1.0 / 30.0, false));
+
+    // Un seul réglage : un geste, expliqué ; les répétitions et l'échelle des temps glissent ; la chaîne recalcule et
+    // l'extrait est relu au même endroit (le preset en pointillés).
+    kbve::EngineParams slow = params;
+    slow.delay.timeMs = 500.0;
+    screen.setSettings(slow, params);
+    CHECK(screen.focus() == "delay.time" && screen.emphasis() == 1.0 && screen.settingsDiffer());
+    chain.setSettings(slow, params);
+    chain.update(1.0);
+    CHECK(screen.update(chain, band, 1.0 / 30.0, false) && std::fabs(screen.taps(1)[0].seconds - 0.5) < 0.002 &&
+          std::fabs(screen.taps(0)[0].seconds - 0.25) < 0.002 && screen.span() > 1.75 - 1e-9);
+    CHECK(screen.update(chain, band, 1.0 / 30.0, false) && screen.extractIndex() == at);  // en pleine glissade
+    bool reread = true;
+    for (std::size_t k = 0; reread && k < screen.extractValid(); ++k)
+        reread = std::fabs(screen.extractDb(1)[k] - sliceDb(chain, ShadowChain::Current, echo, at + static_cast<long long>(k) * n + delay, n)) < 1e-4f;
+    bool differs = false;  // les répétitions ne tombent plus au même moment
+    for (std::size_t k = 30; k < screen.extractValid(); ++k) differs = differs || std::fabs(screen.extractDb(1)[k] - screen.extractDb(2)[k]) > 3.0f;
+    CHECK(reread && differs);
+    RecordingCanvas moved(800.0f, 500.0f);
+    screen.draw(moved, area, labels);
+    CHECK(moved.finite && moved.overflows == 0 && moved.drew("PRESET"));
+    screen.update(chain, band, TailScreen::kGlideSeconds + kbve::viz::Gesture::kExplainSeconds, false);
+    CHECK(screen.update(chain, band, 1.0, false) && screen.focus().empty() && !screen.update(chain, band, 1.0 / 30.0, false));
+
+    // La réverbération : son entrée et sa sortie ; son extinction, celle de la vue d'OBS.
+    const int room = kbve::stageOf("reverb");
+    TailScreen reverb;
+    reverb.prepare(kRate);
+    reverb.setKind(TailScreen::Kind::Reverb);
+    CHECK(reverb.stages() == (ShadowChain::stageBit(room - 1) | ShadowChain::stageBit(room)));
+    reverb.setSettings(params, params);
+    chain.setStages(reverb.stages());
+    chain.setSettings(params, params);
+    chain.update(1.0);
+    const auto started = std::chrono::steady_clock::now();
+    const ReverbView::Decay decay = ReverbView::measureDecay(params, kRate);
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+    // Les répétitions de l'écho entrent encore dans la réverbération après la voix : la fin de la phrase est celle de
+    // la voix reçue, la même que pour l'écho.
+    CHECK(reverb.update(chain, band, 0.0, true) && reverb.hasExtract() && reverb.extractIndex() - chain.stageLatency(room - 1) == at - lag);
+    CHECK(decay.seconds > 1.1 && decay.seconds < 1.9 && reverb.decaySeconds(1) == decay.seconds && reverb.decaySeconds(0) == decay.seconds);
+    CHECK(reverb.decayDb(1, 0.005) == decay.curve[0] && reverb.decayDb(1, 0.505) == decay.curve[50] && decay.curve[0] < -100.0);
+    CHECK(std::fabs(reverb.span() - std::clamp(decay.end * 1.05, 0.5, 10.0)) < 1e-9);
+    // Sans l'écho : après la voix, la queue de la pièce seule (relue au même endroit).
+    kbve::EngineParams roomy = params;
+    roomy.delayEnabled = false;
+    reverb.setSettings(roomy, roomy);
+    CHECK(reverb.focus().empty());  // l'écho n'est pas un réglage de la réverbération
+    chain.setSettings(roomy, roomy);
+    chain.update(1.0);
+    CHECK(reverb.update(chain, band, 0.0, true) && reverb.extractIndex() - chain.stageLatency(room - 1) == at - lag);
+    const std::size_t tail = reverb.extractValid();
+    CHECK(tail >= 90 && reverb.extractDb(1)[30 + 20] > reverb.extractDb(0)[30 + 20] + 20.0f && reverb.extractDb(1)[30 + 20] > -45.0f);
+    RecordingCanvas hall(800.0f, 500.0f);
+    reverb.draw(hall, area, labels);
+    CHECK(hall.finite && hall.overflows == 0 && hall.drew("A SHORT SOUND") && hall.drew("\xE2\x88\x92" "48\xC2\xA0" "dB") && hall.drew("\xC2\xA0s"));
+    kbve::EngineParams longer = roomy;
+    longer.reverb.decaySeconds = 3.0;
+    reverb.setSettings(longer, roomy);
+    CHECK(reverb.focus() == "reverb.decay" && reverb.update(chain, band, 0.2, false));
+    CHECK(reverb.decaySeconds(1) > reverb.decaySeconds(0) + 0.8 && reverb.span() > decay.end * 1.05);
+    kbve::EngineParams dry = longer;
+    dry.reverbEnabled = false;
+    reverb.setSettings(dry, roomy);
+    reverb.update(chain, band, 1.0, true);
+    CHECK(reverb.focus() == "reverb.enabled" && reverb.decaySeconds(1) == 0.0 && reverb.span() == std::clamp(decay.end * 1.05, 0.5, 10.0));
+    RecordingCanvas off(800.0f, 500.0f);
+    reverb.draw(off, area, labels);
+    CHECK(off.finite && off.overflows == 0 && off.drew("PRESET"));
+
+    // Le silence seul : pas de fin de phrase, pas d'extrait.
+    ShadowChain quiet;
+    quiet.prepare(kRate, 2.0 * LiveBand::kSweepSeconds + 1.0);
+    quiet.setStages(screen.stages());
+    quiet.setActive(true);
+    quiet.setSettings(params, params);
+    quiet.update(1.0);
+    LiveBand still;
+    still.prepare(kRate);
+    feed(quiet, still, std::vector<float>(static_cast<std::size_t>(3.0 * kRate), 0.0f));
+    quiet.update(1.0 / 30.0);
+    for (int k = 0; k < 90; ++k) still.update(1.0 / 30.0, false);
+    TailScreen empty;
+    empty.prepare(kRate);
+    empty.setKind(TailScreen::Kind::Delay);
+    empty.setSettings(params, params);
+    empty.update(quiet, still, 0.0, true);
+    CHECK(!empty.hasExtract() && empty.extractIndex() == -1);
+    std::printf("   (extinction d'une réverbération : %.1f ms par mesure)\n", ms);
+}
+
 int main() {
     testIcons();
     testChrome();
@@ -2845,6 +3053,7 @@ int main() {
     testResponseScreen();
     testResonatorScreen();
     testShapeScreen();
+    testTailScreen();
     testSpectrum();
     testModuleViews();
     testPauseKeepsLastPhrase();

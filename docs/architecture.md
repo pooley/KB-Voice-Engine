@@ -125,7 +125,11 @@ une impulsion dans un moteur où il est seul allumé (le moteur de l'écran est 
 moteur neuf), sur le spectre moyen de la voix qui entre dans le module pendant le passage que montre la bande. Ceux
 de la saturation et du bitcrusher (`ShapeScreen.h`) tracent la courbe de transfert du module (`Saturator::transfer`,
 le pas de `Bitcrusher::quantizationStep`) sur la répartition des valeurs de la voix qui entre, et un extrait lu dans
-la chaîne d'ombre à l'entrée et à la sortie du module, au même moment de la voix (latence du module retirée). Les
+la chaîne d'ombre à l'entrée et à la sortie du module, au même moment de la voix (latence du module retirée). Ceux
+de l'écho et de la réverbération (`TailScreen.h`) mesurent un son bref passé dans le module seul avec les fonctions
+mêmes des vues d'OBS (`EchoView::measureTaps`, `ReverbView::measureDecay`), et lisent dans la chaîne d'ombre la fin
+de la dernière phrase, cherchée sur la voix reçue, à l'entrée et à la sortie du module. Le cycle des extraits de ces
+quatre écrans (fondu, maintien, relecture après un recalcul, remplacement) est commun (`ExtractCycle.h`). Les
 gestes de ces écrans (un seul réglage du module qui change) sont reconnus par `Gesture.h`. Un écran qui vient de
 s'ouvrir attend que la chaîne d'ombre ait rempli les étages qu'il lit (`ShadowChain::filled`) : en attendant, ils se
 lisent nuls.
@@ -161,7 +165,8 @@ l'interface. Le résultat est le même, au bit près, que s'ils étaient faits s
     et du filtre de bande : courbe égale à celle d'un moteur neuf, effet par zone, module coupé ou sans dosage à plat ;
     celui du résonateur : pics sur les harmoniques, impaires seules ; ceux de la saturation et du bitcrusher : courbe
     du module, extrait lu dans la chaîne au même moment de la voix, marches sur les niveaux, remplacé en fondu par de
-    la voix nouvelle seulement ; la chaîne d'ombre réduite à quelques étages, au bit près, remplis seulement après le recalcul) ;
+    la voix nouvelle seulement ; ceux de l'écho et de la réverbération : son bref mesuré comme les vues d'OBS, fin de
+    phrase trouvée sur la voix reçue, niveaux de la chaîne tranche par tranche, queue du module après la voix ; la chaîne d'ombre réduite à quelques étages, au bit près, remplis seulement après le recalcul) ;
   - les commandes (gestes de la souris et du clavier, focus, bulles d'aide, rien à redessiner au repos) ;
   - le moteur des matières (aires exactes, ombres, dégradés, grain conforme à celui du navigateur).
 - **Empreintes du son** : `tests/golden_presets.inc` garde une empreinte de la sortie des 30 presets d'usine, à

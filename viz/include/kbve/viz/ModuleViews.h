@@ -220,6 +220,9 @@ public:
     /// Répétitions audibles (au-dessus de -40 dB) : 0 preset, 1 réglage en cours.
     int repeats(int which) const noexcept;
     const std::vector<Tap>& taps(int which) const noexcept { return taps_[which]; }
+    /// Les répétitions d'un son bref passé dans le module seul, réglé sur `params` : temps et niveau (gain à 1 kHz) de
+    /// chacune, jusqu'à 60 dB sous la voix ; aucune si l'écho est coupé ou sans niveau. Partagé avec l'écran du plugin.
+    static std::vector<Tap> measureTaps(const EngineParams& params, double sampleRate);
 
     static constexpr double kAudibleDb = -40.0;
 
@@ -252,6 +255,17 @@ public:
 
     static constexpr double kSlice = 0.01;    ///< tranches de 10 ms
     static constexpr double kSeconds = 10.0;  ///< durée calculée
+    static constexpr double kMissingDb = -200.0;  ///< tranche sans réverbération
+
+    /// Extinction d'un son bref passé dans le module seul, réglé sur `params`.
+    struct Decay {
+        std::vector<double> curve;  ///< niveau par tranche de kSlice sur kSeconds (dB, voix = 0 dB), kMissingDb sans
+        double seconds = 0.0;       ///< durée mesurée (extinction de 60 dB à 1 kHz) ; 0 sans réverbération
+        double end = 0.0;           ///< fin utile de la courbe (s) : sous -60 dB ensuite
+    };
+    /// Mesure de l'extinction (énergie autour de 1 kHz par tranche, rapportée à celle de la voix). Partagé avec l'écran
+    /// du plugin.
+    static Decay measureDecay(const EngineParams& params, double sampleRate);
 
 private:
     const char* module() const noexcept override { return "reverb"; }

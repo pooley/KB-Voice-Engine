@@ -13,14 +13,13 @@ namespace {
 constexpr double kFloorDb = -60.0;  // bas de l'échelle
 constexpr double kProbeHz = 1000.0; // niveau mesuré à 1 kHz, au cœur de la voix
 constexpr int kBlock = 4096;
-constexpr double kMissing = -200.0; // pas de réverbération
 }  // namespace
 
 void ReverbView::prepare(double sampleRate) {
     sampleRate_ = sampleRate > 0.0 ? sampleRate : 48000.0;
     const auto slices = static_cast<std::size_t>(kSeconds / kSlice);
     for (int w = 0; w < 2; ++w) {
-        curve_[w].assign(slices, kMissing);
+        curve_[w].assign(slices, kMissingDb);
         from_[w] = curve_[w];
         decay_[w] = end_[w] = 0.0;
     }
@@ -29,16 +28,23 @@ void ReverbView::prepare(double sampleRate) {
 }
 
 void ReverbView::compute(int which, const EngineParams& params) {
+    Decay decay = measureDecay(params, sampleRate_);
+    curve_[which] = std::move(decay.curve);
+    decay_[which] = decay.seconds;
+    end_[which] = decay.end;
+}
+
+ReverbView::Decay ReverbView::measureDecay(const EngineParams& params, double sampleRate) {
     // Le module seul reçoit un son bref (une impulsion, sur les deux canaux) ; la réverbération seule (la voix
     // retirée), filtrée autour de 1 kHz, donne son énergie par tranche de 10 ms, rapportée à celle de la voix.
-    std::vector<double>& curve = curve_[which];
-    std::fill(curve.begin(), curve.end(), kMissing);
-    decay_[which] = end_[which] = 0.0;
-    if (!params.reverbEnabled || params.reverb.mix <= 0.0) return;
+    Decay out;
+    std::vector<double>& curve = out.curve;
+    curve.assign(static_cast<std::size_t>(kSeconds / kSlice), kMissingDb);
+    if (!params.reverbEnabled || params.reverb.mix <= 0.0) return out;
     Reverb reverb;
     reverb.setParams(params.reverb);
-    reverb.prepare({sampleRate_, kBlock, 2});
-    const auto total = static_cast<std::size_t>(kSeconds * sampleRate_);
+    reverb.prepare({sampleRate, kBlock, 2});
+    const auto total = static_cast<std::size_t>(kSeconds * sampleRate);
     std::vector<float> left(total, 0.0f), right(total, 0.0f);
     left[0] = right[0] = 1.0f;
     for (std::size_t start = 0; start < total; start += kBlock) {
@@ -47,9 +53,9 @@ void ReverbView::compute(int which, const EngineParams& params) {
     }
     left[0] -= 1.0f;  // la réverbération seule
     Biquad band, reference;
-    band.design(Biquad::Type::BandPass, sampleRate_, kProbeHz, 1.4);
-    reference.design(Biquad::Type::BandPass, sampleRate_, kProbeHz, 1.4);
-    const auto slice = static_cast<std::size_t>(kSlice * sampleRate_);
+    band.design(Biquad::Type::BandPass, sampleRate, kProbeHz, 1.4);
+    reference.design(Biquad::Type::BandPass, sampleRate, kProbeHz, 1.4);
+    const auto slice = static_cast<std::size_t>(kSlice * sampleRate);
     double voice = 0.0;  // la voix (l'impulsion) dans la même bande, sur une tranche
     for (std::size_t i = 0; i < slice; ++i) {
         const double v = reference.process(i == 0 ? 1.0f : 0.0f);
@@ -70,12 +76,13 @@ void ReverbView::compute(int which, const EngineParams& params) {
         if (t5 < 0.0 && curve[k] < curve[top] - 5.0) t5 = kSlice * static_cast<double>(k);
         if (t35 < 0.0 && curve[k] < curve[top] - 35.0) t35 = kSlice * static_cast<double>(k);
     }
-    if (t5 >= 0.0 && t35 > t5) decay_[which] = 2.0 * (t35 - t5);
+    if (t5 >= 0.0 && t35 > t5) out.seconds = 2.0 * (t35 - t5);
     for (std::size_t k = curve.size(); k-- > top;)
         if (curve[k] >= kFloorDb) {
-            end_[which] = kSlice * static_cast<double>(k + 1);
+            out.end = kSlice * static_cast<double>(k + 1);
             break;
         }
+    return out;
 }
 
 void ReverbView::refresh(const ShadowChain& chain) {
@@ -99,7 +106,7 @@ void ReverbView::refresh(const ShadowChain& chain) {
 
 double ReverbView::levelDb(int which, double seconds) const noexcept {
     const auto k = static_cast<std::size_t>(std::max(0.0, seconds / kSlice));
-    return k < curve_[which].size() ? curve_[which][k] : kMissing;
+    return k < curve_[which].size() ? curve_[which][k] : kMissingDb;
 }
 
 std::vector<Metric> ReverbView::metrics(const ViewLabels& l) const {
@@ -177,7 +184,7 @@ void ReverbView::drawPlot(Canvas& c, float left, float top, float right, float b
     c.line({pointerX_, top}, {pointerX_, bottom}, t.axis, 1.0f);
     const auto row = [&](int w) {
         const double db = levelDb(w, s);
-        return db <= kMissing + 1.0 ? std::string("\xE2\x80\x94") : format::withUnit(format::number(db, 0, false, l.decimal), l.db);
+        return db <= kMissingDb + 1.0 ? std::string("\xE2\x80\x94") : format::withUnit(format::number(db, 0, false, l.decimal), l.db);
     };
     draw::tooltip(c, t, pointerX_, pointerY_, right + draw::kPad, top, bottom,
                   format::withUnit(format::number(s, 2, false, l.decimal), "s"),

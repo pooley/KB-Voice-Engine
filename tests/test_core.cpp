@@ -1439,17 +1439,12 @@ void testLocaleFiles() {
     for (const kbve::Parameter& p : kbve::parameters()) everyModule = everyModule && kbve::moduleInfoOf(p.id) != nullptr;
     CHECK(everyModule);
     // Fenêtre du plugin : un libellé court par réglage (sous les potards), la phrase de chaque module (en-tête du
-    // panneau, bulle d'un module de la chaîne) et son écran à venir ; ceux du modulateur en anneau, de la hauteur, du
-    // compresseur, du de-esser, du coupe-bas, du filtre de bande, du résonateur, de la saturation et du bitcrusher sont
-    // faits.
+    // panneau, bulle d'un module de la chaîne) ; chaque module a son écran, plus aucun n'est « à concevoir ».
     for (const kbve::Parameter& p : kbve::parameters())
         if (kbve::moduleNameOfToggle(p.id) == nullptr) CHECK(has(std::string(p.id) + ".Short"));
-    for (const kbve::ModuleInfo& m : kbve::kModules) {
-        bool designed = false;
-        for (const char* id : {"ringmod", "pitch", "compressor", "deesser", "filter", "band", "resonator", "saturator", "bitcrusher"})
-            designed = designed || std::strcmp(m.id, id) == 0;
-        CHECK(has(std::string("Module.Desc.") + m.id) && has(std::string("Module.Todo.") + m.id) != designed);
-    }
+    const auto gone = [&fr, &en](const std::string& key) { return fr.count(key) == 0 && en.count(key) == 0; };
+    for (const kbve::ModuleInfo& m : kbve::kModules) CHECK(has(std::string("Module.Desc.") + m.id) && gone(std::string("Module.Todo.") + m.id));
+    CHECK(gone("Ui.Screen.Todo") && gone("Ui.Screen.TodoTitle") && gone("Ui.Screen.TodoBody"));
     for (const char* key : {"RingMod.Screen.Kind", "RingMod.Screen.Voice", "RingMod.Screen.Carrier", "RingMod.Screen.Right", "RingMod.Screen.Result",
                             "RingMod.Screen.Waiting", "RingMod.Screen.Waiting.Body", "Pitch.Screen.Kind", "Pitch.Screen.Waiting",
                             "Pitch.Screen.Waiting.Body", "Ui.Screen.Live", "Ui.Screen.Frozen", "Ui.Screen.Waiting", "Compressor.Screen.Kind",
@@ -1465,11 +1460,14 @@ void testLocaleFiles() {
                             "Chain.Metric.InCurve", "Chain.Metric.Resolution", "Chain.Metric.Rate", "Chain.NoEffect", "Chain.InputAxis",
                             "Chain.OutputAxis", "Viz.Explain.Res.OddOn", "Viz.Explain.Res.OddOff", "Viz.Explain.Res.On",
                             "Viz.Explain.Res.Off", "Viz.Explain.Sat.On", "Viz.Explain.Sat.Off", "Viz.Explain.Crush.On",
-                            "Viz.Explain.Crush.Off"})
+                            "Viz.Explain.Crush.Off", "Delay.Screen.Kind", "Reverb.Screen.Kind", "Tail.Screen.Impulse",
+                            "Tail.Screen.Phrase", "Chain.Metric.Time", "Chain.Metric.Repeats", "Chain.Metric.Level",
+                            "Chain.Metric.Size", "Chain.Metric.Decay", "Viz.Explain.Delay.PingPongOn", "Viz.Explain.Delay.PingPongOff",
+                            "Viz.Explain.Delay.On", "Viz.Explain.Delay.Off", "Viz.Explain.Reverb.On", "Viz.Explain.Reverb.Off"})
         CHECK(has(key));
     // Modèles à remplir : autant de « %s » dans chaque langue.
     for (const char* key : {"Ui.Retouch.One", "Ui.Retouch.Many", "Ui.Hidden.One", "Ui.Hidden.Many", "Ui.Retouches.Help", "Ui.RetouchLine",
-                            "Ui.Advanced.None", "Ui.Screen.TodoBody", "Ui.More", "RingMod.Screen.Slow", "RingMod.Screen.Fixed",
+                            "Ui.Advanced.None", "Ui.More", "RingMod.Screen.Slow", "RingMod.Screen.Fixed",
                             "RingMod.Screen.Track", "DeEsser.Screen.From", "Viz.Explain.Comp.Amount", "Viz.Explain.Comp.Threshold",
                             "Viz.Explain.Comp.Ratio", "Viz.Explain.Comp.Idle", "Viz.Explain.Comp.Attack", "Viz.Explain.Comp.Release",
                             "Viz.Explain.Comp.Makeup", "Viz.Explain.DeEsser.Frequency", "Viz.Explain.DeEsser.Threshold",
@@ -1478,7 +1476,10 @@ void testLocaleFiles() {
                             "Viz.Explain.Band.ShelfDb", "Viz.Explain.Band.Mix", "Viz.Explain.Band.Output", "Viz.Explain.Res.Frequency",
                             "Viz.Explain.Res.Feedback", "Viz.Explain.Res.Dry", "Viz.Explain.Res.Wet", "Viz.Explain.Sat.Drive",
                             "Viz.Explain.Sat.Asymmetry", "Viz.Explain.Sat.Mix", "Viz.Explain.Sat.Output", "Viz.Explain.Crush.Rate",
-                            "Viz.Explain.Crush.Bits", "Viz.Explain.Crush.Mix", "Bitcrusher.Screen.Levels"}) {
+                            "Viz.Explain.Crush.Bits", "Viz.Explain.Crush.Mix", "Bitcrusher.Screen.Levels", "Viz.Explain.Delay.Time",
+                            "Viz.Explain.Delay.Feedback", "Viz.Explain.Delay.Tone", "Viz.Explain.Delay.Mix", "Viz.Explain.Reverb.Size",
+                            "Viz.Explain.Reverb.Decay", "Viz.Explain.Reverb.Tone", "Viz.Explain.Reverb.PreDelay",
+                            "Viz.Explain.Reverb.Mix"}) {
         const auto holes = [](const std::string& s) {
             int n = 0;
             for (std::size_t at = s.find("%s"); at != std::string::npos; at = s.find("%s", at + 2)) ++n;

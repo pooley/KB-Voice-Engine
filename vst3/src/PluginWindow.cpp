@@ -214,7 +214,7 @@ void diamond(v::Canvas& c, float cx, float cy, float side, v::Color color) {
     c.fillPolygon(points, 4, color);
 }
 
-/// Repère encadré (« À CONCEVOIR », « CALCULÉ ») : un filet arrondi autour de capitales espacées.
+/// Repère encadré (« ÉCHO · RÉPÉTITIONS », « CALCULÉ ») : un filet arrondi autour de capitales espacées.
 v::Box tagBox(float x, float y, float w, float h, v::Rgba border) {
     v::Box b;
     b.x = x;
@@ -383,9 +383,6 @@ PluginWindow::PluginWindow(Controller& controller)
     hiddenOne_ = get("Ui.Hidden.One", "%s hidden");
     hiddenMany_ = get("Ui.Hidden.Many", "%s hidden");
     advancedLabel_ = upper(get("Ui.Advanced", "Advanced"));
-    todoKind_ = upper(get("Ui.Screen.Todo", "To be designed"));
-    todoTitle_ = get("Ui.Screen.TodoTitle", "Visualization to be designed");
-    todoBody_ = get("Ui.Screen.TodoBody", "With the engine's real data: %s.");
     mainTitle_ = upper(get("Ui.Main", "Main settings"));
     advancedTitle_ = upper(get("Ui.AdvancedPanel", "Advanced settings"));
     carrierTitle_ = upper(get("RingMod.Carrier", "Carrier"));
@@ -482,6 +479,22 @@ PluginWindow::PluginWindow(Controller& controller)
     shapeLabels_.outputAxis = upper(get("Chain.OutputAxis", "Output"));
     shapeLabels_.waiting = waiting_;
     shapeLabels_.decimal = responseLabels_.decimal;
+
+    // Écrans de l'écho et de la réverbération.
+    delayKind_ = upper(get("Delay.Screen.Kind", "Echo \xC2\xB7 repeats"));
+    reverbKind_ = upper(get("Reverb.Screen.Kind", "Reverb \xC2\xB7 decay"));
+    timeLabel_ = get("Chain.Metric.Time", "Time");
+    repeatsLabel_ = get("Chain.Metric.Repeats", "Repeats");
+    levelLabel_ = get("Chain.Metric.Level", "Level");
+    sizeLabel_ = get("Chain.Metric.Size", "Size");
+    decayLabel_ = get("Chain.Metric.Decay", "Decay");
+    tailLabels_.input = pitchLabels_.input;
+    tailLabels_.current = pitchLabels_.current;
+    tailLabels_.preset = pitchLabels_.preset;
+    tailLabels_.impulse = upper(get("Tail.Screen.Impulse", "A short sound"));
+    tailLabels_.phrase = upper(get("Tail.Screen.Phrase", "End of the last phrase"));
+    tailLabels_.waiting = waiting_;
+    tailLabels_.decimal = responseLabels_.decimal;
     shadow_.setBackground(true);  // les recalculs ne bloquent jamais l'interface
 
     values_ = controller_.model().values;
@@ -511,8 +524,12 @@ bool PluginWindow::shapeShown() const {
     return std::strcmp(selected().id, "saturator") == 0 || std::strcmp(selected().id, "bitcrusher") == 0;
 }
 
+bool PluginWindow::tailShown() const {
+    return std::strcmp(selected().id, "delay") == 0 || std::strcmp(selected().id, "reverb") == 0;
+}
+
 bool PluginWindow::shadowShown() const {
-    return ringShown() || dynamicsShown() || responseShown() || shapeShown();
+    return ringShown() || dynamicsShown() || responseShown() || shapeShown() || tailShown();
 }
 
 std::string PluginWindow::explanation(const std::string& id) const {
@@ -573,6 +590,18 @@ std::string PluginWindow::explanation(const std::string& id) const {
         {"bitcrusher.rate", "Viz.Explain.Crush.Rate", nullptr, nullptr},
         {"bitcrusher.bits", "Viz.Explain.Crush.Bits", nullptr, nullptr},
         {"bitcrusher.mix", "Viz.Explain.Crush.Mix", nullptr, nullptr},
+        {"delay.enabled", "Viz.Explain.Delay.On", "Viz.Explain.Delay.Off", nullptr},
+        {"delay.time", "Viz.Explain.Delay.Time", nullptr, nullptr},
+        {"delay.feedback", "Viz.Explain.Delay.Feedback", nullptr, nullptr},
+        {"delay.tone", "Viz.Explain.Delay.Tone", nullptr, nullptr},
+        {"delay.pingPong", "Viz.Explain.Delay.PingPongOn", "Viz.Explain.Delay.PingPongOff", nullptr},
+        {"delay.mix", "Viz.Explain.Delay.Mix", nullptr, nullptr},
+        {"reverb.enabled", "Viz.Explain.Reverb.On", "Viz.Explain.Reverb.Off", nullptr},
+        {"reverb.size", "Viz.Explain.Reverb.Size", nullptr, nullptr},
+        {"reverb.decay", "Viz.Explain.Reverb.Decay", nullptr, nullptr},
+        {"reverb.tone", "Viz.Explain.Reverb.Tone", nullptr, nullptr},
+        {"reverb.predelay", "Viz.Explain.Reverb.PreDelay", nullptr, nullptr},
+        {"reverb.mix", "Viz.Explain.Reverb.Mix", nullptr, nullptr},
     };
     const Texts& texts = Texts::instance();
     for (const Phrase& phrase : phrases) {
@@ -621,6 +650,25 @@ std::vector<std::string> PluginWindow::shapeMetrics() const {
     if (const kbve::Parameter* bits = kbve::findParameter("bitcrusher.bits")) out.push_back(resolutionLabel_ + " " + format(*bits, values_.bitcrusher.bits));
     if (const kbve::Parameter* rate = kbve::findParameter("bitcrusher.rate")) out.push_back(rateLabel_ + " " + format(*rate, values_.bitcrusher.rateHz));
     if (shape_.hasVoice() && shape_.voiceLevels() > 0.0 && shape_.voiceLevels() < 10000.0) out.push_back(fill(levelsPattern_, whole(shape_.voiceLevels(), false)));
+    return out;
+}
+
+std::vector<std::string> PluginWindow::tailMetrics() const {
+    // Écho : temps, répétitions audibles, niveau. Réverbération : durée mesurée (extinction de 60 dB), taille, niveau.
+    std::vector<std::string> out;
+    const auto add = [&](const std::string& label, const char* id, double value) {
+        if (const kbve::Parameter* p = kbve::findParameter(id)) out.push_back(label + " " + format(*p, value));
+    };
+    if (tail_.kind() == v::TailScreen::Kind::Delay) {
+        add(timeLabel_, "delay.time", values_.delay.timeMs);
+        if (values_.delayEnabled) out.push_back(repeatsLabel_ + " " + std::to_string(tail_.repeats(1)));
+        add(levelLabel_, "delay.mix", values_.delay.mix);
+        return out;
+    }
+    const double seconds = tail_.decaySeconds(1);
+    if (values_.reverbEnabled && seconds > 0.0) out.push_back(decayLabel_ + " " + decimal(seconds, 1, language_) + "\xC2\xA0s");
+    add(sizeLabel_, "reverb.size", values_.reverb.size);
+    add(levelLabel_, "reverb.mix", values_.reverb.mix);
     return out;
 }
 
@@ -941,6 +989,9 @@ void PluginWindow::sync(const PluginState& model, const kbve::EngineParams& refe
     } else if (shapeShown()) {
         shape_.setKind(std::strcmp(selected().id, "bitcrusher") == 0 ? v::ShapeScreen::Kind::Bitcrusher : v::ShapeScreen::Kind::Saturator);
         shadow_.setStages(shape_.stages());
+    } else if (tailShown()) {
+        tail_.setKind(std::strcmp(selected().id, "reverb") == 0 ? v::TailScreen::Kind::Reverb : v::TailScreen::Kind::Delay);
+        shadow_.setStages(tail_.stages());
     } else if (ringShown()) {
         const int ring = kbve::stageOf("ringmod");  // la voix qui entre, et la phase de sa porteuse
         shadow_.setStages(v::ShadowChain::stageBit(ring - 1) | v::ShadowChain::stageBit(ring));
@@ -951,6 +1002,7 @@ void PluginWindow::sync(const PluginState& model, const kbve::EngineParams& refe
     dynamics_.setSettings(values_, reference_);
     response_.setSettings(values_, reference_);
     shape_.setSettings(values_, reference_);
+    tail_.setSettings(values_, reference_);
     const Texts& texts = Texts::instance();
 
     // Afficheur : famille, nom, retouches ; sa bulle donne la description du preset et la liste des retouches.
@@ -1073,6 +1125,7 @@ void PluginWindow::prepare(double sampleRate) {
     dynamics_.prepare(sampleRate);
     response_.prepare(sampleRate);
     shape_.prepare(sampleRate);
+    tail_.prepare(sampleRate);
     ++revision_;
 }
 
@@ -1098,6 +1151,7 @@ void PluginWindow::settle() {
     if (dynamicsShown()) dynamics_.update(shadow_, band_, 0.0, true);
     if (responseShown()) response_.update(shadow_, band_, 0.0, true);
     if (shapeShown()) shape_.update(shadow_, band_, 0.0, true);
+    if (tailShown()) tail_.update(shadow_, band_, 0.0, true);
     pitch_.update(band_, 0.0, true);  // courbes et échelle à leur place, sans glissade
     ++revision_;
 }
@@ -1133,7 +1187,7 @@ bool PluginWindow::animate(double seconds) {
     }
     // Les écrans : la bande en direct (sur chacun) ; celui du modulateur en anneau, recalculs de la chaîne d'ombre
     // repris et l'extrait qui défile au ralenti ; les autres, leurs courbes qui glissent après un réglage, et pour la
-    // saturation et le bitcrusher l'extrait qui s'efface et revient.
+    // saturation, le bitcrusher, l'écho et la réverbération l'extrait qui s'efface et revient.
     if (sampleRate_ > 0.0) {
         const bool frozen = surface_.reducedMotion();
         if (band_.update(seconds, frozen)) moved = true;
@@ -1142,6 +1196,7 @@ bool PluginWindow::animate(double seconds) {
         if (dynamicsShown() && dynamics_.update(shadow_, band_, seconds, frozen)) moved = true;
         if (responseShown() && response_.update(shadow_, band_, seconds, frozen)) moved = true;
         if (shapeShown() && shape_.update(shadow_, band_, seconds, frozen)) moved = true;
+        if (tailShown() && tail_.update(shadow_, band_, seconds, frozen)) moved = true;
         if (pitchShown() && pitch_.update(band_, seconds, frozen)) moved = true;
     }
     // L'encoche glisse vers le module choisi (courbe « emphasized »), ou saute si les mouvements sont réduits.
@@ -1695,8 +1750,9 @@ void PluginWindow::drawScreen(v::Canvas& c, float scale) {
     // montre le module. Celui du modulateur en anneau : un extrait au ralenti, la voix et sa porteuse, puis le
     // résultat. Celui de la hauteur : la hauteur de la voix qui entre et celle qu'il produit, au temps de la bande.
     // Ceux du compresseur et du de-esser : ce qu'ils reçoivent et ce qu'ils rendent, et leur gain, au temps de la bande.
-    // Ceux du coupe-bas et du filtre de bande : leur courbe en fréquence, sur la voix qui entre et ce qu'ils en font.
-    // « À concevoir » pour les autres modules jusqu'à leur lot du jalon 5.
+    // Ceux du coupe-bas, du filtre de bande et du résonateur : leur courbe en fréquence, sur la voix qui entre et ce
+    // qu'ils en font. Ceux de la saturation et du bitcrusher : leur courbe de transfert et un extrait de la voix. Ceux
+    // de l'écho et de la réverbération : ce que devient un son bref, et la fin de la dernière phrase.
     const m::Tokens t = light_ ? m::Tokens::light() : m::Tokens::dark();
     const v::Rect s = lay_.screen;
     const v::Rect& vp = lay_.viewport;
@@ -1705,6 +1761,7 @@ void PluginWindow::drawScreen(v::Canvas& c, float scale) {
         c.clip(vp.x, vp.y, vp.w, vp.h);
     }
     const bool ring = ringShown(), pitch = pitchShown(), dynamics = dynamicsShown(), response = responseShown(), shaped = shapeShown();
+    const bool tail = tailShown();
     const bool deEsser = dynamics && dynamics_.kind() == v::DynamicsScreen::Kind::DeEsser;
     const v::ResponseScreen::Kind responseKind = response_.kind();
     const std::string& responseTag = responseKind == v::ResponseScreen::Kind::LowCut ? lowCutKind_
@@ -1715,7 +1772,8 @@ void PluginWindow::drawScreen(v::Canvas& c, float scale) {
                               : dynamics ? (deEsser ? deEsserKind_ : compressorKind_)
                               : response ? responseTag
                               : shaped   ? (shape_.kind() == v::ShapeScreen::Kind::Bitcrusher ? bitcrusherKind_ : saturatorKind_)
-                                         : todoKind_;
+                              : tail_.kind() == v::TailScreen::Kind::Reverb ? reverbKind_
+                                                                            : delayKind_;
     // Étiquette de droite : le ralenti du modulateur en anneau ; « figé » quand l'écran ne bouge plus.
     const std::string* motion = surface_.reducedMotion() ? &frozenTag_ : ring ? &ringSlow_ : nullptr;
     const float tagW = spacedWidth(c, kind, v::TextStyle::Tiny, 1.14f) + 12.0f;
@@ -1772,6 +1830,8 @@ void PluginWindow::drawScreen(v::Canvas& c, float scale) {
         items = responseMetrics();
     } else if (shaped) {
         items = shapeMetrics();
+    } else if (tail) {
+        items = tailMetrics();
     }
     const float readoutRight = motionW > 0.0f ? motionX - 10.0f : s.x + s.w - 6.0f - 12.0f, readoutLeft = tagX + tagW + 10.0f;
     for (const std::string& item : items) {
@@ -1799,6 +1859,9 @@ void PluginWindow::drawScreen(v::Canvas& c, float scale) {
     } else if (shaped && shape_.emphasis() > 0.0) {
         said = explanation(shape_.focus());
         explained = static_cast<float>(shape_.emphasis());
+    } else if (tail && tail_.emphasis() > 0.0) {
+        said = explanation(tail_.focus());
+        explained = static_cast<float>(tail_.emphasis());
     }
 
     // La bande en direct, puis le plan du module, découpés à l'écran (et à la zone qui défile). Anneau : le zoom et
@@ -1835,6 +1898,10 @@ void PluginWindow::drawScreen(v::Canvas& c, float scale) {
             shape_.draw(c, below, shapeLabels_);
             long long from = 0, to = 0;
             if (shape_.extractSpan(shadow_, from, to)) band_.drawMarker(c, live, from, to, static_cast<float>(shape_.opacity()));
+        } else if (tail) {
+            tail_.draw(c, below, tailLabels_);
+            long long from = 0, to = 0;
+            if (tail_.extractSpan(shadow_, from, to)) band_.drawMarker(c, live, from, to, static_cast<float>(tail_.opacity()));
         }
         if (!said.empty()) {
             const float maxW = std::min(live.w - 24.0f, 480.0f);
@@ -1857,12 +1924,8 @@ void PluginWindow::drawScreen(v::Canvas& c, float scale) {
         if (!pitch_.hasVoice()) message(pitchWaiting_, pitchWaitingBody_, below.y, below.y + below.h);
     } else if (dynamics) {
         if (!dynamics_.hasVoice()) message(waiting_, deEsser ? deEsserWaitingBody_ : compressorWaitingBody_, below.y, below.y + below.h);
-    } else if (response || shaped) {
-        // La courbe se lit sans voix : pas de message d'attente (l'extrait de la saturation et du bitcrusher a le sien).
-    } else {
-        const Texts& texts = Texts::instance();
-        message(todoTitle_, fill(todoBody_, texts.get(std::string("Module.Todo.") + selected().id, "")), below.y, below.y + below.h);
     }
+    // Les autres courbes se lisent sans voix : pas de message d'attente (leurs extraits ont le leur).
 
     // Le verre, par-dessus tout ce qui s'affiche (::before de la maquette).
     if (glassArt_.prepare({s.x, s.y, s.w, s.h}, scale, keyOf("%.2f %.2f", static_cast<double>(s.w), static_cast<double>(s.h)))) {

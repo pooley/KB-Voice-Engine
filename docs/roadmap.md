@@ -313,10 +313,10 @@ Problème connu : Alien sort environ 1,1 dB plus bas à 48 kHz qu'à 44,1 kHz. 
   Fait (jalons 3 et 4) : le plugin (son égal à celui du moteur au bit près, latence déclarée à l'hôte, état au format
   `.kbvoice`, presets d'usine dans la liste de programmes de l'hôte, contrôle par le `validator` du SDK), le kit
   d'interface dessiné sans bibliothèque graphique, la fenêtre de la maquette et le modulateur en anneau complet, avec
-  son écran. En cours (jalon 5) : l'écran de chaque module (faits : la bande en direct en haut de chacun, la hauteur, le
-  compresseur, le de-esser, le coupe-bas, le filtre de bande, le résonateur, la saturation et le bitcrusher ; restent
-  l'écho et la réverbération), puis la bibliothèque de presets, annuler / rétablir, la comparaison A/B et la
-  navigation au clavier.
+  son écran. En cours (jalon 5) : fait, l'écran de chaque module (la bande en direct en haut de chacun, puis la hauteur, le
+  compresseur, le de-esser, le coupe-bas, le filtre de bande, le résonateur, la saturation, le bitcrusher, l'écho et la
+  réverbération) ; restent la bibliothèque de presets, annuler / rétablir, la comparaison A/B et la navigation au
+  clavier.
 
 - **Son, déjà corrigé pour cette version** :
   - quand les formants descendent (Alien, Géant, Démon), le niveau ne dépend plus de l'instant où la voix commence :

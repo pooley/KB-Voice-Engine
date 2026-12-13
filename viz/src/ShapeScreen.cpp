@@ -87,19 +87,9 @@ void ShapeScreen::prepare(double sampleRate) {
     sinceLevels_ = 1e9;
     from_.clear();
     glide_ = kGlideSeconds;
-    forgetExtract();
-    triedAt_ = -1;
-    lastProcessed_ = -1;
-    prepared_ = true;
-}
-
-void ShapeScreen::forgetExtract() {
-    begin_ = pending_ = -1;
     for (std::vector<float>& e : extract_) e.clear();
-    show_ = Stage::Empty;
-    fade_ = shownFor_ = 0.0;
-    stale_ = false;
-    generation_[0] = generation_[1] = ~std::uint64_t{0};
+    cycle_.reset();
+    prepared_ = true;
 }
 
 void ShapeScreen::setKind(Kind kind) {
@@ -283,17 +273,14 @@ void ShapeScreen::load(const ShadowChain& chain, long long begin) {
     chain.copy(ShadowChain::Current, stage_, begin, window_, extract_[0].data());
     chain.copy(ShadowChain::Current, outputStage(), begin + delay, window_, extract_[1].data());
     chain.copy(ShadowChain::Initial, outputStage(), begin + delay, window_, extract_[2].data());
-    begin_ = begin;
-    stale_ = false;
-    generation_[0] = chain.generation(ShadowChain::Initial);
-    generation_[1] = chain.generation(ShadowChain::Current);
 }
 
 bool ShapeScreen::extractSpan(const ShadowChain& chain, long long& begin, long long& end) const noexcept {
-    if (begin_ < 0) return false;
+    const long long at = cycle_.begin();
+    if (at < 0) return false;
     const long long latency = chain.stageLatency(stage_);
-    begin = chain.streamIndex(std::max(0LL, begin_ - latency));
-    end = chain.streamIndex(std::max(0LL, begin_ + static_cast<long long>(window_) - latency));
+    begin = chain.streamIndex(std::max(0LL, at - latency));
+    end = chain.streamIndex(std::max(0LL, at + static_cast<long long>(window_) - latency));
     return true;
 }
 
@@ -312,12 +299,6 @@ bool ShapeScreen::update(const ShadowChain& chain, const LiveBand& band, double 
     // Étages pas encore calculés (l'écran vient de s'ouvrir) : ce qui est montré reste.
     if (!chain.filled(ShadowChain::Current) || !chain.filled(ShadowChain::Initial)) return redraw;
     const long long processed = chain.processed();
-    if (processed < lastProcessed_) {  // la chaîne a été vidée
-        if (show_ != Stage::Empty) redraw = true;
-        forgetExtract();
-        triedAt_ = -1;
-    }
-    lastProcessed_ = processed;
 
     // La voix qui entre, sur le passage que montre la bande : au plus quatre fois par seconde (tout de suite figé).
     long long shownBegin = 0, shownEnd = 0;
@@ -334,72 +315,14 @@ bool ShapeScreen::update(const ShadowChain& chain, const LiveBand& band, double 
         }
     }
 
-    // La chaîne a recalculé (un réglage a changé) : l'extrait est relu au même endroit, ou remplacé s'il n'est plus
-    // gardé.
-    if (show_ != Stage::Empty &&
-        (chain.generation(ShadowChain::Initial) != generation_[0] || chain.generation(ShadowChain::Current) != generation_[1])) {
-        if (keptBy(chain, begin_)) {
-            load(chain, begin_);
-            redraw = true;
-        } else {
-            stale_ = true;
-        }
-    }
-
-    // L'extrait reste au moins kHoldSeconds ; ensuite, s'il y a de la voix nouvelle ailleurs, il s'efface et le suivant
-    // apparaît. Figé : il ne change que si la chaîne l'a oublié.
-    bool next = show_ == Stage::Empty;
-    if (show_ != Stage::Empty) {
-        if (frozen) {
-            if (fade_ != 1.0 || show_ != Stage::Shown) redraw = true;
-            fade_ = 1.0;
-            show_ = Stage::Shown;
-            next = stale_;
-        } else if (seconds > 0.0) {
-            shownFor_ += seconds;
-            if (show_ == Stage::In) {
-                fade_ = std::min(1.0, fade_ + seconds / kFadeSeconds);
-                if (fade_ >= 1.0) show_ = Stage::Shown;
-                redraw = true;
-            } else if (show_ == Stage::Shown) {
-                if (stale_) {
-                    show_ = Stage::Out;
-                } else if (shownFor_ >= kHoldSeconds && processed != triedAt_) {
-                    const long long at = pick(chain);
-                    triedAt_ = processed;
-                    if (at >= 0 && at != begin_) {
-                        pending_ = at;
-                        show_ = Stage::Out;
-                    }
-                }
-            }
-            if (show_ == Stage::Out) {
-                fade_ = std::max(0.0, fade_ - seconds / kFadeSeconds);
-                next = fade_ <= 0.0;
-                redraw = true;
-            }
-        }
-    }
-    if (next) {
-        long long at = -1;
-        if (pending_ >= 0 && keptBy(chain, pending_)) {
-            at = pending_;
-        } else if (show_ != Stage::Empty || processed != triedAt_) {
-            at = pick(chain);
-            triedAt_ = processed;
-        }
-        pending_ = -1;
-        if (at >= 0) {
-            load(chain, at);
-            show_ = frozen ? Stage::Shown : Stage::In;
-            fade_ = frozen ? 1.0 : 0.0;
-            shownFor_ = 0.0;
-            redraw = true;
-        } else if (show_ != Stage::Empty) {
-            forgetExtract();
-            redraw = true;
-        }
-    }
+    // L'extrait : son cycle (fondu, au moins kHoldSeconds, relu après un recalcul, figé).
+    if (cycle_.update(
+            chain, seconds, frozen, [&](const ShadowChain& c) { return pick(c); },
+            [&](const ShadowChain& c, long long at) { return keptBy(c, at); }, [&](const ShadowChain& c, long long at) { load(c, at); },
+            [&] {
+                for (std::vector<float>& e : extract_) e.clear();
+            }))
+        redraw = true;
     return redraw;
 }
 
@@ -579,7 +502,7 @@ void ShapeScreen::drawExtract(Canvas& c, Rect plot, const Labels& labels) const 
         if (focused.empty()) return 1.0f;
         return (lit & element) != 0u ? 1.0f + 0.8f * emphasis : 1.0f - 0.65f * emphasis;
     };
-    const float alpha = static_cast<float>(fade_);
+    const float alpha = static_cast<float>(cycle_.opacity());
     const std::size_t n = extract_[0].size();
     const auto peakOf = [](const std::vector<float>& v) {
         float p = 0.0f;

@@ -28,26 +28,29 @@ void EchoView::prepare(double sampleRate) {
 }
 
 void EchoView::compute(int which, const EngineParams& params) {
+    taps_[which] = measureTaps(params, sampleRate_);
+}
+
+std::vector<EchoView::Tap> EchoView::measureTaps(const EngineParams& params, double sampleRate) {
     // Le module seul reçoit un son bref (une impulsion). Chaque répétition est mesurée autour de son instant par son
     // gain à 1 kHz (le maximum d'une impulsion filtrée sous-estimerait ce qu'on entend d'une voix).
-    std::vector<Tap>& taps = taps_[which];
-    taps.clear();
-    if (!params.delayEnabled || params.delay.mix <= 0.0) return;
+    std::vector<Tap> taps;
+    if (!params.delayEnabled || params.delay.mix <= 0.0) return taps;
     Delay delay;
     delay.setParams(params.delay);
-    delay.prepare({sampleRate_, kBlock, 1});
+    delay.prepare({sampleRate, kBlock, 1});
     const double period = Delay::periodSeconds(params.delay);
-    const auto step = static_cast<std::size_t>(std::lround(period * sampleRate_));
-    const std::size_t total = static_cast<std::size_t>(kComputeSeconds * sampleRate_) + step;
+    const auto step = static_cast<std::size_t>(std::lround(period * sampleRate));
+    const std::size_t total = static_cast<std::size_t>(kComputeSeconds * sampleRate) + step;
     std::vector<float> x(total, 0.0f);
     x[0] = 1.0f;
     for (std::size_t start = 0; start < total; start += kBlock) {
         float* channel[1] = {x.data() + start};
         delay.process(channel, 1, static_cast<int>(std::min<std::size_t>(kBlock, total - start)));
     }
-    const std::size_t before = std::min(step / 4, static_cast<std::size_t>(0.002 * sampleRate_));
-    const std::size_t after = std::min(step / 2, static_cast<std::size_t>(0.010 * sampleRate_));
-    const double w = kTwoPi * kProbeHz / sampleRate_;
+    const std::size_t before = std::min(step / 4, static_cast<std::size_t>(0.002 * sampleRate));
+    const std::size_t after = std::min(step / 2, static_cast<std::size_t>(0.010 * sampleRate));
+    const double w = kTwoPi * kProbeHz / sampleRate;
     for (std::size_t k = 1; k * step + after < total; ++k) {
         double re = 0.0, im = 0.0;
         for (std::size_t i = k * step - before; i < k * step + after; ++i) {
@@ -58,6 +61,7 @@ void EchoView::compute(int which, const EngineParams& params) {
         if (db < kFloorDb - 12.0) break;
         taps.push_back({static_cast<double>(k) * period, db});
     }
+    return taps;
 }
 
 void EchoView::refresh(const ShadowChain& chain) {

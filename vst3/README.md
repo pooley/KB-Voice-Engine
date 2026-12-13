@@ -40,7 +40,7 @@ C'est celle de la maquette validée (`src/PluginWindow.h`) :
   entre (voir plus bas). Le modulateur en anneau a la composition de la maquette (porteuse fixe ou qui suit la voix,
   dosage ; en avancé, la forme de la porteuse sur une période) et son écran, la voix réelle et sa porteuse puis le
   résultat ; les autres modules ont une composition générique (réglages principaux, puis avancés) et leur écran (voir
-  plus bas), sauf l'écho et la réverbération, dont le bas de l'écran est « à concevoir » jusqu'à leur lot du jalon 5 ;
+  plus bas) ;
 - **pied** : latence exacte, charge du processeur (moyenne sur une seconde).
 
 Les largeurs suivent la maquette : sous 1000 px, plus de graduation sous les réglages rapides et une chaîne
@@ -55,7 +55,7 @@ Elle ne défile pas : un curseur la balaie de gauche à droite en 6 s et y éc
 plus ; lecture arrêtée, le curseur s'arrête. Si le système demande moins d'animations, elle est figée : elle montre sa
 dernière traversée complète, remplacée d'un coup à la fin de la suivante.
 
-Sous la bande, l'écran du modulateur en anneau montre le zoom montre 32 ms de la voix réelle
+Sous la bande, l'écran du modulateur en anneau montre 32 ms de la voix réelle
 au ralenti ×1/100 (une seconde à l'écran, 10 ms de son) : en haut la voix et la porteuse superposées (celle de droite,
 décalée par l'écart stéréo, en pointillés), en bas le résultat. La voix est un extrait du son le plus récent (le
 passage le plus fort de la dernière seconde de voix), pris à l'entrée du module dans la chaîne d'ombre : elle a passé
@@ -114,6 +114,22 @@ L'extrait est pris au passage le plus fort de la dernière seconde de voix, cal�
 repéré sur la bande ; il reste au moins 4 s, puis s'efface lentement et laisse la place au suivant si de la voix
 nouvelle est arrivée. Un réglage retouché le fait relire au même endroit. L'en-tête donne l'intensité et la part de la
 voix au-delà du seuil, ou la résolution, l'échantillonnage et le nombre de niveaux que la voix parcourt.
+
+Les écrans de l'écho et de la réverbération montrent ce qui reste de la voix quand elle se tait. À gauche, « un son
+bref » passé dans le module seul, à l'instant zéro et à 0 dB (en gris) : pour l'écho, chaque répétition en barre, à son
+temps et à son niveau (mesuré à 1 kHz), leur extinction en pointillés verts et le temps entre deux répétitions repéré
+sous la première ; pour la réverbération, sa courbe d'extinction (énergie par tranche de 10 ms, lissée sur 70 ms) et,
+en vert, la pente mesurée qui donne sa durée. L'échelle des temps suit les répétitions ou la courbe. À droite, « la
+fin de la dernière phrase » : le niveau de la voix qui entre dans le module (gris) et de ce qui en sort (ambre), par
+tranches de 10 ms, de 0,3 s avant la fin de la voix à 1 s après (la chaîne d'ombre garde une seconde de silence) ; on y
+voit la queue que le module ajoute, et pour l'écho, en vert en haut, là où retombent ses répétitions. La fin de phrase
+est cherchée sur la voix reçue (les répétitions de l'écho qui entrent dans la réverbération ne la retardent pas) :
+une voix qui se tait au moins 0,25 s, parmi les dernières secondes que montre la bande, celle que suit le plus long
+silence ; elle apparaît quand la voix reprend ou après une seconde de silence, et elle est repérée sur la bande et
+remplacée comme l'extrait de la saturation. L'en-tête donne le temps, le nombre de répétitions audibles (au-dessus de
+−40 dB) et le niveau, ou la durée mesurée (extinction de 60 dB à 1 kHz), la taille et le niveau. Un réglage retouché
+remesure le son bref, au plus huit fois par seconde, et les répétitions ou la courbe glissent vers leur nouvelle forme,
+la trace du preset en pointillés.
 
 Chaque commande agit sur le réglage de l'hôte, en un geste que l'hôte enregistre comme tel (automatisation comprise),
 et suit les changements venus de l'hôte ; « Rétablir » rend en un seul geste les valeurs du preset à tous les réglages

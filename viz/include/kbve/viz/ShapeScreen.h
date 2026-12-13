@@ -6,6 +6,7 @@
 
 #include "kbve/EngineParams.h"
 #include "kbve/viz/Canvas.h"
+#include "kbve/viz/ExtractCycle.h"
 #include "kbve/viz/Gesture.h"
 #include "kbve/viz/LiveBand.h"
 #include "kbve/viz/ShadowChain.h"
@@ -23,8 +24,9 @@ namespace kbve::viz {
 /// - À droite, un court extrait de la voix, avant le module (gris) et après (ambre), lu dans la chaîne d'ombre : le
 ///   moteur lui-même (anti-repliement et maintien compris). 20 ms pour la saturation (les crêtes arrondies), 5 ms pour le
 ///   bitcrusher (les marches). L'extrait est pris au passage le plus fort de la dernière seconde de voix, calé sur un
-///   passage par zéro montant : il ne bouge pas. Il reste au moins 4 s, puis s'efface lentement et le suivant apparaît.
-///   Quand la chaîne d'ombre a recalculé (un réglage a changé), il est relu au même endroit. Saturation : chaque courbe
+///   passage par zéro montant : il ne bouge pas (son cycle : ExtractCycle). Il reste au moins 4 s, puis s'efface
+///   lentement et le suivant apparaît. Quand la chaîne d'ombre a recalculé (un réglage a changé), il est relu au même
+///   endroit. Saturation : chaque courbe
 ///   est ramenée à la même hauteur (on compare leurs formes ; la courbe de transfert donne les niveaux) ; bitcrusher :
 ///   la sortie garde l'échelle de l'entrée (ses marches tombent sur les pas).
 /// - Un réglage retouché est expliqué (focus(), emphasis() ; la phrase est écrite par l'hôte) : ce qu'il touche ressort.
@@ -44,8 +46,8 @@ public:
     };
 
     static constexpr double kGlideSeconds = 0.2;        ///< la courbe glisse vers sa nouvelle forme
-    static constexpr double kHoldSeconds = 4.0;         ///< un extrait reste au moins autant
-    static constexpr double kFadeSeconds = 0.6;         ///< il s'efface, puis le suivant apparaît
+    static constexpr double kHoldSeconds = ExtractCycle::kHoldSeconds;  ///< un extrait reste au moins autant
+    static constexpr double kFadeSeconds = ExtractCycle::kFadeSeconds;  ///< il s'efface, puis le suivant apparaît
     static constexpr double kLevelsEverySeconds = 0.25; ///< répartition de la voix remesurée au plus quatre fois par seconde
     static constexpr double kNoKnee = 1e9;              ///< pas de seuil d'arrondi
 
@@ -63,7 +65,7 @@ public:
     /// De la voix est montrée (dans le passage de la bande).
     bool hasVoice() const noexcept { return hasLevels_; }
     /// Un extrait est montré.
-    bool hasExtract() const noexcept { return begin_ >= 0; }
+    bool hasExtract() const noexcept { return cycle_.shown(); }
     const std::string& focus() const noexcept { return gesture_.focus(); }
     double emphasis() const noexcept { return gesture_.emphasis(); }
     bool settingsDiffer() const noexcept { return differ_; }
@@ -86,9 +88,9 @@ public:
     /// L'extrait : indice (chaîne d'ombre, entrée du module) de son premier échantillon, -1 sans extrait ; sa longueur ;
     /// son opacité (il s'efface entre deux extraits) ; ses échantillons : 0 l'entrée du module, 1 sa sortie avec le
     /// réglage en cours, 2 avec le preset (les sorties sont recalées sur l'entrée, latence du module retirée).
-    long long extractIndex() const noexcept { return begin_; }
+    long long extractIndex() const noexcept { return cycle_.begin(); }
     std::size_t extractSamples() const noexcept { return window_; }
-    double opacity() const noexcept { return fade_; }
+    double opacity() const noexcept { return cycle_.opacity(); }
     const std::vector<float>& extract(int curve) const noexcept { return extract_[curve]; }
     /// Passage du flux (positions de LiveBand) de la voix montrée dans l'extrait, pour son repère sur la bande ; faux
     /// sans extrait.
@@ -97,7 +99,6 @@ public:
     void draw(Canvas& c, Rect area, const Labels& labels) const;
 
 private:
-    enum class Stage { Empty, In, Shown, Out };
     const char* module() const noexcept { return kind_ == Kind::Saturator ? "saturator" : "bitcrusher"; }
     int outputStage() const noexcept { return stage_ + 1; }
     /// Courbe du réglage en cours montrée en `x` (glissade comprise).
@@ -106,7 +107,6 @@ private:
     /// Valeurs de la voix qui entre, sur le passage [begin, end) du flux ; vrai si ce qui est montré a changé.
     bool measureLevels(const ShadowChain& chain, long long begin, long long end, bool frozen);
     void measureShare();
-    void forgetExtract();
     long long pick(const ShadowChain& chain) const;
     bool keptBy(const ShadowChain& chain, long long begin) const noexcept;
     void load(const ShadowChain& chain, long long begin);
@@ -133,14 +133,8 @@ private:
 
     // L'extrait.
     std::size_t window_ = 960, anchor_ = 96, margin_ = 600;  ///< longueur, place du passage par zéro, recherche
-    long long begin_ = -1, pending_ = -1;
     std::vector<float> extract_[3];
-    Stage show_ = Stage::Empty;
-    double fade_ = 0.0, shownFor_ = 0.0;
-    bool stale_ = false;
-    std::uint64_t generation_[2] = {~std::uint64_t{0}, ~std::uint64_t{0}};
-    long long triedAt_ = -1;  ///< voix traitée par la chaîne à la dernière recherche d'un extrait
-    long long lastProcessed_ = -1;
+    ExtractCycle cycle_;
 
     EngineParams current_, initial_;
     bool differ_ = false, hasSettings_ = false, prepared_ = false;

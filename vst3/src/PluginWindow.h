@@ -19,6 +19,7 @@
 #include "kbve/viz/RingScope.h"
 #include "kbve/viz/ShadowChain.h"
 #include "kbve/viz/ShapeScreen.h"
+#include "kbve/viz/TailScreen.h"
 
 namespace kbve::vst3 {
 
@@ -42,10 +43,9 @@ class Controller;
 ///   qu'ils appliquent, sur le temps de la bande (DynamicsScreen.h, par la chaîne d'ombre) ; pour le coupe-bas, le
 ///   filtre de bande et le résonateur, leur courbe en fréquence posée sur la voix qui entre et sur ce qu'ils en font
 ///   (ResponseScreen.h) ; pour la saturation et le bitcrusher, leur courbe de transfert sur les valeurs de la voix, et un
-///   extrait de la voix avant et après eux (ShapeScreen.h). Après un geste, une phrase posée sur la bande dit ce que
-///   fait le réglage. Les autres modules
-///   ont une composition générique (réglages principaux, puis avancés), et le bas de leur écran est « à concevoir »
-///   jusqu'à leur lot du jalon 5.
+///   extrait de la voix avant et après eux (ShapeScreen.h) ; pour l'écho et la réverbération, ce que devient un son
+///   bref (répétitions, courbe d'extinction) et la fin de la dernière phrase, la voix et la queue qu'ils y ajoutent
+///   (TailScreen.h). Après un geste, une phrase posée sur la bande dit ce que fait le réglage.
 /// - Pied : latence exacte, charge du processeur.
 /// - Largeurs : celles de la maquette (sous 1000 px, réglages rapides sans graduation et chaîne resserrée ; sous 840 px,
 ///   chaîne en icônes, réglages rapides sous les vu-mètres, écran au-dessus des réglages). Une zone trop haute défile.
@@ -149,6 +149,8 @@ private:
     bool responseShown() const;
     /// La saturation ou le bitcrusher est ouvert : leur écran se sert de la chaîne d'ombre.
     bool shapeShown() const;
+    /// L'écho ou la réverbération est ouvert : leur écran se sert de la chaîne d'ombre.
+    bool tailShown() const;
     /// L'écran ouvert se sert de la chaîne d'ombre.
     bool shadowShown() const;
     /// La phrase qui explique un geste sur le réglage `id` (modules qui ont leur écran), avec sa valeur ; vide sans
@@ -162,6 +164,8 @@ private:
     /// Celles de la saturation (intensité, part de la voix dans la courbe) ou du bitcrusher (résolution, échantillonnage,
     /// niveaux que la voix parcourt).
     std::vector<std::string> shapeMetrics() const;
+    /// Celles de l'écho (temps, répétitions audibles, niveau) ou de la réverbération (durée mesurée, taille, niveau).
+    std::vector<std::string> tailMetrics() const;
 
     Controller& controller_;
     kbve::Language language_;
@@ -195,7 +199,7 @@ private:
     bool builtAdvanced_ = false;
 
     // Textes fixes.
-    std::string word_, retouchOne_, retouchMany_, hiddenOne_, hiddenMany_, advancedLabel_, todoKind_, todoTitle_, todoBody_;
+    std::string word_, retouchOne_, retouchMany_, hiddenOne_, hiddenMany_, advancedLabel_;
     std::string mainTitle_, advancedTitle_, carrierTitle_, shapeTitle_, shapeKind_, shapePeriod_, notesTitle_;
     std::string latencyLabel_, cpuLabel_, modifiedPattern_, presetNote_;
     std::string ringKind_, ringSlow_, ringFixed_, ringTrack_, ringWaiting_, ringWaitingBody_;
@@ -209,6 +213,8 @@ private:
     std::string frequencyLabel_, harmonicsLabel_, oddLabel_, allLabel_, ringingLabel_;
     std::string saturatorKind_, bitcrusherKind_, driveLabel_, inCurveLabel_, resolutionLabel_, rateLabel_, levelsPattern_;
     kbve::viz::ShapeScreen::Labels shapeLabels_;
+    std::string delayKind_, reverbKind_, timeLabel_, repeatsLabel_, levelLabel_, sizeLabel_, decayLabel_;
+    kbve::viz::TailScreen::Labels tailLabels_;
     std::array<std::string, 4> regionNames_;  ///< graves, médiums, présence, aigus (mesures de l'en-tête)
     kbve::viz::ResponseScreen::Labels responseLabels_;
     std::string liveLabel_, frozenTag_, waiting_;
@@ -224,6 +230,7 @@ private:
     kbve::viz::DynamicsScreen dynamics_;  ///< compresseur ou de-esser, lu sur la chaîne d'ombre
     kbve::viz::ResponseScreen response_;  ///< coupe-bas, filtre de bande ou résonateur, leur courbe et la voix qui entre
     kbve::viz::ShapeScreen shape_;  ///< saturation ou bitcrusher, leur courbe de transfert et un extrait de la voix
+    kbve::viz::TailScreen tail_;  ///< écho ou réverbération, un son bref et la fin de la dernière phrase
     std::deque<kbve::LoadFrame> loads_;  ///< blocs de la dernière seconde
     double loadSeconds_ = 0.0, loadFrames_ = 0.0, cpuShownAt_ = -1.0, clock_ = 0.0;
 
