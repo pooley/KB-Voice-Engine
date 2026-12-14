@@ -1445,6 +1445,17 @@ void testLocaleFiles() {
     const auto gone = [&fr, &en](const std::string& key) { return fr.count(key) == 0 && en.count(key) == 0; };
     for (const kbve::ModuleInfo& m : kbve::kModules) CHECK(has(std::string("Module.Desc.") + m.id) && gone(std::string("Module.Todo.") + m.id));
     CHECK(gone("Ui.Screen.Todo") && gone("Ui.Screen.TodoTitle") && gone("Ui.Screen.TodoBody"));
+    // La bibliothèque de presets : son tiroir, ses actions, ses messages ; l'ancienne bulle de la touche Enregistrer.
+    CHECK(gone("Ui.Save"));
+    for (const char* key : {"Ui.Save.User", "Ui.Save.UpToDate", "Ui.Save.Factory", "Ui.Library.Search", "Ui.Library.Factory", "Ui.Library.User",
+                            "Ui.Library.NoMatch", "Ui.Library.NoUser", "Ui.Library.Save", "Ui.Library.Save.Help", "Ui.Library.SaveAs",
+                            "Ui.Library.SaveAs.Help", "Ui.Library.Name", "Ui.Library.Ok", "Ui.Library.Duplicate", "Ui.Library.Duplicate.Help",
+                            "Ui.Library.Rename", "Ui.Library.Rename.Help", "Ui.Library.Rename.Factory", "Ui.Library.Export",
+                            "Ui.Library.Export.Help", "Ui.Library.Export.Title", "Ui.Library.Import", "Ui.Library.Import.Help",
+                            "Ui.Library.Import.Title", "Ui.Library.NoDialog", "Ui.Library.Delete", "Ui.Library.Delete.Confirm",
+                            "Ui.Library.Delete.Help", "Ui.Library.Delete.Factory", "Ui.Library.Untitled", "Ui.Toast.ExportFailed",
+                            "Ui.Toast.ImportFailed", "Preset.Category.user"})
+        CHECK(has(key));
     for (const char* key : {"RingMod.Screen.Kind", "RingMod.Screen.Voice", "RingMod.Screen.Carrier", "RingMod.Screen.Right", "RingMod.Screen.Result",
                             "RingMod.Screen.Waiting", "RingMod.Screen.Waiting.Body", "Pitch.Screen.Kind", "Pitch.Screen.Waiting",
                             "Pitch.Screen.Waiting.Body", "Ui.Screen.Live", "Ui.Screen.Frozen", "Ui.Screen.Waiting", "Compressor.Screen.Kind",
@@ -1479,7 +1490,9 @@ void testLocaleFiles() {
                             "Viz.Explain.Crush.Bits", "Viz.Explain.Crush.Mix", "Bitcrusher.Screen.Levels", "Viz.Explain.Delay.Time",
                             "Viz.Explain.Delay.Feedback", "Viz.Explain.Delay.Tone", "Viz.Explain.Delay.Mix", "Viz.Explain.Reverb.Size",
                             "Viz.Explain.Reverb.Decay", "Viz.Explain.Reverb.Tone", "Viz.Explain.Reverb.PreDelay",
-                            "Viz.Explain.Reverb.Mix"}) {
+                            "Viz.Explain.Reverb.Mix", "Ui.Library.Perso", "Ui.Library.Copy", "Ui.Toast.Saved", "Ui.Toast.UpToDate",
+                            "Ui.Toast.SaveFailed", "Ui.Toast.Renamed", "Ui.Toast.RenameFailed", "Ui.Toast.Deleted", "Ui.Toast.DeleteFailed",
+                            "Ui.Toast.Exported", "Ui.Toast.Imported.One", "Ui.Toast.Imported.Many"}) {
         const auto holes = [](const std::string& s) {
             int n = 0;
             for (std::size_t at = s.find("%s"); at != std::string::npos; at = s.find("%s", at + 2)) ++n;
@@ -1624,6 +1637,7 @@ void testPresetLibrary() {
     all = lib.list(kbve::EngineParams{});
     CHECK(all.size() == 1 && all[0].params.pitch.shiftSemitones == 5.0 && all[0].name == "mon robot");
     CHECK(lib.uniqueName("Mon Robot") == "Mon Robot (2)" && lib.uniqueName("Autre") == "Autre");
+    CHECK(lib.uniqueName("MON ROBOT", "mon robot") == "MON ROBOT");  // le preset renommé ne se gêne pas lui-même
 
     // Caractères interdits dans un nom de fichier : remplacés ; deux noms qui donnent le même fichier : tous deux gardés.
     CHECK(kbve::PresetLibrary::fileNameFor("a/b:c?") == "a_b_c_.kbvoice");

@@ -102,13 +102,17 @@ vu-mètre, champ de saisie, bulle d'aide) ne connaissent pas non plus l'hôte. E
 (`Events.h` : pointeur, molette, touches, caractère tapé) et rendent la main par des fonctions de rappel (début d'un
 geste, valeur, fin). Une surface (`Surface`) les réunit : elle trouve la commande sous le pointeur, la garde pendant
 un glisser, mène le focus (Tab) et la saisie au clavier, choisit le curseur de la souris et ouvre les bulles d'aide.
+Elle peut poser une couche (le tiroir de la bibliothèque) : rien dessous ne se touche ni ne se parcourt au clavier.
 Chaque commande garde son image tant que son état ne change pas ; un compteur de révisions dit à l'hôte s'il faut
 redessiner, et rien ne l'est au repos. Les mouvements (retour d'un potard, fondu des bulles, chute des crêtes) sont
 lents et continus, et figés si le système demande moins d'animations.
 
 Les pièces de la fenêtre (`Chrome.h` : touche, afficheur du preset, module de la chaîne, barre de défilement) suivent
 le même contrat, avec leurs icônes (`Icons.h` : les tracés SVG de la maquette et le monogramme, lus et peints sans
-bibliothèque). La composition de la fenêtre, propre au plugin, est dans `vst3/src/PluginWindow.h`. En haut de
+bibliothèque), comme celles du tiroir de la bibliothèque de presets (`Library.h` : champ de recherche ou de nom,
+liste des presets par famille). La composition de la fenêtre, propre au plugin, est dans `vst3/src/PluginWindow.h` ;
+ses presets personnels passent par `PresetLibrary`, et le preset personnel chargé est gardé dans l'état du
+contrôleur, que le projet enregistre à côté de celui du traitement (`vst3/src/State.h`). En haut de
 l'écran de chaque module, la voix reçue en direct (`LiveBand.h` : le niveau de chaque tranche de 10 ms, écrit par un
 curseur qui balaie la bande sans la faire défiler). Dessous, l'écran du modulateur en anneau montre la voix réelle au
 ralenti (`RingScope.h`) : un extrait du son le plus récent pris dans la chaîne d'ombre à l'entrée du module, repéré sur la

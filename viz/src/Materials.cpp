@@ -215,6 +215,7 @@ Box key(float x, float y, float w, float h, const Tokens& t, KeyFace face, bool 
     Gradient g = downward(t.keyTop, t.keyBottom);
     if (face == KeyFace::Primary) g = downward(hex(0xF6F7F8), hex(0xC9CDD2));
     else if (face == KeyFace::Latched) g = downward(hex(0x48505C), hex(0x2A2F37));
+    else if (face == KeyFace::Armed) g = downward(hex(0xE8585D), hex(0xB52B2E));
     return make(x, down ? y + 1 : y, w, h, 4, std::move(g), true, down ? t.keyDown : t.keyEdge);
 }
 
@@ -385,6 +386,29 @@ Box originRing(float cx, float cy, Rgba color) {
 
 Box field(float x, float y, float w, float h, Rgba background, Rgba border) {
     return make(x, y, w, h, 4, Gradient::solid(background), false, {in(0, 0, 0, 1, border)});
+}
+
+Box drawer(float x, float y, float w, float h) {
+    return make(x, y, w, h, 12, downward(hex(0x2A2F37), hex(0x16191D)), true, {out(0, 0, 0, 1, black(0.6f)), out(16, 0, 40, 0, black(0.5f))});
+}
+
+Box tab(float x, float y, float w, float h) {
+    return make(x, y, w, h, 6, downward(hex(0x48505C), hex(0x2A2F37)), false, {in(0, 1, 0, 0, white(0.14f)), out(0, 1, 2, 0, black(0.5f))});
+}
+
+Box inputWell(float x, float y, float w, float h, bool ring) {
+    if (ring) return make(x, y, w, h, 7, Gradient::solid(hex(0x0D0F12)), false, {in(0, 1, 3, 0, black(0.8f)), out(0, 0, 0, 1, kLedStop)});
+    return make(x, y, w, h, 7, Gradient::solid(hex(0x0D0F12)), false, {in(0, 1, 3, 0, black(0.8f)), out(0, 1, 0, 0, white(0.06f))});
+}
+
+Box listRow(float x, float y, float w, float h, bool current) {
+    if (current) return make(x, y, w, h, 6, downward(hex(0x3A404A), hex(0x2A2F37)), false, {in(0, 1, 0, 0, white(0.08f)), out(0, 0, 0, 1, black(0.4f))});
+    return make(x, y, w, h, 6, Gradient::solid(white(0.05f)), false, {});
+}
+
+Box toast(float x, float y, float w, float h) {
+    return make(x, y, w, h, 8, downward(hex(0x2A2F37), hex(0x16191D)), false,
+                {in(0, 1, 0, 0, white(0.08f)), out(0, 0, 0, 1, black(0.6f)), out(0, 8, 20, 0, black(0.4f))});
 }
 
 }  // namespace kbve::viz::material

@@ -2,11 +2,13 @@
 // - Réglages vus par l'hôte : numéros, titres, valeurs par défaut, texte et saisie (ceux du cœur).
 // - Rendu : le plugin sonne exactement comme le moteur seul, au bit près, réglages changés à l'échantillon près
 //   (automatisation au milieu d'un bloc), contournement compris ; mono et stéréo.
+#include <chrono>
 #include <clocale>
 #include <cmath>
 #include <cstdio>
 #include <memory>
 #include <cstring>
+#include <filesystem>
 #include <set>
 #include <string>
 #include <vector>
@@ -15,6 +17,7 @@
 #include "Editor.h"
 #include "Ids.h"
 #include "Measures.h"
+#include "PluginWindow.h"
 #include "Parameters.h"
 #include "Processor.h"
 #include "Programs.h"
@@ -24,6 +27,7 @@
 #include "kbve/Presets.h"
 #include "State.h"
 #include "kbve/PresetFile.h"
+#include "kbve/PresetLibrary.h"
 #include "public.sdk/source/common/memorystream.h"
 #include "public.sdk/source/vst/hosting/hostclasses.h"
 #include "public.sdk/source/vst/hosting/parameterchanges.h"
@@ -554,6 +558,156 @@ void testAllowedNotes() {
     processor->terminate();
 }
 
+bool pressKey(kbve::vst3::PluginWindow& window, kbve::viz::Key key) {
+    kbve::viz::KeyEvent e;
+    e.key = key;
+    return window.key(e);
+}
+
+void typeText(kbve::vst3::PluginWindow& window, const std::string& ascii) {
+    for (char ch : ascii) {
+        kbve::viz::KeyEvent e;
+        e.key = kbve::viz::Key::Character;
+        e.character = static_cast<char32_t>(ch);
+        window.key(e);
+    }
+}
+
+void testLibrary() {
+    namespace fs = std::filesystem;
+    using kbve::viz::Key;
+    // L'état propre au contrôleur (le projet l'enregistre après celui du traitement) : le preset personnel chargé et
+    // ses valeurs d'origine ; rien pour un preset d'usine ; un texte qui n'en est pas un est refusé sans rien changer.
+    kbve::vst3::ControllerState mine;
+    mine.userPreset = "Mon robot";
+    mine.reference = kbve::presets::geant();
+    mine.reference.pitch.shiftSemitones = -3.5;
+    kbve::vst3::ControllerState back;
+    back.userPreset = "autre";
+    CHECK(kbve::vst3::readControllerState(kbve::vst3::writeControllerState({}), back) && back.userPreset.empty());
+    CHECK(kbve::vst3::readControllerState(kbve::vst3::writeControllerState(mine), back) && back.userPreset == mine.userPreset &&
+          kbve::sameParameters(back.reference, mine.reference));
+    CHECK(!kbve::vst3::readControllerState("autre-chose 1\n", back) && back.userPreset == mine.userPreset);
+    CHECK(!kbve::vst3::readControllerState("kb-voice-engine.vst3-controller 2\n", back));
+    CHECK(!kbve::vst3::readControllerState("kb-voice-engine.vst3-controller 1\n\npas un preset", back) && back.userPreset == mine.userPreset);
+
+    // La bibliothèque, dans un dossier temporaire : enregistrer, dupliquer, renommer, supprimer, exporter, importer.
+    const fs::path root = fs::temp_directory_path() / ("kbve-vst3-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const fs::path folder = root / "Presets", files = root / "Fichiers";
+    fs::create_directories(files);
+    IPtr<kbve::vst3::Controller> controller = owned(new kbve::vst3::Controller);
+    controller->setPresetsFolder(folder);
+    controller->initialize(nullptr);
+    CHECK(controller->presetsFolder() == folder);
+    const kbve::Parameter& shift = *kbve::findParameter("pitch.shift");
+    const int geant = kbve::vst3::presetIndexOf("geant");
+    const auto users = [&folder] { return kbve::PresetLibrary(folder).list(kbve::presets::klubbotOriginal()); };
+    const auto has = [&users](const std::string& name) {
+        for (const kbve::PresetLibrary::Entry& e : users())
+            if (e.name == name) return true;
+        return false;
+    };
+    {
+        kbve::vst3::PluginWindow window(*controller);
+        const auto refresh = [&] { window.sync(controller->model(), controller->reference()); };
+        window.loadFactoryPreset(geant);
+        controller->setParamNormalized(shift.number, normalizedOf("pitch.shift", -3.5));
+        refresh();
+
+        // Enregistrer un preset d'usine retouché : le tiroir s'ouvre sur un nom proposé (« Géant (perso) ») ; Entrée le
+        // garde ; le preset personnel devient le preset chargé, sa référence les valeurs enregistrées.
+        window.quickSave();
+        CHECK(window.libraryOpen() && window.surface().editing());
+        CHECK(pressKey(window, Key::Enter) && !window.surface().editing());
+        refresh();
+        std::vector<kbve::PresetLibrary::Entry> list = users();
+        CHECK(list.size() == 1 && controller->userPreset() == list[0].name && list[0].params.pitch.shiftSemitones == -3.5);
+        CHECK(list[0].name.rfind(kbve::vst3::Texts::instance().get("Preset.Name.geant", ""), 0) == 0);
+        CHECK(window.toastText().find(list[0].name) != std::string::npos);
+        CHECK(kbve::sameParameters(controller->reference(), controller->model().values));
+
+        // À jour : rien à écrire. Retouché : remplacé sur place, la référence suit.
+        window.quickSave();
+        CHECK(users().size() == 1 && !window.surface().editing());
+        controller->setParamNormalized(shift.number, normalizedOf("pitch.shift", -2.0));
+        refresh();
+        window.quickSave();
+        list = users();
+        CHECK(list.size() == 1 && list[0].params.pitch.shiftSemitones == -2.0 && controller->reference().pitch.shiftSemitones == -2.0);
+
+        // Dupliquer sous un nom tapé, puis sous le même nom : le second reçoit un numéro.
+        window.pressDuplicate();
+        typeText(window, "Robot B");
+        pressKey(window, Key::Enter);
+        refresh();
+        CHECK(controller->userPreset() == "Robot B" && users().size() == 2);
+        window.pressDuplicate();
+        typeText(window, "Robot B");
+        pressKey(window, Key::Enter);
+        refresh();
+        CHECK(controller->userPreset() == "Robot B (2)" && users().size() == 3);
+
+        // Renommer : le même nom à la casse près se renomme sur place ; un nom pris reçoit un numéro ; Échap renonce,
+        // puis referme le tiroir.
+        window.pressRename();
+        typeText(window, "ROBOT B (2)");
+        pressKey(window, Key::Enter);
+        refresh();
+        CHECK(controller->userPreset() == "ROBOT B (2)" && has("ROBOT B (2)") && users().size() == 3);
+        window.pressRename();
+        typeText(window, "Robot B");
+        pressKey(window, Key::Enter);
+        refresh();
+        CHECK(controller->userPreset() == "Robot B (2)" && users().size() == 3);
+        window.pressRename();
+        typeText(window, "zzz");
+        CHECK(pressKey(window, Key::Escape) && window.libraryOpen() && controller->userPreset() == "Robot B (2)");
+        CHECK(pressKey(window, Key::Escape) && !window.libraryOpen());
+
+        // Supprimer : armé au premier appui, fait au second ; le preset des filtres neufs est chargé.
+        window.pressDelete();
+        CHECK(users().size() == 3 && controller->userPreset() == "Robot B (2)");
+        window.pressDelete();
+        refresh();
+        CHECK(users().size() == 2 && controller->userPreset().empty() &&
+              controller->model().program == kbve::vst3::presetIndexOf("klubbot_original"));
+
+        // Charger un preset personnel (nom à la casse près), l'exporter, le réimporter : il revient numéroté, chargé.
+        CHECK(window.loadUserPreset("robot b") && controller->userPreset() == "Robot B" && controller->model().values.pitch.shiftSemitones == -2.0);
+        refresh();
+        CHECK(window.exportFile((files / "export").u8string()) && fs::exists(files / "export.kbvoice"));
+        CHECK(window.importFile((files / "export.kbvoice").u8string()) && controller->userPreset() == "Robot B (2)" && users().size() == 3);
+        {
+            std::FILE* f = std::fopen((files / "faux.kbvoice").string().c_str(), "wb");
+            if (f != nullptr) {
+                std::fputs("pas un preset", f);
+                std::fclose(f);
+            }
+        }
+        CHECK(!window.importFile((files / "faux.kbvoice").u8string()) && users().size() == 3);
+        CHECK(!window.loadUserPreset("absent"));
+    }
+
+    // Le projet garde le preset personnel (état du contrôleur) ; l'état du traitement relu ensuite ne l'efface pas ;
+    // un preset d'usine choisi par l'hôte, si.
+    MemoryStream saved;
+    CHECK(controller->getState(&saved) == kResultOk);
+    saved.seek(0, IBStream::kIBSeekSet, nullptr);
+    IPtr<kbve::vst3::Controller> other = owned(new kbve::vst3::Controller);
+    other->initialize(nullptr);
+    CHECK(other->setState(&saved) == kResultOk && other->userPreset() == "Robot B (2)" &&
+          kbve::sameParameters(other->reference(), controller->reference()));
+    std::string component = kbve::vst3::writeState(controller->model());
+    MemoryStream forOther(const_cast<char*>(component.data()), static_cast<TSize>(component.size()));
+    CHECK(other->setComponentState(&forOther) == kResultOk && other->userPreset() == "Robot B (2)");
+    other->setParamNormalized(kbve::vst3::kProgramId, kbve::vst3::presetNormalized(geant));
+    CHECK(other->userPreset().empty() && kbve::sameParameters(other->reference(), kbve::presets::geant()));
+    other->terminate();
+    controller->terminate();
+    std::error_code ignored;
+    fs::remove_all(root, ignored);
+}
+
 void testLatency() {
     // Latence déclarée à l'hôte : celle du moteur, à la fréquence choisie.
     for (double rate : {44100.0, 48000.0}) {
@@ -589,6 +743,7 @@ int main() {
     testMeasures();
     testEditorAndModel();
     testAllowedNotes();
+    testLibrary();
     testLatency();
     testBundleFonts();
     if (g_failures == 0) std::printf("Tous les tests du plugin passent (%d vérifications).\n", g_checks);

@@ -107,6 +107,13 @@ QFont roleFont(const QFont &base, kbve::viz::TextStyle style)
 		scale(1.33);
 		f.setWeight(QFont::Black);
 		break;
+	case kbve::viz::TextStyle::Item:
+		scale(1.08);
+		break;
+	case kbve::viz::TextStyle::ItemStrong:
+		scale(1.08);
+		f.setWeight(QFont::Bold);
+		break;
 	case kbve::viz::TextStyle::Body:
 		break;
 	}

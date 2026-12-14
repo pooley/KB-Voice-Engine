@@ -25,7 +25,8 @@ CColor toColor(kbve::viz::Color c) { return CColor(c.r, c.g, c.b, c.a); }
 /// gras, titre un peu plus grand et en gras ; puis ceux de la maquette : libellé d'une commande (11 px gras), petit
 /// titre (10 px, graisse 800 rendue en gras), graduation (8,5 px), marque (9 px gras), nom du module (18 px gras), nom
 /// d'une tuile (10,5 px gras), et l'afficheur : nom et retouches en points (Doto, graisse 900 rendue en gras), famille
-/// (Oxanium), et ses nom et nombre plus petits d'une fenêtre étroite.
+/// (Oxanium), et ses nom et nombre plus petits d'une fenêtre étroite ; enfin un preset de la bibliothèque et le texte
+/// d'un champ (13 px), le preset chargé en gras.
 constexpr struct {
     const char* family;
     double size;
@@ -35,7 +36,8 @@ constexpr struct {
     {"Manrope", 14.5, kBoldFace},   {"Manrope", 11.0, kBoldFace},   {"Manrope", 10.0, kBoldFace},
     {"Manrope", 8.5, kNormalFace},  {"Manrope", 9.0, kBoldFace},    {"Manrope", 18.0, kBoldFace},
     {"Manrope", 10.5, kBoldFace},   {"Doto", 20.0, kBoldFace},      {"Doto", 22.0, kBoldFace},
-    {"Oxanium", 10.0, kBoldFace},   {"Doto", 17.0, kBoldFace},      {"Doto", 16.0, kBoldFace}};
+    {"Oxanium", 10.0, kBoldFace},   {"Doto", 17.0, kBoldFace},      {"Doto", 16.0, kBoldFace},
+    {"Manrope", 13.0, kNormalFace}, {"Manrope", 13.0, kBoldFace}};
 
 }  // namespace
 

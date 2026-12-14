@@ -12,6 +12,7 @@ add_library(kbve_viz STATIC
   src/EnvelopeView.cpp
   src/Gesture.cpp
   src/Icons.cpp
+  src/Library.cpp
   src/LiveBand.cpp
   src/Materials.cpp
   src/ModuleViews.cpp

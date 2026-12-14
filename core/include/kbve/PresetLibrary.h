@@ -33,7 +33,8 @@ public:
     std::vector<Entry> list(const EngineParams& base, std::size_t* skipped = nullptr) const;
 
     /// Nom libre : `name` (nettoyé, presetfile::cleanName) s'il n'est pas pris, sinon « name (2) », « name (3) »…
-    std::string uniqueName(std::string_view name) const;
+    /// `except` : le preset qu'on renomme, dont le nom ne compte pas comme pris.
+    std::string uniqueName(std::string_view name, std::string_view except = {}) const;
 
     /// Enregistre le preset `name` (nettoyé), ou remplace celui qui porte déjà ce nom. Crée le dossier au besoin.
     /// false et `error` en cas d'échec (nom vide, dossier impossible à créer, disque plein…).

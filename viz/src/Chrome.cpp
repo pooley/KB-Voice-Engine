@@ -79,6 +79,16 @@ void Keycap::setLatched(bool latched) {
     latched_ = latched;
     touch();
 }
+void Keycap::setFace(Face face) {
+    if (face == face_) return;
+    face_ = face;
+    touch();
+}
+void Keycap::setArmed(bool armed) {
+    if (armed == armed_) return;
+    armed_ = armed;
+    touch();
+}
 
 float Keycap::preferredWidth(Canvas& c) const {
     switch (kind_) {
@@ -114,12 +124,18 @@ void Keycap::draw(Canvas& c, float scale) {
     const bool hover = enabled_ && hovered();
     const float x = frame.x, y = frame.y, w = frame.w, h = frame.h, down = pressed ? 1.0f : 0.0f;
 
-    // Encre : celle des touches (lettres plus discrètes), plus vive au survol ou tenue, pâle quand la touche est grisée.
+    // Encre : celle des touches (lettres plus discrètes), plus vive au survol ou tenue, pâle quand la touche est grisée ;
+    // sombre sur la face claire d'un bouton principal, rouge sur un bouton de danger, blanche s'il est armé.
     Rgba color = lightPanel ? hexColor(0x14171B) : (kind_ == Kind::Letter && !latched_ ? hexColor(0xA9B0BA) : hexColor(0xE6E9EE));
     if (hover) color = lightPanel ? Rgba{0, 0, 0, 1} : Rgba{1, 1, 1, 1};
-    if (!enabled_) color = lightPanel ? hexColor(0xA9AFB6) : hexColor(0xA9B0BA, 0.35f);
+    if (face_ == Face::Primary) color = hover ? Rgba{0, 0, 0, 1} : hexColor(0x14171B);
+    if (face_ == Face::Danger) color = armed_ ? Rgba{1, 1, 1, 1} : (hover ? hexColor(0xFFB3B5) : hexColor(0xFF8A8E));
+    if (!enabled_) color = face_ == Face::Danger ? hexColor(0xFF8A8E, 0.35f) : (lightPanel ? hexColor(0xA9AFB6) : hexColor(0xA9B0BA, 0.35f));
+    m::KeyFace look = latched_ ? m::KeyFace::Latched : m::KeyFace::Normal;
+    if (face_ == Face::Primary) look = m::KeyFace::Primary;
+    if (face_ == Face::Danger && armed_) look = m::KeyFace::Armed;
 
-    const std::string key = keyOf("%d %d%d%d%d%d%d %.2f %.2f %p %.3f %.3f %.3f %.3f", static_cast<int>(kind_), enabled_ ? 1 : 0, latched_ ? 1 : 0,
+    const std::string key = keyOf("%d %d %d%d%d%d%d%d %.2f %.2f %p %.3f %.3f %.3f %.3f", static_cast<int>(kind_), static_cast<int>(look), enabled_ ? 1 : 0, latched_ ? 1 : 0,
                                   pressed ? 1 : 0, focusVisible() ? 1 : 0, lightPanel ? 1 : 0, hover ? 1 : 0, static_cast<double>(w),
                                   static_cast<double>(h), static_cast<const void*>(icon_), static_cast<double>(color.r),
                                   static_cast<double>(color.g), static_cast<double>(color.b), static_cast<double>(color.a));
@@ -128,7 +144,7 @@ void Keycap::draw(Canvas& c, float scale) {
         const float bx = x - o.x, by = y - o.y;
         Painter p(art_.image(), scale, &m::grain());
         if (enabled_) {
-            p.box(m::key(bx, by, w, h, t, latched_ ? m::KeyFace::Latched : m::KeyFace::Normal, pressed));
+            p.box(m::key(bx, by, w, h, t, look, pressed));
         } else {
             p.box(plainBox(bx, by, w, h, 4.0f, {0, 0, 0, 0}, {inner(0, 0, 0, 1, lightPanel ? Rgba{0, 0, 0, 0.1f} : Rgba{1, 1, 1, 0.07f})}));
         }

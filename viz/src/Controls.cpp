@@ -81,9 +81,14 @@ bool Control::reducedMotion() const { return surface_ != nullptr && surface_->re
 
 // --- Champ de saisie -------------------------------------------------------------------------------------------------
 
-void TextField::begin(Rect box, std::string text) {
+void TextField::begin(Rect box, std::string text, const EditOptions& options) {
     box_ = box;
     text_ = std::move(text);
+    plain_ = options.plain;
+    padLeft_ = options.padLeft;
+    padRight_ = options.padRight;
+    style_ = options.style;
+    scroll_ = 0.0f;
     anchor_ = 0;
     caret_ = text_.size();  // tout sélectionné, comme input.select()
     selecting_ = false;
@@ -167,20 +172,31 @@ void TextField::pointer(const PointerEvent& e) {
 }
 
 void TextField::draw(Canvas& c, float scale, const Tokens& t) {
-    // La saisie de la maquette (input.k-edit) : fond blanc, filet de la couleur du texte, texte centré en noir.
-    if (art_.prepare({box_.x - 2, box_.y - 2, box_.w + 4, box_.h + 4}, scale, keyOf("%d", t.isLight ? 1 : 0))) {
-        const Point o = art_.origin();
-        Painter(art_.image(), scale).box(m::field(box_.x - o.x, box_.y - o.y, box_.w, box_.h, {1, 1, 1, 1}, t.text));
+    // La saisie de la maquette (input.k-edit) : fond blanc, filet de la couleur du texte, texte centré en noir. Sans
+    // fond (le champ est dessiné par son propriétaire) : texte calé à gauche, aux encres du cadre.
+    if (!plain_) {
+        if (art_.prepare({box_.x - 2, box_.y - 2, box_.w + 4, box_.h + 4}, scale, keyOf("%d", t.isLight ? 1 : 0))) {
+            const Point o = art_.origin();
+            Painter(art_.image(), scale).box(m::field(box_.x - o.x, box_.y - o.y, box_.w, box_.h, {1, 1, 1, 1}, t.text));
+        }
+        art_.draw(c);
     }
-    art_.draw(c);
-    const float textW = c.textWidth(text_.c_str(), TextStyle::Value);
-    const float left = box_.x + 0.5f * (box_.w - textW), cy = box_.y + 0.5f * box_.h;
+    const float textW = c.textWidth(text_.c_str(), style_), cy = box_.y + 0.5f * box_.h;
+    const float room = box_.w - padLeft_ - padRight_;
+    if (plain_) {
+        // Le texte glisse pour que le curseur reste dans la boîte ; il revient au bord quand il tient.
+        const float caretAt = c.textWidth(text_.substr(0, caret_).c_str(), style_);
+        if (caretAt - scroll_ > room - 1.0f) scroll_ = caretAt - (room - 1.0f);
+        if (caretAt - scroll_ < 0.0f) scroll_ = caretAt;
+        scroll_ = std::clamp(scroll_, 0.0f, std::max(0.0f, textW - (room - 1.0f)));
+    }
+    const float left = plain_ ? box_.x + padLeft_ - scroll_ : box_.x + 0.5f * (box_.w - textW);
     // Limites des caractères : pour placer le curseur et la sélection, et pour les clics.
     edges_.clear();
     offsets_.clear();
     for (std::size_t i = 0;; i = nextChar(text_, i)) {
         offsets_.push_back(i);
-        edges_.push_back(left + c.textWidth(text_.substr(0, i).c_str(), TextStyle::Value));
+        edges_.push_back(left + c.textWidth(text_.substr(0, i).c_str(), style_));
         if (i >= text_.size()) break;
     }
     const auto edgeOf = [&](std::size_t offset) {
@@ -188,18 +204,21 @@ void TextField::draw(Canvas& c, float scale, const Tokens& t) {
             if (offsets_[k] == offset) return edges_[k];
         return left + textW;
     };
-    c.clip(box_.x + 1, box_.y + 1, box_.w - 2, box_.h - 2);
+    const Color ink = plain_ ? Color{230, 233, 238, 255} : Color{0, 0, 0, 255};
+    const float line = style_ == TextStyle::Item || style_ == TextStyle::ItemStrong ? 17.0f : 15.0f;
+    if (plain_) c.clip(box_.x + padLeft_ - 1.0f, box_.y + 1, room + 2.0f, box_.h - 2);
+    else c.clip(box_.x + 1, box_.y + 1, box_.w - 2, box_.h - 2);
     const std::size_t a = std::min(anchor_, caret_), b = std::max(anchor_, caret_);
     if (a != b) {
         const float x0 = edgeOf(a), x1 = edgeOf(b);
-        c.fillRect(x0, cy - 7.5f, x1 - x0, 15.0f, {0, 120, 215, 255});
-        c.text(left, cy, text_.substr(0, a).c_str(), {0, 0, 0, 255}, Align::Left, TextStyle::Value);
-        c.text(x0, cy, text_.substr(a, b - a).c_str(), {255, 255, 255, 255}, Align::Left, TextStyle::Value);
-        c.text(x1, cy, text_.substr(b).c_str(), {0, 0, 0, 255}, Align::Left, TextStyle::Value);
+        c.fillRect(x0, cy - 0.5f * line, x1 - x0, line, {0, 120, 215, 255});
+        c.text(left, cy, text_.substr(0, a).c_str(), ink, Align::Left, style_);
+        c.text(x0, cy, text_.substr(a, b - a).c_str(), {255, 255, 255, 255}, Align::Left, style_);
+        c.text(x1, cy, text_.substr(b).c_str(), ink, Align::Left, style_);
     } else {
-        c.text(left, cy, text_.c_str(), {0, 0, 0, 255}, Align::Left, TextStyle::Value);
+        c.text(left, cy, text_.c_str(), ink, Align::Left, style_);
         const float x = edgeOf(caret_);
-        c.fillRect(std::round(x * scale) / scale, cy - 7.0f, 1.0f, 14.0f, {0, 0, 0, 255});  // curseur fixe
+        c.fillRect(std::round(x * scale) / scale, cy - 0.5f * line + 0.5f, 1.0f, line - 1.0f, ink);  // curseur fixe
     }
     c.resetClip();
 }
@@ -219,19 +238,42 @@ void Surface::clear() {
     controls_.clear();
     hover_ = capture_ = focus_ = editOwner_ = nullptr;
     commit_ = {};
+    editOptions_ = {};
+    modal_ = nullptr;
     tipShown_ = false;
     tipOpacity_ = 0.0f;
     ++revision_;
 }
 
 Control* Surface::hit(Point p) const {
-    for (auto it = controls_.rbegin(); it != controls_.rend(); ++it)
+    for (auto it = controls_.rbegin(); it != controls_.rend(); ++it) {
         if ((*it)->visible() && ((*it)->clip.w <= 0.0f || (*it)->clip.contains(p)) && (*it)->hit(p)) return *it;
+        if (*it == modal_) break;  // rien dessous la couche posée
+    }
     return nullptr;
 }
 
+bool Surface::beneath(const Control* c) const {
+    if (modal_ == nullptr || c == nullptr) return false;
+    for (const Control* k : controls_) {
+        if (k == modal_) return false;
+        if (k == c) return true;
+    }
+    return false;
+}
+
+void Surface::setModal(const Control* first) {
+    if (first == modal_) return;
+    modal_ = first;
+    if (beneath(editOwner_)) closeEdit(Close::Commit);
+    if (beneath(focus_)) setFocus(nullptr, false);
+    if (beneath(hover_)) setHover(inside_ ? hit(pointer_) : nullptr, pointer_);
+    updateTip();
+    ++revision_;
+}
+
 void Surface::hidden(Control& c) {
-    if (editOwner_ == &c) closeEdit(false);
+    if (editOwner_ == &c) closeEdit(Close::Silent);
     if (capture_ == &c) {
         capture_ = nullptr;
         PointerEvent cancel;
@@ -260,9 +302,14 @@ void Surface::setFocus(Control* c, bool visible) {
     ++revision_;
 }
 
+void Surface::followOwner() {
+    if (editOwner_ != nullptr && editOptions_.box) field_.moveTo(editOptions_.box());
+}
+
 void Surface::pointer(const PointerEvent& e) {
     pointer_ = e.at;
     inside_ = true;
+    followOwner();
     if (editOwner_ != nullptr) {
         if (e.action == PointerAction::Down && field_.box().contains(e.at)) fieldCaptured_ = true;
         if (fieldCaptured_) {
@@ -271,7 +318,7 @@ void Surface::pointer(const PointerEvent& e) {
             ++revision_;
             return;
         }
-        if (e.action == PointerAction::Down) closeEdit(true);  // un clic ailleurs valide la saisie
+        if (e.action == PointerAction::Down) closeEdit(Close::Commit);  // un clic ailleurs valide la saisie
     }
     if (capture_ != nullptr) {
         Control* c = capture_;
@@ -310,24 +357,32 @@ bool Surface::wheel(const WheelEvent& e) {
 bool Surface::key(const KeyEvent& e) {
     if (editOwner_ != nullptr) {
         if (e.key == Key::Enter) {
-            closeEdit(true);
+            closeEdit(Close::Enter);
             return true;
         }
         if (e.key == Key::Escape) {
-            closeEdit(false);
+            closeEdit(Close::Escape);
             return true;
         }
         if (e.key != Key::Tab) {
+            const std::string before = field_.text();
             field_.key(e);
             ++revision_;
+            if (field_.text() != before && editOptions_.change) {
+                const std::function<void(const std::string&)> change = editOptions_.change;  // elle peut fermer la saisie
+                change(field_.text());
+            }
             return true;
         }
-        closeEdit(true);
+        closeEdit(Close::Commit);
     }
     if (e.key == Key::Tab) {
         std::vector<Control*> order;
-        for (Control* c : controls_)
-            if (c->visible() && c->focusable()) order.push_back(c);
+        bool reached = modal_ == nullptr;  // sous une couche posée, seules ses commandes se parcourent
+        for (Control* c : controls_) {
+            reached = reached || c == modal_;
+            if (reached && c->visible() && c->focusable()) order.push_back(c);
+        }
         if (order.empty()) return false;
         const auto at = std::find(order.begin(), order.end(), focus_);
         const int n = static_cast<int>(order.size());
@@ -359,29 +414,34 @@ void Surface::focus(Control& c, bool visible) {
 }
 
 void Surface::lostFocus() {
-    if (editOwner_ != nullptr) closeEdit(true);
+    if (editOwner_ != nullptr) closeEdit(Close::Commit);
     setFocus(nullptr, false);
 }
 
-void Surface::edit(Control& owner, Rect box, std::string text, std::function<void(const std::string&)> commit) {
-    if (editOwner_ != nullptr) closeEdit(true);
+void Surface::edit(Control& owner, Rect box, std::string text, std::function<void(const std::string&)> commit, EditOptions options) {
+    if (editOwner_ != nullptr) closeEdit(Close::Commit);
     editOwner_ = &owner;
     commit_ = std::move(commit);
     fieldCaptured_ = false;
-    field_.begin(box, std::move(text));
+    field_.begin(box, std::move(text), options);
+    editOptions_ = std::move(options);
     ++revision_;
 }
 
-void Surface::closeEdit(bool commit) {
+void Surface::closeEdit(Close how) {
     Control* owner = editOwner_;
     std::function<void(const std::string&)> done = std::move(commit_);
+    EditOptions options = std::move(editOptions_);
     const std::string text = field_.text();
     editOwner_ = nullptr;
     commit_ = {};
+    editOptions_ = {};
     fieldCaptured_ = false;
     ++revision_;
-    if (commit && done) done(text);
     if (owner != nullptr) owner->touch();
+    if ((how == Close::Commit || how == Close::Enter) && done) done(text);
+    if (how == Close::Enter && options.enter) options.enter(text);
+    if (how == Close::Escape && options.cancel) options.cancel();
 }
 
 void Surface::setHoverTips(bool on) {
@@ -450,9 +510,12 @@ void Surface::draw(Canvas& c, float width, float height, float scale) {
     drawOverlays(c, width, height, scale);
 }
 
-void Surface::drawControls(Canvas& c, float scale) {
+void Surface::drawControls(Canvas& c, float scale, const Control* from, const Control* to) {
+    bool drawing = from == nullptr;
     for (Control* control : controls_) {
-        if (!control->visible()) continue;
+        if (control == to) break;
+        drawing = drawing || control == from;
+        if (!drawing || !control->visible()) continue;
         const Rect clip = control->clip;
         if (clip.w > 0.0f) {
             if (clip.h <= 0.0f || control->frame.y > clip.y + clip.h + 40.0f || control->frame.y + control->frame.h < clip.y - 40.0f) continue;
@@ -464,6 +527,7 @@ void Surface::drawControls(Canvas& c, float scale) {
 }
 
 void Surface::drawOverlays(Canvas& c, float width, float height, float scale) {
+    followOwner();
     if (editOwner_ != nullptr) field_.draw(c, scale, editOwner_->tokens());
     drawTip(c, width, height, scale);
 }
@@ -1352,6 +1416,11 @@ void Selector::setOrigin(int presetIndex) {
     origin_ = presetIndex;
     touch();
 }
+void Selector::setTabs(bool tabs) {
+    if (tabs == tabs_) return;
+    tabs_ = tabs;
+    touch();
+}
 
 float Selector::preferredWidth(Canvas& c) const {
     float w = 6.0f + 2.0f * static_cast<float>(std::max<std::size_t>(1, options_.size()) - 1);
@@ -1397,18 +1466,21 @@ bool Selector::key(const KeyEvent& e) {
 void Selector::draw(Canvas& c, float scale) {
     const Tokens& t = tokens();
     // Gorge : 3 px autour, 2 px entre les choix ; chaque choix : 20 px à gauche (voyant), 12 à droite, 26 de haut.
+    // Onglets : les choix se partagent la largeur, chacun son texte centré entre le voyant et le bord.
     buttons_.clear();
     std::vector<float> widths;
     float x = frame.x + 3.0f;
+    const float n = static_cast<float>(std::max<std::size_t>(1, options_.size()));
+    const float share = (frame.w - 6.0f - 2.0f * (n - 1.0f)) / n;
     for (const std::string& o : options_) {
         const float tw = c.textWidth(o.c_str(), TextStyle::Value);
         widths.push_back(tw);
-        const float bw = std::ceil(tw) + 32.0f;
+        const float bw = tabs_ ? share : std::ceil(tw) + 32.0f;
         buttons_.push_back({x, frame.y + 3.0f, bw, 26.0f});
         x += bw + 2.0f;
     }
     const float w = x - 2.0f + 3.0f - frame.x;
-    std::string key = keyOf("%d %d %d %d %.2f", selected_, origin_, focusVisible() ? 1 : 0, light() ? 1 : 0, static_cast<double>(w));
+    std::string key = keyOf("%d %d %d %d %d %.2f", selected_, origin_, focusVisible() ? 1 : 0, light() ? 1 : 0, tabs_ ? 1 : 0, static_cast<double>(w));
     if (art_.prepare({frame.x - 16, frame.y - 16, w + 32, kHeight + 32}, scale, key)) {
         const Point o = art_.origin();
         Painter p(art_.image(), scale, &m::grain());
@@ -1416,7 +1488,7 @@ void Selector::draw(Canvas& c, float scale) {
         for (std::size_t i = 0; i < buttons_.size(); ++i) {
             const Rect& b = buttons_[i];
             const bool on = static_cast<int>(i) == selected_;
-            if (on) p.box(m::segment(b.x - o.x, b.y - o.y, b.w, b.h, t));
+            if (on) p.box(tabs_ ? m::tab(b.x - o.x, b.y - o.y, b.w, b.h) : m::segment(b.x - o.x, b.y - o.y, b.w, b.h, t));
             p.box(m::lamp(b.x - o.x + 10.5f, b.y - o.y + 0.5f * b.h, 5.0f, on));
             if (static_cast<int>(i) == origin_) p.box(m::originRing(b.x - o.x + 0.5f * b.w, b.y - o.y + b.h + 7.0f, t.mark));
             if (on && focusVisible()) p.box(m::focusRing(b.x - o.x, b.y - o.y, b.w, b.h, 6.0f, 1.0f, m::kChromeText));
@@ -1426,6 +1498,11 @@ void Selector::draw(Canvas& c, float scale) {
     for (std::size_t i = 0; i < buttons_.size(); ++i) {
         const Rect& b = buttons_[i];
         const bool on = static_cast<int>(i) == selected_;
+        if (tabs_) {
+            c.text(b.x + 20.0f + 0.5f * (b.w - 32.0f), b.y + 0.5f * b.h, options_[i].c_str(), ink(on ? m::kChromeText : m::kChromeText2), Align::Center,
+                   TextStyle::Value);
+            continue;
+        }
         c.text(b.x + 20.0f + 0.5f * widths[i], b.y + 0.5f * b.h, options_[i].c_str(), on ? ink(t.keyText) : Color{212, 212, 213, 255}, Align::Center,
                TextStyle::Value);
     }

@@ -95,12 +95,15 @@ fs::path PresetLibrary::find(std::string_view name) const {
     return {};
 }
 
-std::string PresetLibrary::uniqueName(std::string_view name) const {
+std::string PresetLibrary::uniqueName(std::string_view name, std::string_view except) const {
     std::string base = presetfile::cleanName(name);
     if (base.empty()) base = "Preset";
     const std::vector<Entry> all = list(EngineParams{});
-    const auto taken = [&all](const std::string& candidate) {
-        return std::any_of(all.begin(), all.end(), [&](const Entry& e) { return sameName(e.name, candidate); });
+    const std::string self = presetfile::cleanName(except);
+    const auto taken = [&all, &self](const std::string& candidate) {
+        return std::any_of(all.begin(), all.end(), [&](const Entry& e) {
+            return sameName(e.name, candidate) && (self.empty() || !sameName(e.name, self));
+        });
     };
     if (!taken(base)) return base;
     for (int k = 2;; ++k) {

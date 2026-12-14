@@ -20,15 +20,21 @@ namespace kbve::viz {
 ///   prend les encres et le relief de son thème (setLight).
 /// Survolée, son encre s'éclaire ; grisée, elle perd son relief (un filet) ; tenue (le choix A ou B), sa face
 /// s'éclaircit et un voyant s'allume dans son coin. Un clic, ou Espace et Entrée au clavier : onPress.
+/// Faces d'un bouton (Button, sur le cadre) : normale, principale (face claire, encre sombre : « Enregistrer »), danger
+/// (encre rouge : « Supprimer » ; armée, la face devient rouge et l'encre blanche : le second clic confirme).
 class Keycap final : public Control {
 public:
     enum class Kind { Icon, Letter, Button };
+    enum class Face { Normal, Primary, Danger };
     explicit Keycap(Kind kind = Kind::Icon);
 
     void setIcon(const Icon* icon);
     void setText(std::string text);
     void setEnabled(bool enabled);
     void setLatched(bool latched);
+    void setFace(Face face);
+    void setArmed(bool armed);
+    const std::string& text() const { return text_; }
     bool enabled() const { return enabled_; }
 
     /// Taille voulue (texte compris) : la place à lui donner.
@@ -46,9 +52,10 @@ public:
 private:
     void press();
     Kind kind_;
+    Face face_ = Face::Normal;
     const Icon* icon_ = nullptr;
     std::string text_;
-    bool enabled_ = true, latched_ = false;
+    bool enabled_ = true, latched_ = false, armed_ = false;
     Art art_;
 };
 

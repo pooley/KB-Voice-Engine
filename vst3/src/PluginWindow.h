@@ -2,18 +2,21 @@
 #include <array>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "State.h"
 #include "kbve/Modules.h"
+#include "kbve/PresetLibrary.h"
 #include "kbve/ParameterValues.h"
 #include "kbve/Telemetry.h"
 #include "kbve/viz/Chrome.h"
 #include "kbve/viz/Controls.h"
 #include "kbve/viz/LiveBand.h"
 #include "kbve/viz/DynamicsScreen.h"
+#include "kbve/viz/Library.h"
 #include "kbve/viz/PitchScreen.h"
 #include "kbve/viz/ResponseScreen.h"
 #include "kbve/viz/RingScope.h"
@@ -28,8 +31,14 @@ class Controller;
 /// La fenêtre du plugin, celle de la maquette validée (jalon 4, lot 4), dessinée par le kit (kbve/viz).
 ///
 /// - Barre du haut : bibliothèque, logo, preset précédent et suivant autour de l'afficheur (famille, nom, retouches),
-///   enregistrer, rétablir le preset ; annuler, rétablir, A/B, paramètres. Bibliothèque, enregistrer, annuler et
-///   rétablir, A/B et paramètres arrivent avec le jalon 5 : leurs touches sont là, grisées.
+///   enregistrer, rétablir le preset ; annuler, rétablir, A/B, paramètres. Annuler et rétablir, A/B et paramètres
+///   arrivent avec le jalon 5 : leurs touches sont là, grisées.
+/// - Bibliothèque : un tiroir sombre sur toute la hauteur, à gauche (il glisse en 0,22 s ; Échap ou un clic à côté le
+///   referme). Recherche, onglets Usine et Mes presets, liste par famille (le preset chargé a son voyant), puis les
+///   actions : enregistrer (un preset d'usine ne s'écrase jamais : il devient un preset personnel, nommé), dupliquer,
+///   renommer, exporter et importer des fichiers .kbvoice (ceux du filtre OBS), supprimer (en deux clics). Les presets
+///   personnels sont des fichiers .kbvoice du dossier Documents\KB Voice Engine\Presets ; le preset personnel chargé
+///   est la référence des retouches. Un message bref, au bas de la fenêtre, dit ce qui a été fait.
 /// - Baie : vu-mètres d'entrée et de sortie, réglages rapides, les onze modules de la chaîne dans l'ordre du traitement
 ///   (un clic ouvre le module, son voyant le coupe ou le rallume), le fil du signal de la prise d'entrée à la prise de
 ///   sortie, qui s'éclaire avec le niveau d'entrée.
@@ -72,6 +81,38 @@ public:
 
     /// Panneau du module sur le thème clair (par défaut) ou sombre.
     void setLight(bool light);
+    /// Clavier : d'abord aux commandes ; Échap referme ensuite le tiroir de la bibliothèque. Vrai si la touche est prise.
+    bool key(const kbve::viz::KeyEvent& e);
+
+    // Bibliothèque.
+    /// Ouvre ou referme le tiroir (`instant` : sans glisser, pour une image).
+    void openLibrary(bool open, bool instant = false);
+    bool libraryOpen() const { return lib_.open; }
+    /// Onglet du tiroir : presets d'usine (0) ou personnels (1).
+    void showTab(int tab);
+    /// Charge un preset d'usine (sa place dans la liste) ou un preset personnel (son nom) : un seul geste pour l'hôte.
+    void loadFactoryPreset(int index);
+    bool loadUserPreset(const std::string& name);
+    /// La touche Enregistrer de la barre du haut : un preset personnel retouché est remplacé ; un preset d'usine demande
+    /// un nom (le tiroir s'ouvre sur le champ).
+    void quickSave();
+    /// Le bouton Supprimer du tiroir : armé au premier appui, le preset personnel est supprimé au second.
+    void pressDelete();
+    /// Les boutons Dupliquer et Renommer du tiroir (ouvert au besoin) : le formulaire du nom, sur « X (copie) » ou le nom
+    /// du preset personnel chargé.
+    void pressDuplicate();
+    void pressRename();
+    /// Boîte de dialogue de fichier, fournie par la vue : titre, nom proposé (enregistrer), puis le chemin choisi (UTF-8 ;
+    /// vide : annulé). Sans elle, exporter ou importer est grisé.
+    using FileDialog = std::function<void(const std::string& title, const std::string& name, std::function<void(const std::string&)> done)>;
+    FileDialog chooseSaveFile, chooseOpenFile;
+    /// Importe les presets d'un fichier .kbvoice dans Mes presets et charge le premier ; écrit le preset affiché dans un
+    /// fichier .kbvoice. Vrai si c'est fait.
+    bool importFile(const std::string& path);
+    bool exportFile(const std::string& path);
+    /// Message bref au bas de la fenêtre (2,4 s), et le dernier montré.
+    void toast(std::string text);
+    const std::string& toastText() const { return toastText_; }
     /// Avance les mouvements (commandes, encoche) ; vrai s'il faut redessiner.
     bool animate(double seconds);
     /// Molette : d'abord à la commande survolée, sinon la zone qui défile sous le pointeur. Vrai si elle est prise.
@@ -113,6 +154,26 @@ private:
     void setModuleOn(int module, bool on);
     /// Valeurs du preset pour un module (nullptr : tous les réglages).
     void restore(const kbve::ModuleInfo* module);
+    /// Donne aux réglages (ceux d'un module, nullptr : tous) les valeurs de `target` : un seul geste pour l'hôte, notes
+    /// permises comprises.
+    void applyValues(const kbve::EngineParams& target, const kbve::ModuleInfo* module);
+
+    // Bibliothèque.
+    enum class Naming { None, Save, Duplicate, Rename };
+    void syncLibrary(int retouches);
+    void readUsers();
+    void saveCurrent();
+    void startNaming(Naming mode, std::string initial);
+    void confirmName();
+    void closeNaming();
+    void exportCurrent();
+    void importChosen();
+    void setDrawerVisible(bool visible);
+    /// Nom du preset affiché (preset personnel, sinon le nom traduit du preset d'usine).
+    std::string currentName() const;
+    /// Position du tiroir à l'image en cours : 0 rentré, 1 sorti.
+    float drawerShown() const;
+    float toastOpacity() const;
 
     // Contenu.
     void rebuild();
@@ -132,6 +193,8 @@ private:
     float layoutRack(kbve::viz::Canvas& c, float width);
     void layoutEditor(kbve::viz::Canvas& c, float width, float top, float bottom);
     float layoutCards(kbve::viz::Canvas& c, float x, float y, float width);
+    void layoutLibrary(kbve::viz::Canvas& c, float height);
+    void drawToast(kbve::viz::Canvas& c, float width, float height, float scale);
     void drawEditor(kbve::viz::Canvas& c, float scale);
     void drawScreen(kbve::viz::Canvas& c, float scale);
     void drawCards(kbve::viz::Canvas& c, float scale);
@@ -188,6 +251,36 @@ private:
     std::unique_ptr<kbve::viz::Selector> carrier_;  ///< porteuse fixe ou qui suit la voix (modulateur en anneau)
     std::vector<Card> cards_;
     kbve::viz::ScrollBar scroll_;
+    // Tiroir de la bibliothèque (posé sur le reste : ajouté en dernier à la surface).
+    std::unique_ptr<kbve::viz::Control> drawerBack_;  ///< matière du tiroir ; prend les clics à côté (il se referme)
+    kbve::viz::InputField search_{kbve::viz::InputField::Kind::Search}, name_{kbve::viz::InputField::Kind::Name};
+    std::unique_ptr<kbve::viz::Selector> tabs_;
+    kbve::viz::PresetList list_;
+    kbve::viz::ScrollBar listScroll_;
+    kbve::viz::Keycap saveAs_{kbve::viz::Keycap::Kind::Button}, nameOk_{kbve::viz::Keycap::Kind::Button};
+    kbve::viz::Keycap duplicate_{kbve::viz::Keycap::Kind::Button}, rename_{kbve::viz::Keycap::Kind::Button};
+    kbve::viz::Keycap export_{kbve::viz::Keycap::Kind::Button}, import_{kbve::viz::Keycap::Kind::Button};
+    kbve::viz::Keycap delete_{kbve::viz::Keycap::Kind::Button};
+    struct LibraryState {
+        bool open = false;
+        double time = -1.0;  ///< depuis le début du glissement (-1 : au repos)
+        float from = 0.0f;   ///< position du tiroir au début du glissement
+        int tab = 0;         ///< 0 : Usine, 1 : Mes presets
+        Naming naming = Naming::None;
+        bool armed = false;  ///< Supprimer armé : le prochain appui supprime
+        bool reveal = false; ///< montrer le preset chargé dans la liste au prochain dessin
+        std::vector<kbve::PresetLibrary::Entry> users;
+        int usersVersion = 0;
+        std::string rowsKey, lastUser;
+        float actionsY = 0.0f;
+    } lib_;
+    std::string toastText_;
+    double toastAge_ = -1.0;  ///< -1 : aucun message
+    float toastShown_ = 0.0f;  ///< opacité au dernier dessin
+    // Textes de la bibliothèque.
+    std::string libSaveAs_, libSave_, libSaveUserHelp_, libSaveFactoryHelp_, libRenameHelp_, libRenameFactory_, libDeleteHelp_,
+        libDeleteFactory_, libDelete_, libDeleteConfirm_, libNoMatch_, libNoUser_, libPerso_, libCopy_, libUntitled_, libUserFamily_,
+        libExportTitle_, libImportTitle_, libExportHelp_, libImportHelp_, libNoDialog_;
 
     // Modèle montré.
     kbve::EngineParams values_, reference_;
@@ -258,7 +351,7 @@ private:
     float scrollOffset_ = 0.0f;
     float notchX_ = -1.0f, notchFrom_ = 0.0f, notchTime_ = -1.0f;
     bool notchGlide_ = false;
-    kbve::viz::Art brandArt_, wireArt_, panelArt_, notchArt_, iconArt_, screenArt_, glassArt_, shapeArt_, fadeTopArt_, fadeBottomArt_;
+    kbve::viz::Art brandArt_, wireArt_, panelArt_, notchArt_, iconArt_, screenArt_, glassArt_, shapeArt_, fadeTopArt_, fadeBottomArt_, toastArt_;
     std::vector<kbve::viz::Art> cardArts_;
 };
 

@@ -6,7 +6,10 @@
 //               <réglage>=<valeur> (une retouche, dans l'unité du réglage : ringmod.mix=40), muet (sans voix : l'écran
 //               du modulateur en anneau attend la voix ; sinon il montre la voix de démonstration de la maquette),
 //               voix=<fichier.wav> (une vraie voix : son début, canaux mélangés, à sa fréquence d'échantillonnage),
-//               ralenti=<secondes> (l'écran a défilé autant de secondes)
+//               ralenti=<secondes> (l'écran a défilé autant de secondes) ; la bibliothèque : dossier=<dossier> (ses
+//               presets personnels), bibliotheque (tiroir ouvert), onglet=usine|perso, perso=<nom> (preset personnel
+//               chargé), nommer (Enregistrer depuis un preset d'usine), dupliquer, renommer, armer (Supprimer appuyé une
+//               fois), toast=<texte> (message bref)
 //   kbve_vst3_snapshot "<paquet .vst3>" "<image.png>" planche [échelle] [sans-grain]      la planche des matières
 //   kbve_vst3_snapshot "<paquet .vst3>" "<image.png>" commandes [échelle] [sans-grain]    la planche des commandes
 #include <algorithm>
@@ -15,6 +18,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <utility>
@@ -43,6 +47,7 @@
 #endif
 #include <windows.h>
 #include <objbase.h>
+#include <shellapi.h>
 
 using namespace VSTGUI;
 
@@ -62,6 +67,22 @@ float demoVoice(double t) {
     double sum = 0.0;
     for (int k = 0; k < 8; ++k) sum += harmonics[k] * std::sin(tau * ((k + 1) * phase + offsets[k]));
     return static_cast<float>(0.2 * envelope * sum);
+}
+
+/// Les arguments en UTF-8 : ceux de main sont dans la page de code de Windows, où « é » arrive abîmé.
+std::vector<std::string> utf8Arguments() {
+    std::vector<std::string> out;
+    int count = 0;
+    LPWSTR* wide = CommandLineToArgvW(GetCommandLineW(), &count);
+    if (wide == nullptr) return out;
+    for (int i = 0; i < count; ++i) {
+        const int size = WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, nullptr, 0, nullptr, nullptr);
+        std::string text(static_cast<std::size_t>(std::max(0, size - 1)), '\0');
+        if (size > 1) WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, text.data(), size, nullptr, nullptr);
+        out.push_back(std::move(text));
+    }
+    LocalFree(wide);
+    return out;
 }
 
 /// Écrit en PNG ce que `paint` dessine sur un contexte hors écran de `width` × `height` pixels logiques.
@@ -92,9 +113,15 @@ bool windowSnapshot(const char* path, int width, int height, double scale, const
     bool dark = false, voice = true;
     double slowSeconds = 0.0;
     std::string voiceFile;
+    std::vector<std::string> library;  // gestes de la bibliothèque, faits la fenêtre ouverte
     for (const std::string& option : options) {
         const std::size_t equal = option.find('=');
-        if (option == "avance") {
+        if (option == "bibliotheque" || option == "nommer" || option == "dupliquer" || option == "renommer" || option == "armer" ||
+            option.rfind("onglet=", 0) == 0 || option.rfind("perso=", 0) == 0 || option.rfind("toast=", 0) == 0) {
+            library.push_back(option);
+        } else if (option.rfind("dossier=", 0) == 0) {
+            controller->setPresetsFolder(std::filesystem::u8path(option.substr(8)));
+        } else if (option == "avance") {
             controller->window.advanced = true;
         } else if (option == "sombre") {
             dark = true;
@@ -162,6 +189,29 @@ bool windowSnapshot(const char* path, int width, int height, double scale, const
     for (std::size_t at = 0; at < samples.size(); at += 1024)
         view->window().pushVoice(samples.data() + at, std::min<std::size_t>(1024, samples.size() - at));
     if (dark) view->window().setLight(false);
+    if (!library.empty()) {
+        kbve::vst3::PluginWindow& w = view->window();
+        const auto refresh = [&] { w.sync(controller->model(), controller->reference()); };
+        // Le preset personnel d'abord, le tiroir ouvert sans glisser, puis les gestes dans l'ordre.
+        for (const std::string& option : library)
+            if (option.rfind("perso=", 0) == 0 && !w.loadUserPreset(option.substr(6))) std::fprintf(stderr, "Preset personnel absent : %s\n", option.c_str() + 6);
+        refresh();
+        w.openLibrary(true, true);
+        bool toasted = false;
+        for (const std::string& option : library) {
+            if (option == "nommer") w.quickSave();
+            else if (option == "dupliquer") w.pressDuplicate();
+            else if (option == "renommer") w.pressRename();
+            else if (option == "armer") w.pressDelete();
+            else if (option == "onglet=usine" || option == "onglet=perso") w.showTab(option == "onglet=perso" ? 1 : 0);
+            else if (option.rfind("toast=", 0) == 0) {
+                w.toast(option.substr(6));
+                toasted = true;
+            }
+            refresh();
+        }
+        if (toasted) w.animate(0.3);  // le message a fini d'apparaître
+    }
     view->window().settle();  // les calculs de la chaîne d'ombre, finis avant l'image
     for (double t = 0.0; t < slowSeconds - 1e-9; t += 1.0 / 30.0) view->window().animate(std::min(1.0 / 30.0, slowSeconds - t));
     const bool written = writePng(path, width, height, scale, [view](CDrawContext& context) { view->draw(&context); });
@@ -398,6 +448,8 @@ int main(int argc, char** argv) {
         std::fprintf(stderr,
                      "Usage : kbve_vst3_snapshot <paquet .vst3> <image.png> [largeur hauteur échelle preset [options]]\n"
                      "        options : module=<identifiant> avance sombre <réglage>=<valeur> muet voix=<fichier.wav> ralenti=<secondes>\n"
+                     "                  dossier=<dossier> bibliotheque onglet=usine|perso perso=<nom> nommer dupliquer renommer armer\n"
+                     "                  toast=<texte>\n"
                      "        kbve_vst3_snapshot <paquet .vst3> <image.png> planche [échelle] [sans-grain]\n"
                      "        kbve_vst3_snapshot <paquet .vst3> <image.png> commandes [échelle] [sans-grain]\n");
         return 2;
@@ -418,8 +470,9 @@ int main(int argc, char** argv) {
         const int width = argc > 4 ? std::atoi(argv[3]) : kbve::vst3::Editor::kWidth;
         const int height = argc > 4 ? std::atoi(argv[4]) : kbve::vst3::Editor::kHeight;
         const double scale = argc > 5 ? std::atof(argv[5]) : 2.0;
+        const std::vector<std::string> utf8 = utf8Arguments();
         std::vector<std::string> options;
-        for (int i = 7; i < argc; ++i) options.emplace_back(argv[i]);
+        for (int i = 7; i < argc; ++i) options.emplace_back(i < static_cast<int>(utf8.size()) ? utf8[static_cast<std::size_t>(i)] : argv[i]);
         written = windowSnapshot(argv[2], width, height, scale, argc > 6 ? argv[6] : "klubbot_original", options);
     }
     VSTGUI::exit();

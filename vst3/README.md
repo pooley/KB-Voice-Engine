@@ -1,8 +1,8 @@
 # Plugin VST3
 
 Le moteur de KB Voice Engine en plugin VST3, pour les logiciels audio (Audacity 4 par exemple). En construction pour
-la version 0.3.0 : sa fenêtre montre pour l'instant la vue Preset, posée sur le boîtier du kit d'interface ; ses
-réglages se règlent par les curseurs du logiciel audio.
+la version 0.3.0 : sa fenêtre a déjà l'écran de chaque module et la bibliothèque de presets ; annuler et rétablir,
+la comparaison A/B et les paramètres arrivent ensuite.
 
 ## Ce que l'hôte voit
 
@@ -17,6 +17,8 @@ réglages se règlent par les curseurs du logiciel audio.
 - L'état enregistré dans le projet : les valeurs exactes des réglages (un document `.kbvoice`), les réglages
   rapides, le contournement et le dernier preset d'usine choisi (par son identifiant ; les retouches faites depuis
   sont gardées).
+- Le preset personnel chargé, enregistré lui aussi dans le projet (l'état du contrôleur : son nom et les valeurs
+  à partir desquelles se comptent les retouches). Un preset d'usine choisi dans la liste de l'hôte le remplace.
 
 ## La fenêtre
 
@@ -28,9 +30,9 @@ au repos. La fenêtre s'ouvre en 1120 × 780 et se redimensionne (au moins 640
 C'est celle de la maquette validée (`src/PluginWindow.h`) :
 
 - **barre du haut** : preset précédent et suivant autour de l'afficheur (famille, nom en points allumés, nombre de
-  retouches ; sa bulle donne la description du preset et la liste des retouches), « Rétablir le preset ». La
-  bibliothèque, l'enregistrement, annuler et rétablir, la comparaison A/B et les paramètres arrivent avec le
-  jalon 5 : leurs touches sont là, grisées ;
+  retouches ; sa bulle donne la description du preset et la liste des retouches), « Rétablir le preset », la
+  bibliothèque et Enregistrer (voir plus bas). Annuler et rétablir, la comparaison A/B et les paramètres arrivent
+  ensuite : leurs touches sont là, grisées ;
 - **baie** : vu-mètres d'entrée et de sortie, les trois réglages rapides, les onze modules de la chaîne dans l'ordre
   du traitement (un clic ouvre le module, un clic sur son voyant le coupe ou le rallume ; flèches gauche et droite au
   clavier), et le fil du signal, qui s'éclaire avec le niveau d'entrée ;
@@ -135,6 +137,25 @@ Chaque commande agit sur le réglage de l'hôte, en un geste que l'hôte enregis
 et suit les changements venus de l'hôte ; « Rétablir » rend en un seul geste les valeurs du preset à tous les réglages
 retouchés.
 
+**Bibliothèque de presets** (la touche à gauche de l'afficheur) : un tiroir glisse depuis la gauche, comme sur la
+maquette. En haut, une recherche (sans tenir compte des accents ni des majuscules) et deux onglets, « Usine » (les
+30 presets, par famille) et « Mes presets » ; dessous, la liste, ouverte sur le preset chargé. Un clic charge un
+preset, en un seul geste pour l'hôte. Les actions :
+
+- **Enregistrer dans Mes presets**, depuis un preset d'usine, qui n'est jamais écrasé : un nom est proposé
+  (« Géant (perso) »), à garder ou à remplacer ; depuis un preset personnel retouché, **Enregistrer** le remplace.
+  La touche Enregistrer de la barre du haut fait de même ;
+- **Dupliquer** (« Géant (copie) ») et **Renommer**, par le même champ de nom ; un nom déjà pris reçoit un numéro ;
+- **Exporter** le preset affiché dans un fichier `.kbvoice`, **Importer** les presets d'un fichier (le premier est
+  chargé), par les boîtes de dialogue du système ;
+- **Supprimer** : au premier appui, le bouton demande confirmation ; au second, le preset est supprimé et KlubBot
+  Original est chargé.
+
+Les presets personnels sont des fichiers `.kbvoice`, un par preset, dans `Documents\KB Voice Engine\Presets` : le
+format des exports du filtre OBS, qu'on peut donc importer ici. Un message bref, au bas de la fenêtre, confirme
+chaque action. Échap ou un clic hors du tiroir le referme ; ce clic ne va pas à la commande qu'il vise (sur la
+maquette, il y passait).
+
 Les commandes (`viz/include/kbve/viz/Controls.h`) répondent comme sur la maquette :
 
 - **potard** : glisser vers le haut ou le bas (Maj : réglage fin, sans saut), molette, flèches, Page haut et bas,
@@ -174,10 +195,14 @@ Pour la fenêtre : largeur, hauteur, échelle et preset, puis `module=<identifi
 avancé), `sombre` (thème du panneau), des retouches `<réglage>=<valeur>`, dans l'unité du réglage
 (`ringmod.mix=0.4`), `muet` (sans voix : l'écran du modulateur en anneau l'attend ; sinon, il montre la voix de
 démonstration de la maquette passée dans le moteur), `voix=<fichier.wav>` (le début d'une vraie voix, 6 s au
-plus, canaux mélangés) et `ralenti=<secondes>` (l'écran a défilé autant de secondes) :
+plus, canaux mélangés), `ralenti=<secondes>` (l'écran a défilé autant de secondes), et pour la bibliothèque
+`dossier=<dossier>` (ses presets personnels), `bibliotheque` (tiroir ouvert), `onglet=usine` ou `onglet=perso`,
+`perso=<nom>` (un preset personnel chargé), `nommer` (Enregistrer depuis un preset d'usine), `dupliquer`,
+`renommer`, `armer` (Supprimer appuyé une fois) et `toast=<texte>` (un message bref) :
 
 ```
 kbve_vst3_snapshot "build/vst3/VST3/Release/KB Voice Engine.vst3" fenetre.png 1120 780 2 geant module=ringmod avance
+kbve_vst3_snapshot "build/vst3/VST3/Release/KB Voice Engine.vst3" tiroir.png 1120 780 2 geant pitch.shift=-3 nommer
 kbve_vst3_snapshot "build/vst3/VST3/Release/KB Voice Engine.vst3" planche.png planche 2
 kbve_vst3_snapshot "build/vst3/VST3/Release/KB Voice Engine.vst3" commandes.png commandes 2
 ```
@@ -204,7 +229,7 @@ ctest --test-dir build/vst3 -C Release
   d'administrateur).
 - Après chaque compilation, le `validator` du SDK vérifie le plugin ; `ctest` le relance, ainsi que les tests du
   plugin (`tests/test_vst3.cpp`) : réglages vus par l'hôte, rendu identique au moteur seul au bit près
-  (automatisation au milieu d'un bloc, contournement, mono et stéréo), état relu tel quel ; et le banc d'hôte
+  (automatisation au milieu d'un bloc, contournement, mono et stéréo), état relu tel quel (preset personnel compris), actions de la bibliothèque dans un dossier temporaire ; et le banc d'hôte
   (`tests/test_host.cpp`), qui charge le vrai paquet compilé comme un logiciel audio : fabrique, branchement du
   traitement et du contrôleur, son identique au moteur seul, mesures passées par l'échange de données de l'hôte,
   état relu par une autre instance.

@@ -7,6 +7,7 @@
 #include "kbve/Presets.h"
 #include "kbve/viz/Materials.h"
 #include "vstgui/lib/cdrawcontext.h"
+#include "vstgui/lib/cfileselector.h"
 #include "vstgui/lib/cframe.h"
 #include "vstgui/lib/events.h"
 #include "vstgui/lib/platform/iplatformframe.h"
@@ -89,6 +90,29 @@ bool systemReducedMotion() {
 
 EngineView::EngineView(const CRect& size, Controller& controller) : CView(size), controller_(controller), window_(controller) {
     setWantsFocus(true);
+    // Boîtes de dialogue de fichiers du système, pour exporter et importer des presets .kbvoice. La réponse peut venir
+    // après la fermeture de la fenêtre (macOS) : elle est alors oubliée.
+    const auto dialog = [this](CNewFileSelector::Style style) {
+        return [this, style](const std::string& title, const std::string& name, std::function<void(const std::string&)> done) {
+            CFrame* frame = getFrame();
+            CNewFileSelector* selector = frame != nullptr ? CNewFileSelector::create(frame, style) : nullptr;
+            if (selector == nullptr) return;
+            selector->setTitle(title.c_str());
+            if (!name.empty()) selector->setDefaultSaveName(name.c_str());
+            const CFileExtension extension("KB Voice Engine", "kbvoice");
+            selector->addFileExtension(extension);
+            if (style == CNewFileSelector::kSelectSaveFile) selector->setDefaultExtension(extension);
+            std::weak_ptr<bool> alive = alive_;
+            selector->run([done = std::move(done), alive](CNewFileSelector* s) {
+                if (alive.expired()) return;
+                const UTF8StringPtr chosen = s->getNumSelectedFiles() > 0 ? s->getSelectedFile(0) : nullptr;
+                done(chosen != nullptr ? std::string(chosen) : std::string());
+            });
+            selector->forget();
+        };
+    };
+    window_.chooseSaveFile = dialog(CNewFileSelector::kSelectSaveFile);
+    window_.chooseOpenFile = dialog(CNewFileSelector::kSelectFile);
     timer_ = makeOwned<CVSTGUITimer>([this](CVSTGUITimer*) { tick(); }, 33, true);
     tick();
 }
@@ -120,10 +144,8 @@ void EngineView::tick() {
     kbve::LoadFrame load;
     while (measures.load.pop(load)) window_.pushLoad(load);
 
-    // Les réglages en cours, comparés à ceux du preset d'usine choisi (retouches).
-    const auto& list = kbve::presets::factoryPresets();
-    const kbve::presets::FactoryPreset& factory = list[static_cast<std::size_t>(std::clamp(m.program, 0, static_cast<int>(list.size()) - 1))];
-    window_.sync(m, factory.make());
+    // Les réglages en cours, comparés à ceux du preset chargé (retouches) : le preset personnel, sinon celui d'usine.
+    window_.sync(m, controller_.reference());
 
     if (ticks_++ % 60 == 0) window_.surface().setReducedMotion(systemReducedMotion());  // relu toutes les 2 s
     const auto now = std::chrono::steady_clock::now();
@@ -277,7 +299,7 @@ void EngineView::onKeyboardEvent(KeyboardEvent& event) {
                     }
         e.character = c;
     }
-    if (window_.surface().key(e)) event.consumed = true;
+    if (window_.key(e)) event.consumed = true;  // Échap referme aussi le tiroir de la bibliothèque
     afterEvent();
 }
 

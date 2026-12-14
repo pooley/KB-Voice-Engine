@@ -123,17 +123,33 @@ private:
     std::uint64_t version_ = 1;
 };
 
-/// Champ de saisie d'une ligne (valeur d'un potard) : curseur fixe (il ne clignote pas), sélection, Entrée valide,
-/// Échap annule. Ouvert par Surface::edit.
+/// Ce que demande le propriétaire d'une saisie, en plus du texte validé (Surface::edit).
+struct EditOptions {
+    std::function<void(const std::string&)> change;  ///< le texte a changé (une frappe) : une recherche suit la saisie
+    std::function<void(const std::string&)> enter;   ///< Entrée, après la validation
+    std::function<void()> cancel;                    ///< Échap : rien n'est validé
+    /// Où est le champ maintenant (il suit son propriétaire : un tiroir qui glisse) ; vide : la boîte d'ouverture.
+    std::function<Rect()> box;
+    /// Le propriétaire dessine le champ : le texte est calé à gauche, à `padLeft` du bord de la boîte (et jusqu'à
+    /// `padRight` de l'autre), aux encres du cadre ; il glisse pour que le curseur reste visible. Sinon, la saisie d'une
+    /// valeur : fond blanc, texte centré.
+    bool plain = false;
+    float padLeft = 0.0f, padRight = 0.0f;
+    TextStyle style = TextStyle::Value;
+};
+
+/// Champ de saisie d'une ligne (valeur d'un potard, recherche, nom d'un preset) : curseur fixe (il ne clignote pas),
+/// sélection, Entrée valide, Échap annule. Ouvert par Surface::edit.
 class TextField {
 public:
-    void begin(Rect box, std::string text);
+    void begin(Rect box, std::string text, const EditOptions& options = {});
     /// Touche : vrai si le champ l'a prise.
     bool key(const KeyEvent& e);
     void pointer(const PointerEvent& e);
     void draw(Canvas& c, float scale, const material::Tokens& t);
     const std::string& text() const { return text_; }
     Rect box() const { return box_; }
+    void moveTo(Rect box) { box_ = box; }
 
 private:
     std::size_t caretAt(float x) const;
@@ -141,6 +157,9 @@ private:
 
     Rect box_;
     std::string text_;
+    bool plain_ = false;
+    float padLeft_ = 0.0f, padRight_ = 0.0f, scroll_ = 0.0f;  ///< texte calé à gauche : marges, glissement
+    TextStyle style_ = TextStyle::Value;
     std::size_t caret_ = 0, anchor_ = 0;  ///< octets UTF-8 ; la sélection va de l'un à l'autre
     std::vector<float> edges_;            ///< x de chaque limite de caractère (au dernier dessin)
     std::vector<std::size_t> offsets_;    ///< octet de chaque limite
@@ -170,8 +189,9 @@ public:
     bool animate(double seconds);
     /// Dessine les commandes, puis le champ de saisie ouvert et la bulle (au-dessus de tout).
     void draw(Canvas& c, float width, float height, float scale);
-    /// Les mêmes en deux temps, pour poser quelque chose entre les commandes et la bulle (fondus d'une zone qui défile).
-    void drawControls(Canvas& c, float scale);
+    /// Les mêmes en deux temps, pour poser quelque chose entre les commandes et la bulle (fondus d'une zone qui défile) ;
+    /// les commandes de `from` (comprise) à `to` (exclue) dans l'ordre d'ajout, nullptr : du début, jusqu'à la fin.
+    void drawControls(Canvas& c, float scale, const Control* from = nullptr, const Control* to = nullptr);
     void drawOverlays(Canvas& c, float width, float height, float scale);
     Cursor cursor() const;
     /// Change dès qu'il y a quelque chose à redessiner.
@@ -182,10 +202,14 @@ public:
     void setReducedMotion(bool on);
     bool reducedMotion() const { return reducedMotion_; }
 
+    /// Une couche posée sur les autres (un tiroir) : seules les commandes ajoutées à partir de `first` se touchent et se
+    /// parcourent au clavier ; nullptr : toutes. Le focus et le survol d'une commande dessous la quittent.
+    void setModal(const Control* first);
+
     // Services pour les commandes.
     /// Ouvre un champ de saisie sur `box`, au texte tout sélectionné ; `commit` reçoit le texte validé (Entrée, clic
-    /// ailleurs, perte du clavier) ; Échap ferme sans rien valider.
-    void edit(Control& owner, Rect box, std::string text, std::function<void(const std::string&)> commit);
+    /// ailleurs, perte du clavier) ; Échap ferme sans rien valider. `options` : frappes, Entrée, Échap, aspect.
+    void edit(Control& owner, Rect box, std::string text, std::function<void(const std::string&)> commit, EditOptions options = {});
     bool editing(const Control& owner) const { return editOwner_ == &owner; }
     /// Un champ de saisie est ouvert : les caractères tapés lui reviennent (sinon ils restent à l'hôte).
     bool editing() const { return editOwner_ != nullptr; }
@@ -202,7 +226,14 @@ private:
     void setHover(Control* c, Point p);
     void setFocus(Control* c, bool visible);
     void hidden(Control& c);  ///< une commande vient d'être cachée : survol, capture, focus et saisie la quittent
-    void closeEdit(bool commit);
+    /// Ferme la saisie : sans rien dire (commande cachée), validée (clic ailleurs, tabulation, perte du clavier), par
+    /// Entrée (validée), par Échap (rien de validé).
+    enum class Close { Silent, Commit, Enter, Escape };
+    void closeEdit(Close how);
+    /// Le champ ouvert suit son propriétaire (EditOptions::box).
+    void followOwner();
+    /// Commande sous la couche posée (setModal) : ni touchée, ni parcourue.
+    bool beneath(const Control* c) const;
     void updateTip();
     void drawTip(Canvas& c, float width, float height, float scale);
 
@@ -218,6 +249,8 @@ private:
     TextField field_;
     Control* editOwner_ = nullptr;
     std::function<void(const std::string&)> commit_;
+    EditOptions editOptions_;
+    const Control* modal_ = nullptr;
     bool fieldCaptured_ = false;
 
     TipRequest tip_;
@@ -428,6 +461,9 @@ public:
     void setSelected(int index);
     /// Retouché : un anneau creux sous le choix du preset (-1 : aucun).
     void setOrigin(int presetIndex);
+    /// Onglets (ceux du tiroir de la bibliothèque) : les choix se partagent toute la largeur, aux encres du cadre ; le
+    /// choix est une touche allumée.
+    void setTabs(bool tabs);
     /// Largeur voulue (texte des choix compris) : la place à lui donner.
     float preferredWidth(Canvas& c) const;
     static constexpr float kHeight = 32.0f;
@@ -447,6 +483,7 @@ private:
     std::vector<std::string> options_;
     std::vector<Rect> buttons_;  ///< place de chaque choix (au dernier dessin)
     int selected_ = 0, origin_ = -1;
+    bool tabs_ = false;
     Art art_;
 };
 

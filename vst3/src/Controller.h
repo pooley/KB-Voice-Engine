@@ -1,5 +1,7 @@
 #pragma once
+#include <filesystem>
 #include <memory>
+#include <string>
 
 #include "Measures.h"
 #include "State.h"
@@ -12,7 +14,9 @@ namespace kbve::vst3 {
 /// Le contrôleur : ce que l'hôte voit des réglages (et, plus tard, l'interface). Les réglages du moteur, sauf le
 /// masque des notes permises (édité par l'interface) ; les trois réglages rapides ; le contournement ; les presets
 /// d'usine en liste de programmes (choisir un preset donne à tous les réglages ses valeurs). Il reçoit les mesures
-/// du traitement (Measures.h) par l'échange de données du SDK, pour l'interface.
+/// du traitement (Measures.h) par l'échange de données du SDK, pour l'interface. Il tient aussi le preset personnel
+/// chargé par la bibliothèque de la fenêtre (son nom et ses valeurs, la référence des retouches), enregistré dans le
+/// projet par son propre état (getState, setState).
 class Controller final : public Steinberg::Vst::EditControllerEx1, public Steinberg::Vst::IDataExchangeReceiver {
 public:
     static Steinberg::FUnknown* createInstance(void*) {
@@ -21,6 +25,9 @@ public:
 
     Steinberg::tresult PLUGIN_API initialize(Steinberg::FUnknown* context) override;
     Steinberg::tresult PLUGIN_API setComponentState(Steinberg::IBStream* state) override;
+    /// État du contrôleur : le preset personnel chargé (State.h, ControllerState).
+    Steinberg::tresult PLUGIN_API getState(Steinberg::IBStream* state) override;
+    Steinberg::tresult PLUGIN_API setState(Steinberg::IBStream* state) override;
     Steinberg::tresult PLUGIN_API setParamNormalized(Steinberg::Vst::ParamID tag, Steinberg::Vst::ParamValue value) override;
     Steinberg::tresult PLUGIN_API notify(Steinberg::Vst::IMessage* message) override;
     /// La fenêtre du plugin (Editor.h).
@@ -44,6 +51,18 @@ public:
     /// que le projet a changé.
     void setAllowedNotes(int mask);
 
+    /// Preset personnel chargé (vide : aucun, le preset d'usine du programme fait référence).
+    const std::string& userPreset() const noexcept { return user_.userPreset; }
+    /// Valeurs de référence des retouches : celles du preset personnel chargé, sinon celles du preset d'usine choisi.
+    kbve::EngineParams reference() const;
+    /// Un preset personnel devient le preset chargé (chargé, enregistré, renommé) : son nom et ses valeurs de
+    /// référence. Le projet est marqué modifié. Choisir un preset d'usine (le programme de l'hôte) l'oublie.
+    void setUserPreset(std::string name, const kbve::EngineParams& reference);
+    void clearUserPreset();
+    /// Dossier des presets personnels (par défaut : Documents\KB Voice Engine\Presets ; un autre pour les essais).
+    const std::filesystem::path& presetsFolder() const noexcept { return presetsFolder_; }
+    void setPresetsFolder(std::filesystem::path folder) { presetsFolder_ = std::move(folder); }
+
     /// Ce que la fenêtre retrouve quand on la rouvre (le temps de vie du plugin) : module ouvert, mode avancé.
     struct WindowState {
         int module = 3;  ///< Ring Modulator, le module étalon
@@ -58,6 +77,8 @@ public:
 private:
     std::unique_ptr<MeasureReceiver> measures_ = std::make_unique<MeasureReceiver>();  // files de 300 Ko : sur le tas
     PluginState model_;
+    ControllerState user_;
+    std::filesystem::path presetsFolder_;
     Steinberg::Vst::DataExchangeReceiverHandler exchange_{this};
 };
 

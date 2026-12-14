@@ -8,10 +8,12 @@
 
 #include "Controller.h"
 #include "Ids.h"
+#include "Library.h"
 #include "Programs.h"
 #include "Texts.h"
 #include "ViewTexts.h"
 #include "kbve/Bitcrusher.h"
+#include "kbve/PresetFile.h"
 #include "kbve/Presets.h"
 #include "kbve/Resonator.h"
 #include "kbve/viz/Icons.h"
@@ -236,6 +238,62 @@ public:
     void draw(v::Canvas&, float) override {}
 };
 
+/// Le fond du tiroir de la bibliothèque, posé sur la fenêtre : la matière du tiroir et le filet au-dessus de ses
+/// actions. Tiroir ouvert, il prend tous les clics : à côté du tiroir, il le referme (onDismiss) ; dans le tiroir, entre
+/// ses commandes, rien ne se passe.
+class DrawerBack final : public v::Control {
+public:
+    v::Rect drawer;
+    float actionsY = 0.0f;
+    bool catching = false;  ///< tiroir ouvert : tous les clics
+    std::function<void()> onDismiss;
+
+    bool hit(v::Point p) const override { return catching || drawer.contains(p); }
+    bool focusable() const override { return false; }
+    v::TipRequest tipAt(v::Point) const override { return {}; }
+    void pointer(const v::PointerEvent& e) override {
+        if (e.action == v::PointerAction::Down && catching && !drawer.contains(e.at) && onDismiss) onDismiss();
+    }
+    void draw(v::Canvas& c, float scale) override {
+        // Rayon de 12 px à droite seulement : la boîte part 12 px à gauche du tiroir, hors de la fenêtre. Son ombre
+        // s'étend à droite. Elle ne se repeint pas quand le tiroir glisse (seule sa place change).
+        const float x = drawer.x - 12.0f, y = drawer.y, w = drawer.w + 12.0f, h = drawer.h;
+        if (art_.prepare({x - 4.0f, y - 4.0f, w + 84.0f, h + 8.0f}, scale, keyOf("%.2f %.2f", static_cast<double>(w), static_cast<double>(h)))) {
+            const v::Point o = art_.origin();
+            v::Painter(art_.image(), scale, &m::grain()).box(m::drawer(x - o.x, y - o.y, w, h));
+        }
+        art_.draw(c);
+        c.fillRect(drawer.x, actionsY, drawer.w, 1.0f, {0, 0, 0, 128});  // filet : noir à 50 %, reflet clair dessous
+        c.fillRect(drawer.x, actionsY + 1.0f, drawer.w, 1.0f, {255, 255, 255, 13});
+    }
+
+private:
+    v::Art art_;
+};
+
+/// Même nom de preset, majuscules et minuscules confondues (comme la bibliothèque et les noms de fichiers).
+bool sameName(const std::string& a, const std::string& b) {
+    if (a.size() != b.size()) return false;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        const auto low = [](char ch) { return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch; };
+        if (low(a[i]) != low(b[i])) return false;
+    }
+    return true;
+}
+
+/// Courbe « emphasized » de Material Design 3 (0,2 0 0 1), celle de la maquette, au temps t (0 à 1).
+double emphasized(double t) {
+    t = std::clamp(t, 0.0, 1.0);
+    double lo = 0.0, hi = 1.0, s = t;
+    for (int i = 0; i < 40; ++i) {  // le paramètre s dont l'abscisse est t, par dichotomie
+        s = 0.5 * (lo + hi);
+        const double u = 1.0 - s, xs = 3 * u * u * s * 0.2 + 3 * u * s * s * 0.0 + s * s * s;
+        (xs < t ? lo : hi) = s;
+    }
+    const double u = 1.0 - s;
+    return 3 * u * s * s * 1.0 + s * s * s;
+}
+
 // Mesures de la maquette.
 constexpr float kBarTop = 12.0f, kBarHeight = 42.0f, kRackTop = 62.0f;  ///< barre du haut : 12 + 42 + 8
 constexpr float kFootHeight = 33.0f;
@@ -244,6 +302,10 @@ constexpr float kToggleLabel = 25.3f;  ///< libellé d'un interrupteur : deux li
 constexpr float kCellGap = 6.0f, kRowGap = 14.0f, kCardGap = 18.0f;
 constexpr float kCardPadX = 14.0f, kCardPadTop = 8.0f, kCardPadBottom = 10.0f, kTitleGap = 12.0f;
 constexpr double kNotchSeconds = 0.25;
+constexpr float kDrawerWidth = 256.0f;
+constexpr double kDrawerSeconds = 0.22;
+constexpr double kToastSeconds = 2.4, kToastFade = 0.15;
+constexpr int kUserIds = 10000;  ///< identifiants des presets personnels dans la liste (après ceux d'usine)
 
 }  // namespace
 
@@ -298,7 +360,7 @@ PluginWindow::PluginWindow(Controller& controller)
     const Texts& texts = Texts::instance();
     const auto get = [&texts](const char* key, const char* fallback) { return texts.get(key, fallback); };
 
-    // Barre du haut. Les touches du jalon 5 sont là, grisées.
+    // Barre du haut. Les touches de la suite du jalon 5 sont là, grisées.
     const std::string later = get("Ui.Later", "Not available yet in this version.");
     library_.setIcon(&v::glyph(v::Glyph::Library));
     previous_.setIcon(&v::glyph(v::Glyph::Previous));
@@ -312,8 +374,7 @@ PluginWindow::PluginWindow(Controller& controller)
     slotB_.setText("B");
     copy_.setText("A \xE2\x86\x92 B");
     const std::pair<v::Keycap*, const char*> deferred[] = {
-        {&library_, "Ui.Library"}, {&save_, "Ui.Save"}, {&undo_, "Ui.Undo"}, {&redo_, "Ui.Redo"},
-        {&slotA_, "Ui.SlotA"},     {&slotB_, "Ui.SlotB"}, {&copy_, "Ui.CopyAB"}, {&settings_, "Ui.Settings"},
+        {&undo_, "Ui.Undo"}, {&redo_, "Ui.Redo"}, {&slotA_, "Ui.SlotA"}, {&slotB_, "Ui.SlotB"}, {&copy_, "Ui.CopyAB"}, {&settings_, "Ui.Settings"},
     };
     for (const auto& [key, text] : deferred) {
         key->setEnabled(false);
@@ -324,6 +385,77 @@ PluginWindow::PluginWindow(Controller& controller)
     previous_.onPress = [this] { stepPreset(-1); };
     next_.onPress = [this] { stepPreset(1); };
     revert_.onPress = [this] { restore(nullptr); };
+    library_.setTip({get("Ui.Library", "Preset library"), "", {}});
+    library_.onPress = [this] { openLibrary(!lib_.open); };
+    save_.onPress = [this] { quickSave(); };
+
+    // Tiroir de la bibliothèque.
+    libSave_ = get("Ui.Library.Save", "Save");
+    libSaveAs_ = get("Ui.Library.SaveAs", "Save to My presets");
+    libSaveUserHelp_ = get("Ui.Library.Save.Help", "Replaces the values of this preset");
+    libSaveFactoryHelp_ = get("Ui.Library.SaveAs.Help", "A factory preset is never overwritten: the edited version becomes one of your presets");
+    libRenameHelp_ = get("Ui.Library.Rename.Help", "Rename this preset");
+    libRenameFactory_ = get("Ui.Library.Rename.Factory", "Factory presets keep their name");
+    libDelete_ = get("Ui.Library.Delete", "Delete");
+    libDeleteConfirm_ = get("Ui.Library.Delete.Confirm", "Confirm deletion");
+    libDeleteHelp_ = get("Ui.Library.Delete.Help", "Deletes this preset (two clicks)");
+    libDeleteFactory_ = get("Ui.Library.Delete.Factory", "Factory presets cannot be deleted");
+    libNoMatch_ = get("Ui.Library.NoMatch", "No preset matches.");
+    libNoUser_ = get("Ui.Library.NoUser", "No presets of your own yet. Edit a preset, then \u201CSave to My presets\u201D.");
+    libPerso_ = get("Ui.Library.Perso", "%s (mine)");
+    libCopy_ = get("Ui.Library.Copy", "%s (copy)");
+    libUntitled_ = get("Ui.Library.Untitled", "Untitled");
+    libUserFamily_ = get("Preset.Category.user", "My presets");
+    libExportTitle_ = get("Ui.Library.Export.Title", "Export the preset");
+    libImportTitle_ = get("Ui.Library.Import.Title", "Import presets");
+    libExportHelp_ = get("Ui.Library.Export.Help", ".kbvoice file, the same format as the OBS filter");
+    libImportHelp_ = get("Ui.Library.Import.Help", "Adds the presets of a .kbvoice file to My presets");
+    libNoDialog_ = get("Ui.Library.NoDialog", "Not available in this window.");
+    auto back = std::make_unique<DrawerBack>();
+    back->onDismiss = [this] { openLibrary(false); };
+    drawerBack_ = std::move(back);
+    search_.setPlaceholder(get("Ui.Library.Search", "Search presets"));
+    search_.setTip({get("Ui.Library.Search", "Search presets"), "", {}});
+    search_.onChange = [this](const std::string&) {
+        lib_.reveal = true;
+        ++revision_;
+    };
+    tabs_ = std::make_unique<v::Selector>(std::vector<std::string>{get("Ui.Library.Factory", "Factory"), get("Ui.Library.User", "My presets")});
+    tabs_->setTabs(true);
+    tabs_->onSelect = [this](int tab) { showTab(tab); };
+    list_.onPick = [this](int id) {
+        if (id >= kUserIds) {
+            const std::size_t j = static_cast<std::size_t>(id - kUserIds);
+            if (j < lib_.users.size()) loadUserPreset(lib_.users[j].name);
+        } else {
+            loadFactoryPreset(id);
+        }
+    };
+    list_.onScroll = [this](float) { ++revision_; };
+    listScroll_.onScroll = [this](float offset) { list_.setOffset(offset); };
+    saveAs_.setFace(v::Keycap::Face::Primary);
+    saveAs_.onPress = [this] {
+        if (!controller_.userPreset().empty()) saveCurrent();
+        else startNaming(Naming::Save, fill(libPerso_, currentName()));
+    };
+    name_.setTip({get("Ui.Library.Name", "Preset name"), "", {}});
+    name_.onEnter = [this](const std::string&) { confirmName(); };
+    name_.onCancel = [this] { closeNaming(); };
+    nameOk_.setText(get("Ui.Library.Ok", "OK"));
+    nameOk_.setFace(v::Keycap::Face::Primary);
+    nameOk_.onPress = [this] { confirmName(); };
+    duplicate_.setText(get("Ui.Library.Duplicate", "Duplicate"));
+    duplicate_.setTip({duplicate_.text(), get("Ui.Library.Duplicate.Help", "Copies the current settings to My presets"), {}});
+    duplicate_.onPress = [this] { pressDuplicate(); };
+    rename_.setText(get("Ui.Library.Rename", "Rename"));
+    rename_.onPress = [this] { pressRename(); };
+    export_.setText(get("Ui.Library.Export", "Export"));
+    export_.onPress = [this] { exportCurrent(); };
+    import_.setText(get("Ui.Library.Import", "Import"));
+    import_.onPress = [this] { importChosen(); };
+    delete_.setFace(v::Keycap::Face::Danger);
+    delete_.onPress = [this] { pressDelete(); };
+    setDrawerVisible(false);
 
     // Baie : vu-mètres, réglages rapides, chaîne.
     in_.clipOffTip = {"IN", get("Meter.Clip.In", "No clipping at the input"), {}};
@@ -707,8 +839,12 @@ void PluginWindow::edit(unsigned id, double normalized) {
 }
 
 void PluginWindow::stepPreset(int direction) {
+    if (!controller_.userPreset().empty()) {  // depuis un preset personnel : le premier preset d'usine
+        loadFactoryPreset(0);
+        return;
+    }
     const int n = presetCount();
-    edit(kProgramId, presetNormalized(((program_ + direction) % n + n) % n));
+    loadFactoryPreset(((program_ + direction) % n + n) % n);
 }
 
 void PluginWindow::select(int module) {
@@ -726,16 +862,19 @@ void PluginWindow::setModuleOn(int module, bool on) {
     if (p != nullptr) edit(p->number, on ? 1.0 : 0.0);
 }
 
-void PluginWindow::restore(const kbve::ModuleInfo* module) {
+void PluginWindow::restore(const kbve::ModuleInfo* module) { applyValues(reference_, module); }
+
+void PluginWindow::applyValues(const kbve::EngineParams& target, const kbve::ModuleInfo* module) {
     // Un seul geste pour l'hôte : toutes les éditions commencent, prennent leur valeur, puis finissent.
+    const kbve::EngineParams now = controller_.model().values;
     std::vector<const kbve::Parameter*> changed;
     for (const kbve::Parameter& p : kbve::parameters())
-        if ((module == nullptr || kbve::moduleInfoOf(p.id) == module) && p.get(values_) != p.get(reference_)) changed.push_back(&p);
+        if ((module == nullptr || kbve::moduleInfoOf(p.id) == module) && p.get(now) != p.get(target)) changed.push_back(&p);
     for (const kbve::Parameter* p : changed)
         if (kbve::isAutomatable(*p)) begin(p->number);
     for (const kbve::Parameter* p : changed) {
-        if (kbve::isAutomatable(*p)) perform(p->number, kbve::toNormalized(*p, p->get(reference_)));
-        else controller_.setAllowedNotes(static_cast<int>(p->get(reference_)));
+        if (kbve::isAutomatable(*p)) perform(p->number, kbve::toNormalized(*p, p->get(target)));
+        else controller_.setAllowedNotes(static_cast<int>(p->get(target)));
     }
     for (const kbve::Parameter* p : changed)
         if (kbve::isAutomatable(*p)) end(p->number);
@@ -817,6 +956,9 @@ void PluginWindow::rebuild() {
                                         &settings_, &power_, &revertModule_, &advanced_};
     for (auto& q : quick_) lasting.push_back(&q->slider);
     for (v::Tile& tile : tiles_) lasting.push_back(&tile);
+    for (v::Control* c : std::initializer_list<v::Control*>{&search_, tabs_.get(), &list_, &saveAs_, &name_, &nameOk_, &duplicate_, &rename_, &export_,
+                                                            &import_, &delete_})
+        lasting.push_back(c);
     for (v::Control* c : lasting)
         if (surface_.hasFocus(*c)) keep = c;
     const bool shown = surface_.showsFocus();
@@ -839,6 +981,11 @@ void PluginWindow::rebuild() {
     if (carrier_) surface_.add(*carrier_);
     for (auto& item : items_) surface_.add(item->control());
     surface_.add(scroll_);
+    // Le tiroir de la bibliothèque, posé sur tout le reste : dessiné après, touché avant ; ouvert, lui seul se touche.
+    for (v::Control* c : std::initializer_list<v::Control*>{drawerBack_.get(), &search_, tabs_.get(), &list_, &listScroll_, &saveAs_, &name_,
+                                                            &nameOk_, &duplicate_, &rename_, &export_, &import_, &delete_})
+        surface_.add(*c);
+    if (lib_.open) surface_.setModal(drawerBack_.get());
     if (keep != nullptr) surface_.focus(*keep, shown);
 
     if (builtModule_ != controller_.window.module) scope_.prepare(shadow_.sampleRate());  // un écran ouvert repart en fondu
@@ -1006,15 +1153,17 @@ void PluginWindow::sync(const PluginState& model, const kbve::EngineParams& refe
     const Texts& texts = Texts::instance();
 
     // Afficheur : famille, nom, retouches ; sa bulle donne la description du preset et la liste des retouches.
+    // Un preset personnel : la famille « Mes presets », son nom, sans description.
     const auto& list = kbve::presets::factoryPresets();
     const kbve::presets::FactoryPreset& factory = list[static_cast<std::size_t>(std::clamp(program_, 0, static_cast<int>(list.size()) - 1))];
-    const std::string name = texts.get(std::string("Preset.Name.") + factory.id, factory.name);
-    display_.setFamily(upper(texts.get(std::string("Preset.Category.") + factory.category, factory.category)));
+    const std::string& user = controller_.userPreset();
+    const std::string name = user.empty() ? texts.get(std::string("Preset.Name.") + factory.id, factory.name) : user;
+    display_.setFamily(upper(user.empty() ? texts.get(std::string("Preset.Category.") + factory.category, factory.category) : libUserFamily_));
     display_.setName(name);
     const int total = retouchesOf(nullptr, false);
     const auto plural = [](int n, const std::string& one, const std::string& many) { return fill(n > 1 ? many : one, std::to_string(n)); };
     display_.setRetouches(total);
-    v::Tip displayTip{name, texts.get(std::string("Preset.Desc.") + factory.id, ""), {}};
+    v::Tip displayTip{name, user.empty() ? texts.get(std::string("Preset.Desc.") + factory.id, "") : std::string(), {}};
     if (total > 0) {
         displayTip.notes.push_back("\xE2\x97\x86 " + fill(texts.get("Ui.Retouches.Help", "%s compared with the preset"),
                                                          plural(total, retouchOne_, retouchMany_)));
@@ -1025,6 +1174,7 @@ void PluginWindow::sync(const PluginState& model, const kbve::EngineParams& refe
     display_.setTip(std::move(displayTip));
     revert_.setEnabled(total > 0);
     revert_.setTip({total > 0 ? texts.get("Ui.Revert", "Revert: all the preset's values") : texts.get("Ui.RevertNothing", "Nothing to revert"), "", {}});
+    syncLibrary(total);
 
     // Chaîne : état, choix, retouches de chaque module ; la bulle dit ce qu'il fait et ce qui a changé.
     for (int k = 0; k < kbve::kModuleCount; ++k) {
@@ -1205,12 +1355,28 @@ bool PluginWindow::animate(double seconds) {
         if (notchTime_ >= kNotchSeconds || surface_.reducedMotion()) notchTime_ = -1.0;
         moved = true;
     }
+    // Le tiroir glisse de même ; rentré, ses commandes se cachent.
+    if (lib_.time >= 0.0) {
+        lib_.time += seconds;
+        if (lib_.time >= kDrawerSeconds || surface_.reducedMotion()) {
+            lib_.time = -1.0;
+            if (!lib_.open) setDrawerVisible(false);
+        }
+        moved = true;
+    }
+    // Le message bref : il apparaît, reste 2,4 s, s'efface ; rien n'est redessiné entre deux.
+    if (toastAge_ >= 0.0) {
+        toastAge_ += seconds;
+        if (toastAge_ >= kToastSeconds + kToastFade) toastAge_ = -1.0;
+        if (toastOpacity() != toastShown_) moved = true;
+    }
     if (moved) ++revision_;
     return moved;
 }
 
 bool PluginWindow::wheel(const v::WheelEvent& e) {
     if (surface_.wheel(e)) return true;
+    if (lib_.open) return true;  // tiroir ouvert : rien ne défile dessous
     if (!lay_.viewport.contains(e.at) || scroll_.maxOffset() <= 0.0f) return false;
     const float offset = std::clamp(scrollOffset_ - 48.0f * e.steps, 0.0f, scroll_.maxOffset());
     if (offset == scrollOffset_) return true;
@@ -1230,6 +1396,7 @@ void PluginWindow::layout(v::Canvas& c, float width, float height) {
     const float rackBottom = layoutRack(c, width);
     lay_.footY = height - kFootHeight;
     layoutEditor(c, width, rackBottom, lay_.footY);
+    layoutLibrary(c, height);
 }
 
 void PluginWindow::layoutTopBar(v::Canvas& c, float width) {
@@ -1583,15 +1750,7 @@ float PluginWindow::layoutCards(v::Canvas& c, float x, float y, float width) {
 
 float PluginWindow::notchShown() const {
     if (notchTime_ < 0.0) return lay_.notchTarget;
-    // Courbe « emphasized » de Material Design 3 (0,2 0 0 1), celle de la maquette.
-    const double t = std::clamp(notchTime_ / kNotchSeconds, 0.0, 1.0);
-    double lo = 0.0, hi = 1.0, s = t;
-    for (int i = 0; i < 40; ++i) {  // le paramètre s dont l'abscisse est t, par dichotomie
-        s = 0.5 * (lo + hi);
-        const double u = 1.0 - s, xs = 3 * u * u * s * 0.2 + 3 * u * s * s * 0.0 + s * s * s;
-        (xs < t ? lo : hi) = s;
-    }
-    const double u = 1.0 - s, eased = 3 * u * s * s * 1.0 + s * s * s;
+    const double eased = emphasized(notchTime_ / kNotchSeconds);
     return static_cast<float>(notchFrom_ + (lay_.notchTarget - notchFrom_) * eased);
 }
 
@@ -1655,8 +1814,10 @@ void PluginWindow::draw(v::Canvas& c, float width, float height, float scale) {
         fx -= c.textWidth(label->c_str(), v::TextStyle::Label) + 14.0f;
     }
 
-    surface_.drawControls(c, scale);
+    surface_.drawControls(c, scale, nullptr, drawerBack_.get());
     drawFades(c, scale);
+    surface_.drawControls(c, scale, drawerBack_.get(), nullptr);  // le tiroir, sur tout le reste
+    drawToast(c, width, height, scale);
     surface_.drawOverlays(c, width, height, scale);
 }
 
@@ -2035,6 +2196,420 @@ void PluginWindow::drawFades(v::Canvas& c, float scale) {
     };
     if (scrollOffset_ > 0.5f) fade(fadeTopArt_, vp.y, 24.0f, true);
     if (scrollOffset_ < maxOffset - 0.5f) fade(fadeBottomArt_, vp.y + vp.h - 36.0f, 36.0f, false);
+}
+
+
+// --- Bibliothèque ------------------------------------------------------------------------------------------------------
+
+namespace {
+std::string say(const char* key, const char* fallback) { return Texts::instance().get(key, fallback); }
+}  // namespace
+
+bool PluginWindow::key(const v::KeyEvent& e) {
+    if (surface_.key(e)) return true;  // une saisie ouverte prend Échap avant le tiroir
+    if (e.key == v::Key::Escape && lib_.open) {
+        openLibrary(false);
+        return true;
+    }
+    return false;
+}
+
+float PluginWindow::drawerShown() const {
+    const float to = lib_.open ? 1.0f : 0.0f;
+    if (lib_.time < 0.0) return to;
+    return static_cast<float>(lib_.from + (to - lib_.from) * emphasized(lib_.time / kDrawerSeconds));
+}
+
+void PluginWindow::setDrawerVisible(bool visible) {
+    for (v::Control* c : std::initializer_list<v::Control*>{drawerBack_.get(), &search_, tabs_.get(), &list_, &listScroll_, &saveAs_, &duplicate_,
+                                                            &rename_, &export_, &import_, &delete_})
+        c->setVisible(visible);
+    const bool naming = visible && lib_.naming != Naming::None;
+    name_.setVisible(naming);
+    nameOk_.setVisible(naming);
+}
+
+void PluginWindow::openLibrary(bool open, bool instant) {
+    if (open == lib_.open) return;
+    const bool keyboard = surface_.showsFocus();
+    lib_.from = drawerShown();
+    lib_.open = open;
+    lib_.time = instant || surface_.reducedMotion() ? -1.0 : 0.0;
+    lib_.armed = false;
+    static_cast<DrawerBack&>(*drawerBack_).catching = open;
+    if (open) {
+        // Il s'ouvre sur l'onglet du preset chargé, la liste montrant ce preset.
+        readUsers();
+        showTab(controller_.userPreset().empty() ? 0 : 1);
+        setDrawerVisible(true);
+        surface_.setModal(drawerBack_.get());
+        if (keyboard) surface_.focus(search_, true);
+    } else {
+        closeNaming();
+        surface_.setModal(nullptr);
+        if (lib_.time < 0.0) setDrawerVisible(false);
+        if (keyboard) surface_.focus(library_, true);
+    }
+    ++revision_;
+}
+
+void PluginWindow::showTab(int tab) {
+    lib_.tab = std::clamp(tab, 0, 1);
+    tabs_->setSelected(lib_.tab);
+    lib_.reveal = true;
+    ++revision_;
+}
+
+void PluginWindow::readUsers() {
+    lib_.users.clear();
+    if (!controller_.presetsFolder().empty()) lib_.users = kbve::PresetLibrary(controller_.presetsFolder()).list(kbve::presets::klubbotOriginal());
+    ++lib_.usersVersion;
+}
+
+std::string PluginWindow::currentName() const {
+    if (!controller_.userPreset().empty()) return controller_.userPreset();
+    const auto& list = kbve::presets::factoryPresets();
+    const kbve::presets::FactoryPreset& f = list[static_cast<std::size_t>(std::clamp(program_, 0, static_cast<int>(list.size()) - 1))];
+    return Texts::instance().get(std::string("Preset.Name.") + f.id, f.name);
+}
+
+void PluginWindow::syncLibrary(int retouches) {
+    const Texts& texts = Texts::instance();
+    const std::string& user = controller_.userPreset();
+    const bool mine = !user.empty();
+    if (user != lib_.lastUser) {  // un autre preset chargé : la suppression armée retombe
+        lib_.lastUser = user;
+        lib_.armed = false;
+    }
+
+    // Touche Enregistrer de la barre du haut.
+    save_.setTip({mine ? (retouches > 0 ? say("Ui.Save.User", "Save this preset") : say("Ui.Save.UpToDate", "Nothing to save: the preset is up to date"))
+                       : say("Ui.Save.Factory", "Save to My presets (a factory preset is never overwritten)"),
+                  "", {}});
+
+    // Actions du tiroir, selon le preset chargé.
+    saveAs_.setText(mine ? libSave_ : libSaveAs_);
+    saveAs_.setEnabled(!mine || retouches > 0);
+    saveAs_.setTip({saveAs_.text(), mine ? libSaveUserHelp_ : libSaveFactoryHelp_, {}});
+    rename_.setEnabled(mine);
+    rename_.setTip({rename_.text(), mine ? libRenameHelp_ : libRenameFactory_, {}});
+    const bool armed = mine && lib_.armed;
+    delete_.setEnabled(mine);
+    delete_.setArmed(armed);
+    delete_.setText(armed ? libDeleteConfirm_ : libDelete_);
+    delete_.setTip({libDelete_, mine ? libDeleteHelp_ : libDeleteFactory_, {}});
+    export_.setEnabled(static_cast<bool>(chooseSaveFile));
+    export_.setTip({export_.text(), chooseSaveFile ? libExportHelp_ : libNoDialog_, {}});
+    import_.setEnabled(static_cast<bool>(chooseOpenFile));
+    import_.setTip({import_.text(), chooseOpenFile ? libImportHelp_ : libNoDialog_, {}});
+
+    // La liste, refaite quand ce qu'elle montre change : onglet, recherche, preset chargé, presets personnels.
+    const std::string query = folded(search_.text());
+    const std::string key = std::to_string(lib_.tab) + "|" + query + "|" + user + "|" + std::to_string(program_) + "|" + std::to_string(lib_.usersVersion);
+    if (key == lib_.rowsKey) return;
+    lib_.rowsKey = key;
+    std::vector<v::PresetList::Row> rows;
+    const auto matches = [&query](const std::string& name) { return query.empty() || folded(name).find(query) != std::string::npos; };
+    if (lib_.tab == 0) {
+        // Les presets d'usine par famille, dans l'ordre des familles ; une famille sans preset trouvé n'a pas de titre.
+        const auto& list = kbve::presets::factoryPresets();
+        for (const char* family : kbve::presets::presetCategories()) {
+            bool titled = false;
+            for (std::size_t k = 0; k < list.size(); ++k) {
+                if (std::strcmp(list[k].category, family) != 0) continue;
+                const std::string name = texts.get(std::string("Preset.Name.") + list[k].id, list[k].name);
+                if (!matches(name)) continue;
+                if (!titled) {
+                    rows.push_back({true, upper(texts.get(std::string("Preset.Category.") + family, family)), {}, false, -1});
+                    titled = true;
+                }
+                rows.push_back({false, name, {name, texts.get(std::string("Preset.Desc.") + list[k].id, ""), {}}, !mine && static_cast<int>(k) == program_,
+                                static_cast<int>(k)});
+            }
+        }
+    } else {
+        for (std::size_t j = 0; j < lib_.users.size(); ++j) {
+            const std::string& name = lib_.users[j].name;
+            if (matches(name)) rows.push_back({false, name, {}, mine && sameName(name, user), kUserIds + static_cast<int>(j)});
+        }
+    }
+    list_.setEmptyText(query.empty() && lib_.tab == 1 ? libNoUser_ : libNoMatch_);
+    list_.setRows(std::move(rows));
+}
+
+void PluginWindow::loadFactoryPreset(int index) {
+    index = std::clamp(index, 0, presetCount() - 1);
+    lib_.armed = false;
+    if (index != controller_.model().program) {
+        edit(kProgramId, presetNormalized(index));  // le contrôleur oublie le preset personnel
+        return;
+    }
+    // Le même programme (un preset d'usine retouché, ou quitté pour un preset personnel) : l'hôte pourrait taire un
+    // programme qui ne change pas ; ses valeurs passent réglage par réglage.
+    controller_.clearUserPreset();
+    applyValues(kbve::presets::factoryPresets()[static_cast<std::size_t>(index)].make(), nullptr);
+    ++revision_;
+}
+
+bool PluginWindow::loadUserPreset(const std::string& name) {
+    readUsers();
+    for (const kbve::PresetLibrary::Entry& e : lib_.users) {
+        if (!sameName(e.name, name)) continue;
+        applyValues(e.params, nullptr);
+        // La référence : les valeurs telles que l'hôte les a prises (une valeur hors des pas d'un réglage y est ramenée).
+        controller_.setUserPreset(e.name, controller_.model().values);
+        lib_.armed = false;
+        ++revision_;
+        return true;
+    }
+    return false;
+}
+
+void PluginWindow::saveCurrent() {
+    const std::string name = controller_.userPreset();
+    if (name.empty()) return;
+    const kbve::EngineParams values = controller_.model().values;
+    if (controller_.presetsFolder().empty() || !kbve::PresetLibrary(controller_.presetsFolder()).save(name, values)) {
+        toast(fill(say("Ui.Toast.SaveFailed", "Could not save %s"), name));
+        return;
+    }
+    controller_.setUserPreset(name, values);
+    readUsers();
+    toast(fill(say("Ui.Toast.Saved", "Saved: %s"), name));
+}
+
+void PluginWindow::quickSave() {
+    const std::string name = controller_.userPreset();
+    if (!name.empty()) {
+        if (retouchesOf(nullptr, false) == 0) toast(fill(say("Ui.Toast.UpToDate", "Nothing to save: %s is up to date"), name));
+        else saveCurrent();
+        return;
+    }
+    openLibrary(true);
+    startNaming(Naming::Save, fill(libPerso_, currentName()));
+}
+
+void PluginWindow::startNaming(Naming mode, std::string initial) {
+    lib_.naming = mode;
+    lib_.armed = false;
+    name_.setText(std::move(initial));
+    name_.setVisible(true);
+    nameOk_.setVisible(true);
+    ++revision_;
+    name_.open();  // le nom proposé, tout sélectionné : on tape le sien par-dessus
+}
+
+void PluginWindow::pressDuplicate() {
+    openLibrary(true);
+    startNaming(Naming::Duplicate, fill(libCopy_, currentName()));
+}
+
+void PluginWindow::pressRename() {
+    if (controller_.userPreset().empty()) return;  // un preset d'usine ne se renomme pas
+    openLibrary(true);
+    startNaming(Naming::Rename, controller_.userPreset());
+}
+
+void PluginWindow::closeNaming() {
+    if (lib_.naming == Naming::None && !name_.visible()) return;
+    const bool focused = surface_.hasFocus(name_) || surface_.hasFocus(nameOk_);
+    lib_.naming = Naming::None;
+    name_.setVisible(false);
+    nameOk_.setVisible(false);
+    if (focused && lib_.open) surface_.focus(saveAs_, surface_.showsFocus());
+    ++revision_;
+}
+
+void PluginWindow::confirmName() {
+    const std::string name = kbve::presetfile::cleanName(name_.text());
+    if (name.empty() || lib_.naming == Naming::None) return;
+    if (controller_.presetsFolder().empty()) {
+        toast(fill(say("Ui.Toast.SaveFailed", "Could not save %s"), name));
+        return;
+    }
+    kbve::PresetLibrary library(controller_.presetsFolder());
+    if (lib_.naming == Naming::Rename) {
+        // Le même nom (à la casse près) se renomme sur place ; un nom pris par un autre preset reçoit un numéro.
+        const std::string from = controller_.userPreset();
+        const std::string to = library.uniqueName(name, from);
+        if (to != from) {
+            if (!library.rename(from, to)) {
+                toast(fill(say("Ui.Toast.RenameFailed", "Could not rename %s"), from));
+                return;
+            }
+            controller_.setUserPreset(to, controller_.reference());
+            toast(fill(say("Ui.Toast.Renamed", "Renamed: %s"), to));
+        }
+    } else {
+        // Enregistrer un preset d'usine, ou dupliquer : un nouveau preset personnel, qui devient le preset chargé.
+        const std::string to = library.uniqueName(name);
+        const kbve::EngineParams values = controller_.model().values;
+        if (!library.save(to, values)) {
+            toast(fill(say("Ui.Toast.SaveFailed", "Could not save %s"), to));
+            return;
+        }
+        controller_.setUserPreset(to, values);
+        showTab(1);
+        toast(fill(say("Ui.Toast.Saved", "Saved: %s"), to));
+    }
+    closeNaming();
+    readUsers();
+}
+
+void PluginWindow::pressDelete() {
+    const std::string name = controller_.userPreset();
+    if (name.empty()) return;
+    if (!lib_.armed) {  // premier appui : le bouton s'arme (« Confirmer la suppression »)
+        lib_.armed = true;
+        ++revision_;
+        return;
+    }
+    lib_.armed = false;
+    if (!kbve::PresetLibrary(controller_.presetsFolder()).remove(name)) {
+        toast(fill(say("Ui.Toast.DeleteFailed", "Could not delete %s"), name));
+        return;
+    }
+    readUsers();
+    loadFactoryPreset(std::max(0, presetIndexOf("klubbot_original")));  // le preset des filtres neufs
+    toast(fill(say("Ui.Toast.Deleted", "Deleted: %s"), name));
+}
+
+void PluginWindow::exportCurrent() {
+    if (!chooseSaveFile) return;
+    chooseSaveFile(libExportTitle_, kbve::PresetLibrary::fileNameFor(currentName()), [this](const std::string& path) {
+        if (!path.empty()) exportFile(path);
+    });
+}
+
+bool PluginWindow::exportFile(const std::string& path) {
+    std::filesystem::path file = pathOf(path);
+    if (file.extension().empty()) file += ".kbvoice";
+    const std::string text = kbve::presetfile::write({kbve::NamedPreset{currentName(), controller_.model().values}});
+    if (!writeFile(file, text)) {
+        toast(say("Ui.Toast.ExportFailed", "Could not write the file"));
+        return false;
+    }
+    toast(fill(say("Ui.Toast.Exported", "Exported: %s"), utf8Of(file.filename())));
+    return true;
+}
+
+void PluginWindow::importChosen() {
+    if (!chooseOpenFile) return;
+    chooseOpenFile(libImportTitle_, {}, [this](const std::string& path) {
+        if (!path.empty()) importFile(path);
+    });
+}
+
+bool PluginWindow::importFile(const std::string& path) {
+    // Les presets du fichier rejoignent Mes presets (un nom déjà pris reçoit un numéro) ; le premier est chargé.
+    std::string text;
+    kbve::presetfile::ReadResult r;
+    const bool read = readFile(pathOf(path), kbve::presetfile::kMaxBytes, text);
+    if (read) r = kbve::presetfile::read(text, kbve::presets::klubbotOriginal());
+    if (!read || !r.ok() || r.presets.empty()) {
+        toast(say("Ui.Toast.ImportFailed", "This file is not a KB Voice Engine preset file"));
+        return false;
+    }
+    std::vector<std::string> added;
+    if (!controller_.presetsFolder().empty()) {
+        kbve::PresetLibrary library(controller_.presetsFolder());
+        for (const kbve::NamedPreset& p : r.presets) {
+            const std::string name = library.uniqueName(p.name.empty() ? libUntitled_ : p.name);
+            if (library.save(name, p.params)) added.push_back(name);
+        }
+    }
+    readUsers();
+    showTab(1);
+    if (added.empty()) {
+        toast(fill(say("Ui.Toast.SaveFailed", "Could not save %s"), r.presets.front().name));
+        return false;
+    }
+    loadUserPreset(added.front());
+    const std::string count = std::to_string(added.size());
+    toast(fill(added.size() > 1 ? say("Ui.Toast.Imported.Many", "%s presets imported") : say("Ui.Toast.Imported.One", "%s preset imported"), count));
+    return true;
+}
+
+void PluginWindow::toast(std::string text) {
+    toastText_ = std::move(text);
+    toastAge_ = 0.0;
+    ++revision_;
+}
+
+float PluginWindow::toastOpacity() const {
+    if (toastAge_ < 0.0) return 0.0f;
+    if (surface_.reducedMotion()) return toastAge_ < kToastSeconds ? 1.0f : 0.0f;
+    if (toastAge_ < kToastFade) return static_cast<float>(toastAge_ / kToastFade);
+    if (toastAge_ > kToastSeconds) return static_cast<float>(std::max(0.0, 1.0 - (toastAge_ - kToastSeconds) / kToastFade));
+    return 1.0f;
+}
+
+void PluginWindow::layoutLibrary(v::Canvas& c, float height) {
+    // Le tiroir de la maquette : 256 px, toute la hauteur, rentré à −104 %. Recherche (12 px autour, 8 dessous),
+    // onglets, liste, puis les actions sur deux colonnes (10 px au-dessus, 12 autour, 7 entre elles).
+    const float x = std::round(-1.04f * kDrawerWidth * (1.0f - drawerShown()));
+    auto& back = static_cast<DrawerBack&>(*drawerBack_);
+    back.frame = {0.0f, 0.0f, lay_.width, height};
+    back.drawer = {x, 0.0f, kDrawerWidth, height};
+    const float inner = kDrawerWidth - 24.0f, half = std::floor(0.5f * (inner - 7.0f));
+    search_.frame = {x + 12.0f, 12.0f, inner, v::InputField::kHeight};
+    tabs_->frame = {x + 12.0f, 50.0f, inner, v::Selector::kHeight};
+    const bool naming = lib_.naming != Naming::None;
+    const float rows = naming ? 5.0f : 4.0f;
+    const float top = height - (10.0f + rows * 30.0f + (rows - 1.0f) * 7.0f + 12.0f);
+    lib_.actionsY = back.actionsY = top;
+    float y = top + 10.0f;
+    saveAs_.frame = {x + 12.0f, y, inner, 30.0f};
+    y += 37.0f;
+    if (naming) {
+        const float ok = std::max(44.0f, nameOk_.preferredWidth(c));
+        name_.frame = {x + 12.0f, y, inner - 6.0f - ok, v::InputField::kHeight};
+        nameOk_.frame = {x + 12.0f + inner - ok, y, ok, 30.0f};
+        y += 37.0f;
+    }
+    duplicate_.frame = {x + 12.0f, y, half, 30.0f};
+    rename_.frame = {x + 12.0f + inner - half, y, half, 30.0f};
+    y += 37.0f;
+    export_.frame = {x + 12.0f, y, half, 30.0f};
+    import_.frame = {x + 12.0f + inner - half, y, half, 30.0f};
+    y += 37.0f;
+    delete_.frame = {x + 12.0f, y, inner, 30.0f};
+    // La liste entre les onglets et les actions ; sa barre de défilement contre le bord droit du tiroir.
+    constexpr float kListTop = 90.0f;
+    list_.frame = {x, kListTop, kDrawerWidth, std::max(0.0f, top - kListTop)};
+    list_.setGutter(list_.contentHeight() > list_.frame.h ? v::ScrollBar::kWidth : 0.0f);
+    if (lib_.reveal) {
+        lib_.reveal = false;
+        list_.setOffset(0.0f);
+        list_.reveal();
+    }
+    list_.setOffset(list_.offset());  // reste dans ses bornes si la fenêtre a grandi
+    listScroll_.frame = {x + kDrawerWidth - v::ScrollBar::kWidth, kListTop, v::ScrollBar::kWidth, list_.frame.h};
+    listScroll_.setRange(list_.contentHeight(), list_.frame.h, list_.offset());
+}
+
+void PluginWindow::drawToast(v::Canvas& c, float width, float height, float scale) {
+    const float a = toastOpacity();
+    toastShown_ = a;
+    if (a <= 0.0f || toastText_.empty()) return;
+    // La maquette : centré, 52 px au-dessus du bas de la fenêtre, marges de 8 × 14 px, voyant de 6 px et 8 px d'écart,
+    // texte de 12 px en gras ; il monte de 8 px en apparaissant (sans mouvement si les mouvements sont réduits).
+    const std::string text = fit(c, toastText_, width - 120.0f, v::TextStyle::Value);
+    const float w = std::ceil(c.textWidth(text.c_str(), v::TextStyle::Value)) + 28.0f + 14.0f, h = 33.0f;
+    const float x = std::round(0.5f * (width - w));
+    const float y = std::round(height - 52.0f - h + (surface_.reducedMotion() ? 0.0f : 8.0f * (1.0f - a)));
+    if (toastArt_.prepare({x - 24.0f, y - 16.0f, w + 48.0f, h + 48.0f}, scale, keyOf("%.1f %.3f", static_cast<double>(w), static_cast<double>(a)))) {
+        const v::Point o = toastArt_.origin();
+        v::Painter p(toastArt_.image(), scale);
+        v::Box pill = m::toast(x - o.x, y - o.y, w, h);
+        pill.opacity = a;
+        p.box(pill);
+        v::Box led = m::lamp(x - o.x + 14.0f + 3.0f, y - o.y + 0.5f * h, 6.0f, true);
+        led.opacity = a;
+        p.box(led);
+    }
+    toastArt_.draw(c);
+    c.text(x + 28.0f, y + 0.5f * h, text.c_str(), ink(m::kChromeText, a), v::Align::Left, v::TextStyle::Value);
 }
 
 }  // namespace kbve::vst3

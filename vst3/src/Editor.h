@@ -1,6 +1,7 @@
 #pragma once
 #include <chrono>
 #include <cstdint>
+#include <memory>
 
 #include "PluginWindow.h"
 #include "VstguiCanvas.h"
@@ -53,6 +54,7 @@ private:
     int ticks_ = 0;
     kbve::viz::Cursor cursor_ = kbve::viz::Cursor::Default;
     std::chrono::steady_clock::time_point last_ = std::chrono::steady_clock::now();
+    std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);  ///< une boîte de dialogue qui répond tard le vérifie
 };
 
 /// La fenêtre du plugin, que l'hôte ouvre et dimensionne : elle porte EngineView, à sa taille.

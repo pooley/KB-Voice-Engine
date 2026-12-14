@@ -85,8 +85,9 @@ Box cap(float x, float y, float d, const Tokens& t, float u);
 enum class TileState { Normal, Hover, Selected, Bypassed };
 Box tile(float x, float y, float w, float h, TileState state);
 
-/// Touche (rayon 4) : face du thème, face claire (action principale), allumée (A/B choisi) ; `down` : enfoncée.
-enum class KeyFace { Normal, Primary, Latched };
+/// Touche (rayon 4) : face du thème, face claire (action principale), allumée (A/B choisi), rouge (suppression armée :
+/// le second clic confirme) ; `down` : enfoncée.
+enum class KeyFace { Normal, Primary, Latched, Armed };
 Box key(float x, float y, float w, float h, const Tokens& t, KeyFace face, bool down);
 
 /// Gorge d'un sélecteur (rayon 9) et touche choisie dans cette gorge (rayon 6).
@@ -143,5 +144,19 @@ Box focusRing(float x, float y, float w, float h, float radius, float offset, Rg
 Box originRing(float cx, float cy, Rgba color);
 /// Champ : fond et filet d'un pixel (valeur survolée, saisie), rayon 4.
 Box field(float x, float y, float w, float h, Rgba background, Rgba border);
+
+// Bibliothèque de presets.
+/// Tiroir (rayon 12) : la matière du cadre, plus sombre (#2A2F37 → #16191D, grain), un filet noir et une ombre portée
+/// vers la droite. Ses coins gauches sont posés hors de la fenêtre.
+Box drawer(float x, float y, float w, float h);
+/// Onglet choisi dans la gorge du tiroir (Usine, Mes presets), rayon 6.
+Box tab(float x, float y, float w, float h);
+/// Champ de saisie du tiroir (recherche, nom d'un preset), rayon 7 : un creux sombre ; `ring` : le filet vert du nom.
+Box inputWell(float x, float y, float w, float h, bool ring);
+/// Ligne de la liste des presets (rayon 6) : celle du preset chargé (`current`), une touche discrète ; sinon la ligne
+/// survolée, à peine éclairée.
+Box listRow(float x, float y, float w, float h, bool current);
+/// Message bref après une action (rayon 8) : une pastille sombre.
+Box toast(float x, float y, float w, float h);
 
 }  // namespace kbve::viz::material

@@ -85,6 +85,37 @@ bool readState(std::string_view text, PluginState& state) {
     return true;
 }
 
+namespace {
+constexpr std::string_view kControllerFormat = "kb-voice-engine.vst3-controller";
+constexpr int kControllerVersion = 1;
+}  // namespace
+
+std::string writeControllerState(const ControllerState& state) {
+    std::string out = std::string(kControllerFormat) + " " + std::to_string(kControllerVersion) + "\n";
+    if (!state.userPreset.empty()) out += "\n" + kbve::presetfile::write({kbve::NamedPreset{state.userPreset, state.reference}});
+    return out;
+}
+
+bool readControllerState(std::string_view text, ControllerState& state) {
+    const std::size_t end = text.find('\n');
+    std::string_view line = text.substr(0, end);
+    if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+    const std::size_t space = line.find(' ');
+    if (space == std::string_view::npos || line.substr(0, space) != kControllerFormat) return false;
+    const int version = std::atoi(std::string(line.substr(space + 1)).c_str());
+    if (version < 1 || version > kControllerVersion) return false;
+    ControllerState read;
+    const std::string_view rest = end == std::string_view::npos ? std::string_view() : text.substr(end + 1);
+    if (rest.find_first_not_of(" \t\r\n") != std::string_view::npos) {
+        const kbve::presetfile::ReadResult r = kbve::presetfile::read(rest, kbve::presets::klubbotOriginal());
+        if (!r.ok() || r.presets.empty() || r.presets.front().name.empty()) return false;
+        read.userPreset = r.presets.front().name;
+        read.reference = r.presets.front().params;
+    }
+    state = read;
+    return true;
+}
+
 bool readStream(IBStream* stream, std::string& text) {
     if (stream == nullptr) return false;
     text.clear();

@@ -4,6 +4,7 @@
 
 #include "Editor.h"
 #include "Ids.h"
+#include "Library.h"
 #include "Parameters.h"
 #include "Programs.h"
 #include "State.h"
@@ -18,6 +19,7 @@ using namespace Steinberg::Vst;
 tresult PLUGIN_API Controller::initialize(FUnknown* context) {
     const tresult result = EditControllerEx1::initialize(context);
     if (result != kResultOk) return result;
+    if (presetsFolder_.empty()) presetsFolder_ = defaultPresetsFolder();
     const Texts& texts = Texts::instance();
     parameters.addParameter(STR16("Bypass"), nullptr, 1, 0.0, ParameterInfo::kCanAutomate | ParameterInfo::kIsBypass,
                             kBypassId);
@@ -45,7 +47,9 @@ tresult PLUGIN_API Controller::setParamNormalized(ParamID tag, ParamValue value)
     if (result != kResultOk) return result;
     if (tag == kProgramId) {
         // Un preset d'usine choisi : tous les réglages du moteur prennent ses valeurs (le traitement fait de même, à
-        // l'échantillon où le changement lui arrive) ; réglages rapides et contournement ne bougent pas.
+        // l'échantillon où le changement lui arrive) ; réglages rapides et contournement ne bougent pas. Le preset
+        // personnel chargé n'est plus la référence.
+        clearUserPreset();
         model_.program = presetIndex(value);
         model_.values = kbve::presets::factoryPresets()[static_cast<std::size_t>(model_.program)].make();
         for (const kbve::Parameter& p : kbve::parameters())
@@ -64,6 +68,37 @@ tresult PLUGIN_API Controller::setParamNormalized(ParamID tag, ParamValue value)
         kbve::setParameter(model_.values, *p, kbve::fromNormalizedKeeping(*p, value, p->get(model_.values)));
     }
     return result;
+}
+
+kbve::EngineParams Controller::reference() const {
+    if (!user_.userPreset.empty()) return user_.reference;
+    const auto& list = kbve::presets::factoryPresets();
+    return list[static_cast<std::size_t>(std::clamp(model_.program, 0, static_cast<int>(list.size()) - 1))].make();
+}
+
+void Controller::setUserPreset(std::string name, const kbve::EngineParams& reference) {
+    user_.userPreset = std::move(name);
+    user_.reference = reference;
+    if (FUnknownPtr<IComponentHandler2> handler(componentHandler); handler) handler->setDirty(true);
+}
+
+void Controller::clearUserPreset() {
+    if (user_.userPreset.empty()) return;
+    user_ = ControllerState{};
+    if (FUnknownPtr<IComponentHandler2> handler(componentHandler); handler) handler->setDirty(true);
+}
+
+tresult PLUGIN_API Controller::getState(IBStream* stream) {
+    return writeStream(stream, writeControllerState(user_)) ? kResultOk : kResultFalse;
+}
+
+tresult PLUGIN_API Controller::setState(IBStream* stream) {
+    // Lu après l'état du traitement (setComponentState) : le preset personnel qu'avait le projet.
+    std::string text;
+    ControllerState s;
+    if (!readStream(stream, text) || !readControllerState(text, s)) return kResultFalse;
+    user_ = s;
+    return kResultOk;
 }
 
 void Controller::setAllowedNotes(int mask) {

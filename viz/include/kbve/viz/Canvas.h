@@ -36,12 +36,13 @@ enum class Align { Left, Center, Right };
 /// - Display : nom du preset sur l'afficheur, en points allumés (police à points, 20 px) ;
 /// - DisplayCount : nombre de retouches sur l'afficheur (police à points, 22 px) ;
 /// - DisplayLabel : famille du preset sur l'afficheur (police de l'afficheur, 10 px, gras) ;
-/// - DisplayNarrow, DisplayCountNarrow : nom et nombre sur l'afficheur d'une fenêtre étroite (17 et 16 px).
+/// - DisplayNarrow, DisplayCountNarrow : nom et nombre sur l'afficheur d'une fenêtre étroite (17 et 16 px) ;
+/// - Item, ItemStrong : un preset de la bibliothèque, le texte d'un champ de saisie (13 px), le preset chargé (gras).
 enum class TextStyle {
     Body, Label, Value, Title, Strong, Caps, Small, Tiny, Heading, TileName, Display, DisplayCount, DisplayLabel, DisplayNarrow,
-    DisplayCountNarrow
+    DisplayCountNarrow, Item, ItemStrong
 };
-inline constexpr int kTextStyles = 15;
+inline constexpr int kTextStyles = 17;
 
 /// Surface de dessin minimale sur laquelle les vues se dessinent. Chaque hôte la fournit (OBS avec Qt
 /// aujourd'hui, un plugin autonome demain) : les vues ne dépendent d'aucune bibliothèque graphique.

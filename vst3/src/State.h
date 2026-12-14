@@ -29,6 +29,20 @@ std::string writeState(const PluginState& state);
 /// inchangé. Une ligne inconnue est ignorée ; un réglage rapide absent ou illisible reste au neutre.
 bool readState(std::string_view text, PluginState& state);
 
+/// Ce que le contrôleur enregistre dans le projet, à côté de l'état du traitement : le preset personnel chargé, son nom
+/// et ses valeurs (la référence des retouches). Sans preset personnel, la référence est le preset d'usine choisi.
+struct ControllerState {
+    std::string userPreset;  ///< vide : aucun preset personnel chargé
+    kbve::EngineParams reference = kbve::presets::klubbotOriginal();
+};
+
+/// Texte de l'état du contrôleur : une ligne « format version », puis, s'il y a un preset personnel, une ligne vide et
+/// un document .kbvoice de ce preset (son nom, ses valeurs exactes).
+std::string writeControllerState(const ControllerState& state);
+/// Lit l'état du contrôleur. false si le texte n'en est pas un (ou vient d'une version plus récente) : `state` est
+/// alors inchangé.
+bool readControllerState(std::string_view text, ControllerState& state);
+
 /// Lit tout un flux de l'hôte (au plus kbve::presetfile::kMaxBytes octets).
 bool readStream(Steinberg::IBStream* stream, std::string& text);
 /// Écrit tout le texte dans un flux de l'hôte.

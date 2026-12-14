@@ -60,6 +60,7 @@ add_custom_command(
 set(KBVE_VST3_SOURCES
   src/Controller.cpp
   src/Editor.cpp
+  src/Library.cpp
   src/Parameters.cpp
   src/PluginWindow.cpp
   src/Processor.cpp
@@ -72,6 +73,7 @@ add_library(kbve_vst3_impl STATIC
   ${KBVE_VST3_SOURCES}
   src/Controller.h
   src/Ids.h
+  src/Library.h
   src/Measures.h
   src/Parameters.h
   src/PluginWindow.h
@@ -86,6 +88,9 @@ add_library(kbve_vst3_impl STATIC
 )
 target_include_directories(kbve_vst3_impl PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(kbve_vst3_impl PUBLIC sdk vstgui_support kbve_core kbve_viz)
+if(WIN32)
+  target_link_libraries(kbve_vst3_impl PUBLIC shell32 ole32)  # dossier Documents (presets personnels)
+endif()
 target_compile_options(kbve_vst3_impl PRIVATE ${_kbve_strict})
 
 smtg_add_vst3plugin(kbve_vst3

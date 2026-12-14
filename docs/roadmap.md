@@ -315,8 +315,9 @@ Problème connu : Alien sort environ 1,1 dB plus bas à 48 kHz qu'à 44,1 kHz. 
   d'interface dessiné sans bibliothèque graphique, la fenêtre de la maquette et le modulateur en anneau complet, avec
   son écran. En cours (jalon 5) : fait, l'écran de chaque module (la bande en direct en haut de chacun, puis la hauteur, le
   compresseur, le de-esser, le coupe-bas, le filtre de bande, le résonateur, la saturation, le bitcrusher, l'écho et la
-  réverbération) ; restent la bibliothèque de presets, annuler / rétablir, la comparaison A/B et la navigation au
-  clavier.
+  réverbération), puis la bibliothèque de presets (tiroir de la maquette, presets personnels en fichiers `.kbvoice`,
+  preset personnel chargé gardé dans le projet) ; restent annuler / rétablir, la comparaison A/B, les paramètres et
+  la navigation au clavier.
 
 - **Son, déjà corrigé pour cette version** :
   - quand les formants descendent (Alien, Géant, Démon), le niveau ne dépend plus de l'instant où la voix commence :

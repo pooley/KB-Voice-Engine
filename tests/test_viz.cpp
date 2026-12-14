@@ -54,6 +54,7 @@
 #include "kbve/viz/DynamicsScreen.h"
 #include "kbve/viz/Events.h"
 #include "kbve/viz/Icons.h"
+#include "kbve/viz/Library.h"
 #include "kbve/viz/LiveBand.h"
 #include "kbve/viz/Materials.h"
 #include "kbve/viz/ModuleViews.h"
@@ -1917,6 +1918,172 @@ void testChrome() {
     }
 }
 
+void testLibrary() {
+    using namespace kbve::viz;
+    using namespace ui;
+    {
+        // Champ du tiroir : un clic ouvre la saisie, texte tout sélectionné ; chaque frappe est rapportée (la recherche
+        // filtre en direct) ; Entrée valide puis prévient ; Échap ferme sans valider et prévient ; un clic ailleurs
+        // valide sans parler d'Entrée.
+        Surface s;
+        InputField search(InputField::Kind::Search), name(InputField::Kind::Name);
+        search.frame = {10.0f, 10.0f, 200.0f, InputField::kHeight};
+        name.frame = {10.0f, 60.0f, 200.0f, InputField::kHeight};
+        s.add(search);
+        s.add(name);
+        std::vector<std::string> changes;
+        int enters = 0, cancels = 0;
+        search.onChange = [&](const std::string& t) { changes.push_back(t); };
+        search.onEnter = [&](const std::string&) { ++enters; };
+        search.onCancel = [&] { ++cancels; };
+        click(s, {50.0f, 20.0f});
+        CHECK(s.editing(search) && s.cursor() == Cursor::Text);
+        type(s, "ro");
+        CHECK(changes.size() == 2 && changes.back() == "ro" && search.text() == "ro");
+        s.key(keyOf(Key::Backspace));
+        CHECK(changes.back() == "r");
+        CHECK(s.key(keyOf(Key::Enter)) && !s.editing() && enters == 1 && search.text() == "r");
+        click(s, {50.0f, 20.0f});
+        type(s, "x");
+        s.key(keyOf(Key::Escape));
+        CHECK(!s.editing() && cancels == 1 && enters == 1 && search.text() == "x");  // la recherche a suivi la frappe
+        // Le nom : ouvert par son propriétaire, le nom proposé tout sélectionné, remplacé par la frappe ; un clic
+        // ailleurs le garde.
+        name.setText("KlubBot Original (perso)");
+        name.open();
+        CHECK(s.editing(name));
+        type(s, "Mon robot");
+        click(s, {500.0f, 500.0f});
+        CHECK(!s.editing() && name.text() == "Mon robot");
+        // La saisie suit son champ quand il bouge (le tiroir qui glisse) : un appui à sa nouvelle place reste dedans.
+        name.open();
+        name.frame.x = 40.0f;
+        RecordingCanvas overlay;
+        s.drawOverlays(overlay, 600.0f, 400.0f, 1.0f);
+        s.pointer(press(PointerAction::Down, {235.0f, 70.0f}));
+        CHECK(s.editing(name) && overlay.drew("Mon robot"));
+        s.pointer(press(PointerAction::Up, {235.0f, 70.0f}));
+        s.key(keyOf(Key::Escape));
+        CHECK(!s.editing() && name.text() == "Mon robot");
+        // Vide, il montre son indication grise ; sinon son texte.
+        search.setText("");
+        search.setPlaceholder("Rechercher un preset");
+        RecordingCanvas empty;
+        search.draw(empty, 1.0f);
+        CHECK(empty.drew("Rechercher un preset") && empty.finite);
+    }
+    {
+        // Couche posée (le tiroir) : rien dessous ne se touche ni ne se parcourt au clavier, et le focus d'une commande
+        // dessous la quitte ; levée, tout revient.
+        Surface s;
+        Keycap under, back, top;
+        under.frame = {0.0f, 0.0f, 50.0f, 30.0f};
+        back.frame = {0.0f, 0.0f, 400.0f, 400.0f};
+        top.frame = {100.0f, 100.0f, 50.0f, 30.0f};
+        int unders = 0, backs = 0, tops = 0;
+        under.onPress = [&] { ++unders; };
+        back.onPress = [&] { ++backs; };
+        top.onPress = [&] { ++tops; };
+        s.add(under);
+        s.add(back);
+        s.add(top);
+        s.focus(under);
+        s.setModal(&back);
+        CHECK(!s.hasFocus(under));
+        click(s, {10.0f, 10.0f});
+        click(s, {110.0f, 110.0f});
+        CHECK(unders == 0 && backs == 1 && tops == 1);
+        bool reached = false;
+        for (int k = 0; k < 4; ++k) {
+            s.key(keyOf(Key::Tab));
+            reached = reached || s.hasFocus(under);
+        }
+        CHECK(!reached);
+        s.setModal(nullptr);
+        back.setVisible(false);
+        click(s, {10.0f, 10.0f});
+        CHECK(unders == 1);
+    }
+    {
+        // Liste des presets : titres et presets de 30 px ; un clic choisit un preset, pas un titre ; bulle du preset
+        // survolé ; montrer le preset chargé fait défiler juste assez ; molette bornée ; au clavier, la première flèche
+        // va au preset chargé, puis d'un preset à l'autre (titres sautés), Début ; Entrée charge.
+        Surface s;
+        PresetList list;
+        list.frame = {0.0f, 0.0f, 256.0f, 120.0f};
+        s.add(list);
+        std::vector<PresetList::Row> rows;
+        rows.push_back({true, "ROBOTS", {}, false, -1});
+        for (int k = 0; k < 6; ++k) rows.push_back({false, "Preset " + std::to_string(k), {"Preset " + std::to_string(k), "Description", {}}, k == 4, k});
+        list.setRows(rows);
+        int picked = -1;
+        float scrolled = -1.0f;
+        list.onPick = [&](int id) { picked = id; };
+        list.onScroll = [&](float offset) { scrolled = offset; };
+        CHECK(list.contentHeight() == 7.0f * 30.0f + 8.0f && list.maxOffset() == list.contentHeight() - 120.0f);
+        list.reveal();
+        CHECK(list.offset() == 60.0f && scrolled == 60.0f);
+        s.focus(list);
+        s.key(keyOf(Key::Down));
+        s.key(keyOf(Key::Down));
+        CHECK(s.key(keyOf(Key::Enter)) && picked == 5);
+        s.key(keyOf(Key::Home));
+        s.key(keyOf(Key::Up));  // rien avant le premier preset : le titre ne prend pas le focus
+        CHECK(s.key(keyOf(Key::Enter)) && picked == 0 && list.offset() == 30.0f);
+        // La recherche retire des lignes : le curseur reste sur son preset.
+        std::vector<PresetList::Row> found(rows.begin() + 1, rows.end());
+        list.setRows(found);
+        CHECK(s.key(keyOf(Key::Enter)) && picked == 0);
+        list.setRows(rows);
+        CHECK(s.wheel(wheelOf({50.0f, 50.0f}, -10.0f)) && list.offset() == list.maxOffset());
+        list.setOffset(0.0f);
+        picked = -1;
+        click(s, {50.0f, 75.0f});
+        CHECK(picked == 1);
+        picked = -1;
+        click(s, {50.0f, 15.0f});
+        CHECK(picked == -1 && list.cursor({50.0f, 15.0f}) == Cursor::Default && list.cursor({50.0f, 45.0f}) == Cursor::Pointer);
+        CHECK(list.tipAt({50.0f, 75.0f}).tip.body == "Description" && list.tipAt({50.0f, 15.0f}).tip.empty());
+        RecordingCanvas drawn;
+        list.draw(drawn, 1.0f);
+        CHECK(drawn.drew("Preset 0") && drawn.finite);
+        list.setEmptyText("Aucun preset ne correspond.");
+        list.setRows({});
+        RecordingCanvas empty;
+        list.draw(empty, 1.0f);
+        CHECK(empty.drew("Aucun preset ne correspond.") && list.maxOffset() == 0.0f);
+    }
+    {
+        // Onglets : les choix se partagent la largeur (le second commence passé le milieu).
+        Surface s;
+        Selector tabs({"Usine", "Mes presets"});
+        tabs.setTabs(true);
+        tabs.frame = {0.0f, 0.0f, 232.0f, Selector::kHeight};
+        s.add(tabs);
+        int chosen = -1;
+        tabs.onSelect = [&](int index) { chosen = index; };
+        RecordingCanvas c;
+        tabs.draw(c, 1.0f);
+        click(s, {200.0f, 16.0f});
+        CHECK(chosen == 1 && c.drew("Usine") && c.drew("Mes presets"));
+        click(s, {110.0f, 16.0f});
+        CHECK(chosen == 0);
+    }
+    {
+        // Bouton de danger : armé, il dit autre chose (son propriétaire change son texte) et se dessine sans faute.
+        Surface s;
+        Keycap remove(Keycap::Kind::Button);
+        remove.setFace(Keycap::Face::Danger);
+        remove.setText("Confirmer la suppression");
+        remove.setArmed(true);
+        remove.frame = {0.0f, 0.0f, 232.0f, 30.0f};
+        s.add(remove);
+        RecordingCanvas c;
+        remove.draw(c, 1.0f);
+        CHECK(c.drew("Confirmer la suppression") && c.finite);
+    }
+}
+
 void testCarrierPhase() {
     // La phase de la porteuse notée pour les vues : sans effet sur le son, elle avance de f / fe à chaque échantillon,
     // -1 quand le module est coupé ; la chaîne d'ombre garde exactement celle du moteur.
@@ -3034,6 +3201,7 @@ void testTailScreen() {
 int main() {
     testIcons();
     testChrome();
+    testLibrary();
     testRaster();
     testRasterPrimitives();
     testControls();
