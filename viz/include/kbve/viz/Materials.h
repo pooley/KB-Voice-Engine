@@ -159,4 +159,10 @@ Box listRow(float x, float y, float w, float h, bool current);
 /// Message bref après une action (rayon 8) : une pastille sombre.
 Box toast(float x, float y, float w, float h);
 
+// Fiche des paramètres.
+/// Fiche (rayon 12) : la matière du tiroir, un reflet en haut et une ombre portée vers le bas.
+Box sheet(float x, float y, float w, float h);
+/// Touche de clavier dessinée dans la liste des raccourcis (rayon 4).
+Box keyLabel(float x, float y, float w, float h);
+
 }  // namespace kbve::viz::material

@@ -63,6 +63,7 @@
 #include "kbve/viz/PitchView.h"
 #include "kbve/viz/PresetView.h"
 #include "kbve/viz/Raster.h"
+#include "kbve/viz/Sheet.h"
 #include "kbve/viz/ResponseScreen.h"
 #include "kbve/viz/RingScope.h"
 #include "kbve/viz/ShadowChain.h"
@@ -3198,10 +3199,86 @@ void testTailScreen() {
     std::printf("   (extinction d'une réverbération : %.1f ms par mesure)\n", ms);
 }
 
+void testSettingsSheet() {
+    using namespace kbve::viz;
+    using namespace ui;
+    namespace m = kbve::viz::material;
+    // Matières de la fiche et de ses touches de clavier dessinées (rayons de la maquette : 12 et 4 px).
+    CHECK(m::sheet(0, 0, 460, 300).radius == 12.0f && m::keyLabel(0, 0, 22, 18).radius == 4.0f);
+
+    SettingsSheet sheet;
+    SettingsSheet::Content content;
+    content.title = "Paramètres";
+    content.theme = "Thème du module";
+    content.themeNote = "Seul le panneau du module change.";
+    content.tips = "Bulles d'aide au survol";
+    content.tipsNote = "Les bulles qu'on ouvre soi-même restent. Ces choix sont mémorisés sur cet ordinateur, pour tous les projets.";
+    content.shortcutsTitle = "RACCOURCIS CLAVIER";
+    content.shortcutsNote = "Le minimum de raccourcis, et seulement quand la fenêtre du plugin a le clavier.";
+    content.shortcuts = {{"Annuler", "Ctrl Z"}, {"Potard : réglage fin", "Maj + glisser"},
+                         {"Potard, curseur : pas à pas, grand pas", "\xE2\x86\x91 \xE2\x86\x93 \xC2\xB7 Page_\xE2\x86\x91 Page_\xE2\x86\x93"}};
+    sheet.setContent(content);
+    const auto inside = [](const Rect& outer, const Rect& r) {
+        return r.x >= outer.x - 0.01f && r.y >= outer.y - 0.01f && r.x + r.w <= outer.x + outer.w + 0.01f && r.y + r.h <= outer.y + outer.h + 0.01f;
+    };
+    const auto apart = [](const Rect& a, const Rect& b) {
+        return a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+    };
+    {
+        // Centrée, 460 px au plus ; ses commandes (fermer, thème, bulles) posées dedans, sans se toucher.
+        RecordingCanvas c(1120.0f, 760.0f);
+        const SettingsSheet::Places p = sheet.layout(c, 1120.0f, 760.0f, 120.0f);
+        CHECK(p.panel.w == SettingsSheet::kMaxWidth && std::fabs(p.panel.x + 0.5f * p.panel.w - 560.0f) <= 0.5f && p.panel.y >= 12.0f &&
+              p.panel.y + p.panel.h <= 760.0f);
+        CHECK(inside(p.panel, p.close) && inside(p.panel, p.theme) && inside(p.panel, p.tips));
+        CHECK(apart(p.close, p.theme) && apart(p.theme, p.tips) && p.close.y < p.theme.y && p.theme.y < p.tips.y);
+        // Dessinée : le voile, la fiche, ses textes (dans la fiche, sans chevauchement), les touches une à une (« _ » :
+        // une espace dans la touche), « + » et « · » entre elles.
+        sheet.draw(c, 1.0f);
+        CHECK(c.drew("Paramètres") && c.drew("Thème du module") && c.drew("Bulles d'aide") && c.drew("Annuler") && c.drew("Ctrl") &&
+              c.drew("Page \xE2\x86\x91") && c.drew("+") && c.drew("\xC2\xB7") && c.drew("mémorisés") && !c.drew("_"));
+        CHECK(c.finite && c.overflows == 0 && !c.overlapping());
+        bool within = true;
+        for (const RecordingCanvas::TextBox& b : c.boxes)
+            within = within && b.left >= p.panel.x && b.right <= p.panel.x + p.panel.w && b.y > p.panel.y && b.y < p.panel.y + p.panel.h;
+        CHECK(within);
+    }
+    {
+        // Fenêtre étroite : 20 px de marge de chaque côté ; les notes passent à la ligne.
+        RecordingCanvas c(400.0f, 700.0f);
+        const SettingsSheet::Places p = sheet.layout(c, 400.0f, 700.0f, 120.0f);
+        CHECK(p.panel.w == 360.0f && p.panel.x == 20.0f && inside(p.panel, p.theme));
+        sheet.draw(c, 1.0f);
+        CHECK(c.overflows == 0 && !c.overlapping());
+    }
+    {
+        // Ouverte, elle prend tous les clics : dehors, elle se referme ; dedans, rien. Fermée, elle ne prend rien.
+        Surface s;
+        Keycap under;
+        under.frame = {0.0f, 0.0f, 40.0f, 30.0f};
+        int pressed = 0, dismissed = 0;
+        under.onPress = [&] { ++pressed; };
+        sheet.onDismiss = [&] { ++dismissed; };
+        s.add(under);
+        s.add(sheet);
+        RecordingCanvas c(1120.0f, 760.0f);
+        const SettingsSheet::Places p = sheet.layout(c, 1120.0f, 760.0f, 120.0f);
+        sheet.catching = true;
+        click(s, {10.0f, 10.0f});
+        CHECK(dismissed == 1 && pressed == 0);
+        click(s, {p.panel.x + 30.0f, p.panel.y + p.panel.h - 10.0f});
+        CHECK(dismissed == 1);
+        sheet.catching = false;
+        click(s, {10.0f, 10.0f});
+        CHECK(dismissed == 1 && pressed == 1);
+    }
+}
+
 int main() {
     testIcons();
     testChrome();
     testLibrary();
+    testSettingsSheet();
     testRaster();
     testRasterPrimitives();
     testControls();

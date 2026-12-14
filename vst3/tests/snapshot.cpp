@@ -9,7 +9,10 @@
 //               ralenti=<secondes> (l'écran a défilé autant de secondes) ; la bibliothèque : dossier=<dossier> (ses
 //               presets personnels), bibliotheque (tiroir ouvert), onglet=usine|perso, perso=<nom> (preset personnel
 //               chargé), nommer (Enregistrer depuis un preset d'usine), dupliquer, renommer, armer (Supprimer appuyé une
-//               fois), toast=<texte> (message bref)
+//               fois), toast=<texte> (message bref) ; geste=<réglage>=<valeur> (une retouche faite dans la fenêtre :
+//               elle s'annule), parametres (la fiche des paramètres ouverte), b (l'emplacement B affiché), copie (« A → B »
+//               vient d'être appuyé), dans l'ordre donné. Les préférences de l'ordinateur ne sont ni lues ni
+//               écrites : thème clair et bulles au survol, sauf sombre.
 //   kbve_vst3_snapshot "<paquet .vst3>" "<image.png>" planche [échelle] [sans-grain]      la planche des matières
 //   kbve_vst3_snapshot "<paquet .vst3>" "<image.png>" commandes [échelle] [sans-grain]    la planche des commandes
 #include <algorithm>
@@ -27,6 +30,7 @@
 #include "Controller.h"
 #include "Editor.h"
 #include "Ids.h"
+#include "Library.h"
 #include "Programs.h"
 #include "Texts.h"
 #include "VstguiCanvas.h"
@@ -110,13 +114,17 @@ bool windowSnapshot(const char* path, int width, int height, double scale, const
     controller->initialize(nullptr);
     const int index = kbve::vst3::presetIndexOf(preset);
     if (index > 0) controller->setParamNormalized(kbve::vst3::kProgramId, kbve::vst3::presetNormalized(index));
+    kbve::vst3::SharedPreferences::instance().setFile({});  // les préférences par défaut, rien d'écrit
     bool dark = false, voice = true;
     double slowSeconds = 0.0;
     std::string voiceFile;
     std::vector<std::string> library;  // gestes de la bibliothèque, faits la fenêtre ouverte
+    std::vector<std::string> gestures;  // fiche des paramètres et A/B, faits après
     for (const std::string& option : options) {
         const std::size_t equal = option.find('=');
-        if (option == "bibliotheque" || option == "nommer" || option == "dupliquer" || option == "renommer" || option == "armer" ||
+        if (option == "parametres" || option == "b" || option == "copie" || option.rfind("geste=", 0) == 0) {
+            gestures.push_back(option);
+        } else if (option == "bibliotheque" || option == "nommer" || option == "dupliquer" || option == "renommer" || option == "armer" ||
             option.rfind("onglet=", 0) == 0 || option.rfind("perso=", 0) == 0 || option.rfind("toast=", 0) == 0) {
             library.push_back(option);
         } else if (option.rfind("dossier=", 0) == 0) {
@@ -188,7 +196,7 @@ bool windowSnapshot(const char* path, int width, int height, double scale, const
     // La voix, par paquets comme le tic de la vue les reçoit (la file du traitement n'en tiendrait pas 6 s).
     for (std::size_t at = 0; at < samples.size(); at += 1024)
         view->window().pushVoice(samples.data() + at, std::min<std::size_t>(1024, samples.size() - at));
-    if (dark) view->window().setLight(false);
+    if (dark) view->window().setPreferences({kbve::DisplayPreferences::Theme::Dark, true});
     if (!library.empty()) {
         kbve::vst3::PluginWindow& w = view->window();
         const auto refresh = [&] { w.sync(controller->model(), controller->reference()); };
@@ -211,6 +219,20 @@ bool windowSnapshot(const char* path, int width, int height, double scale, const
             refresh();
         }
         if (toasted) w.animate(0.3);  // le message a fini d'apparaître
+    }
+    for (const std::string& option : gestures) {
+        kbve::vst3::PluginWindow& w = view->window();
+        if (option == "parametres") w.openSettings(true);
+        else if (option == "b") w.showSlot(1);
+        else if (option == "copie") w.copyToOtherSlot();
+        else {
+            const std::string change = option.substr(6);
+            const std::size_t at = change.find('=');
+            const kbve::Parameter* p = at == std::string::npos ? nullptr : kbve::findParameter(change.substr(0, at).c_str());
+            if (p == nullptr || !kbve::isAutomatable(*p)) std::fprintf(stderr, "Geste inconnu : %s\n", option.c_str());
+            else w.edit(p->number, kbve::toNormalized(*p, std::atof(change.c_str() + at + 1)));
+        }
+        w.sync(controller->model(), controller->reference());
     }
     view->window().settle();  // les calculs de la chaîne d'ombre, finis avant l'image
     for (double t = 0.0; t < slowSeconds - 1e-9; t += 1.0 / 30.0) view->window().animate(std::min(1.0 / 30.0, slowSeconds - t));
@@ -449,7 +471,7 @@ int main(int argc, char** argv) {
                      "Usage : kbve_vst3_snapshot <paquet .vst3> <image.png> [largeur hauteur échelle preset [options]]\n"
                      "        options : module=<identifiant> avance sombre <réglage>=<valeur> muet voix=<fichier.wav> ralenti=<secondes>\n"
                      "                  dossier=<dossier> bibliotheque onglet=usine|perso perso=<nom> nommer dupliquer renommer armer\n"
-                     "                  toast=<texte>\n"
+                     "                  toast=<texte> geste=<réglage>=<valeur> parametres b copie\n"
                      "        kbve_vst3_snapshot <paquet .vst3> <image.png> planche [échelle] [sans-grain]\n"
                      "        kbve_vst3_snapshot <paquet .vst3> <image.png> commandes [échelle] [sans-grain]\n");
         return 2;

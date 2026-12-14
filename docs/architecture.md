@@ -110,9 +110,14 @@ lents et continus, et figés si le système demande moins d'animations.
 Les pièces de la fenêtre (`Chrome.h` : touche, afficheur du preset, module de la chaîne, barre de défilement) suivent
 le même contrat, avec leurs icônes (`Icons.h` : les tracés SVG de la maquette et le monogramme, lus et peints sans
 bibliothèque), comme celles du tiroir de la bibliothèque de presets (`Library.h` : champ de recherche ou de nom,
-liste des presets par famille). La composition de la fenêtre, propre au plugin, est dans `vst3/src/PluginWindow.h` ;
-ses presets personnels passent par `PresetLibrary`, et le preset personnel chargé est gardé dans l'état du
-contrôleur, que le projet enregistre à côté de celui du traitement (`vst3/src/State.h`). En haut de
+liste des presets par famille), et la fiche des paramètres (`Sheet.h` : le voile, la fiche, ses textes et les
+touches des raccourcis dessinées ; la fenêtre pose dessus ses commandes). La composition de la fenêtre, propre au
+plugin, est dans `vst3/src/PluginWindow.h` ; ses presets personnels passent par `PresetLibrary`, et le preset
+personnel chargé est gardé dans l'état du contrôleur, que le projet enregistre à côté de celui du traitement
+(`vst3/src/State.h`). L'historique et les emplacements A et B (`EditHistory.h`, sur des instantanés de ce qu'un geste
+peut changer : réglages, réglages rapides, preset, preset personnel chargé) vivent dans le contrôleur, qui survit à
+la fenêtre ; les préférences d'affichage sont communes à toutes les fenêtres du plugin (`SharedPreferences`,
+`vst3/src/Library.h`). En haut de
 l'écran de chaque module, la voix reçue en direct (`LiveBand.h` : le niveau de chaque tranche de 10 ms, écrit par un
 curseur qui balaie la bande sans la faire défiler). Dessous, l'écran du modulateur en anneau montre la voix réelle au
 ralenti (`RingScope.h`) : un extrait du son le plus récent pris dans la chaîne d'ombre à l'entrée du module, repéré sur la

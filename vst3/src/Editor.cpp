@@ -285,8 +285,10 @@ void EngineView::onKeyboardEvent(KeyboardEvent& event) {
         default: return;
     }
     if (e.key == v::Key::Character) {
-        // Un caractère ne sert qu'à une saisie ouverte : sinon, la touche reste à l'hôte (raccourcis du logiciel audio).
-        if (!window_.surface().editing() || event.character == 0) return;
+        // Un caractère sert à une saisie ouverte. Sinon, seuls passent ceux qui peuvent être un raccourci de la fenêtre :
+        // avec Ctrl (Ctrl+Z, Ctrl+Y) ou avec Maj (« ? ») ; la fenêtre rend à l'hôte ceux qu'elle ne prend pas.
+        if (event.character == 0) return;
+        if (!window_.surface().editing() && !e.modifiers.control && !e.modifiers.shift) return;
         char32_t c = event.character;
         // Sous Windows, VSTGUI donne le caractère de la touche sans Maj (« & » pour le 1 d'un clavier AZERTY) : le
         // caractère réellement tapé vient du message de saisie du système. Pas avec Ctrl (Ctrl+A : tout sélectionner).

@@ -16,6 +16,7 @@
 #include "Controller.h"
 #include "Editor.h"
 #include "Ids.h"
+#include "Library.h"
 #include "Measures.h"
 #include "PluginWindow.h"
 #include "Parameters.h"
@@ -708,6 +709,182 @@ void testLibrary() {
     fs::remove_all(root, ignored);
 }
 
+void testHistory() {
+    namespace fs = std::filesystem;
+    using kbve::viz::Key;
+    // L'historique, l'A/B, la fiche des paramètres et les préférences, dans un dossier temporaire (presets personnels,
+    // fichier des préférences).
+    const fs::path root = fs::temp_directory_path() / ("kbve-vst3-historique-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(root);
+    IPtr<kbve::vst3::Controller> controller = owned(new kbve::vst3::Controller);
+    controller->setPresetsFolder(root / "Presets");
+    controller->initialize(nullptr);
+    const kbve::Parameter& mix = *kbve::findParameter("ringmod.mix");
+    const int original = kbve::vst3::presetIndexOf("klubbot_original"), geant = kbve::vst3::presetIndexOf("geant");
+    auto& history = controller->window.history;
+    const auto mixNow = [&] { return mix.get(controller->model().values); };
+    const auto ctrl = [](char32_t ch, bool shift = false) {
+        kbve::viz::KeyEvent e;
+        e.key = Key::Character;
+        e.character = ch;
+        e.modifiers.control = true;
+        e.modifiers.shift = shift;
+        return e;
+    };
+    {
+        kbve::vst3::PluginWindow window(*controller);
+        const auto refresh = [&] { window.sync(controller->model(), controller->reference()); };
+        refresh();
+        CHECK(!history.canUndo() && !history.canRedo());
+
+        // Un réglage changé dans la fenêtre : gardé, avec son libellé (« Dosage 50 % → 40 % »). Une valeur venue de
+        // l'hôte (automation) ne l'est pas.
+        const double before = mixNow();
+        window.edit(mix.number, kbve::toNormalized(mix, 0.4));
+        refresh();
+        const std::string arrow = "\xE2\x86\x92";
+        CHECK(mixNow() == 0.4 && history.canUndo() && history.undoLabel().find(arrow) != std::string::npos);
+        CHECK(history.undoLabel().find(kbve::formatValue(mix, 0.4, kbve::vst3::Texts::instance().language())) != std::string::npos);
+        const std::string mixLabel = history.undoLabel();
+        controller->setParamNormalized(mix.number, kbve::toNormalized(mix, 0.45));
+        controller->setParamNormalized(mix.number, kbve::toNormalized(mix, 0.4));
+        refresh();
+        CHECK(history.undoLabel() == mixLabel);
+
+        // Un preset d'usine : « Preset : ancien → nouveau ».
+        window.loadFactoryPreset(geant);
+        refresh();
+        CHECK(controller->model().program == geant &&
+              history.undoLabel().find(kbve::vst3::Texts::instance().get("Preset.Name.geant", "")) != std::string::npos);
+
+        // Annuler : le preset d'avant revient, avec sa retouche ; puis la valeur d'origine. Rétablir refait les deux.
+        window.undo();
+        refresh();
+        CHECK(controller->model().program == original && mixNow() == 0.4 && history.canRedo() && history.undoLabel() == mixLabel);
+        window.undo();
+        refresh();
+        CHECK(mixNow() == before && !history.canUndo() && history.canRedo());
+        window.undo();  // rien à annuler : rien ne bouge
+        CHECK(mixNow() == before);
+        window.redo();
+        window.redo();
+        refresh();
+        CHECK(controller->model().program == geant && kbve::sameParameters(controller->model().values, kbve::presets::geant()) &&
+              !history.canRedo());
+
+        // Les raccourcis : Ctrl+Z, Ctrl+Y, Ctrl+Maj+Z, aussi rendus en caractères de contrôle ; une lettre seule reste à
+        // l'hôte.
+        CHECK(window.key(ctrl(U'z')) && controller->model().program == original);
+        CHECK(window.key(ctrl(U'y')) && controller->model().program == geant);
+        CHECK(window.key(ctrl(0x1A)) && controller->model().program == original);
+        CHECK(window.key(ctrl(U'Z', true)) && controller->model().program == geant);
+        kbve::viz::KeyEvent plain;
+        plain.key = Key::Character;
+        plain.character = U'z';
+        CHECK(!window.key(plain) && !window.key(ctrl(U's')) && controller->model().program == geant);
+
+        // Un geste sans effet n'est pas gardé (Rétablir reste possible).
+        window.undo();
+        refresh();
+        const double geantMix = mixNow();
+        window.edit(mix.number, kbve::toNormalized(mix, geantMix));
+        CHECK(history.canRedo());
+        window.redo();
+        refresh();
+
+        // Un réglage rapide : son libellé le dit ; annulé, il revient.
+        window.edit(kbve::kQuickPitch.number, kbve::quickToNormalized(kbve::kQuickPitch, 2.0));
+        refresh();
+        CHECK(controller->model().quick.pitch == 2.0 && history.canUndo());
+        window.undo();
+        refresh();
+        CHECK(controller->model().quick.pitch == 0.0);
+        window.redo();
+        window.undo();
+        refresh();
+
+        // Un preset personnel enregistré : annuler revient au preset d'usine, rétablir au preset personnel et à sa
+        // référence (le fichier, lui, reste).
+        window.edit(mix.number, kbve::toNormalized(mix, 0.3));
+        refresh();
+        window.quickSave();
+        CHECK(window.surface().editing() && pressKey(window, Key::Enter));
+        refresh();
+        const std::string saved = controller->userPreset();
+        CHECK(!saved.empty() && history.undoLabel().find(saved) != std::string::npos);
+        window.openLibrary(false, true);
+        window.undo();
+        refresh();
+        CHECK(controller->userPreset().empty() && controller->model().program == geant && mixNow() == 0.3);
+        window.redo();
+        refresh();
+        CHECK(controller->userPreset() == saved && controller->reference().ringModulator.mix == 0.3);
+
+        // A/B : B reçoit d'abord une copie de A ; chaque emplacement garde son état ; « A → B » copie celui qui est
+        // affiché. Changer d'emplacement n'entre pas dans l'historique.
+        const std::string lastLabel = history.undoLabel();
+        CHECK(window.slot() == 0);
+        window.showSlot(1);
+        refresh();
+        CHECK(window.slot() == 1 && mixNow() == 0.3 && controller->userPreset() == saved);
+        window.loadFactoryPreset(original);
+        window.edit(mix.number, kbve::toNormalized(mix, 0.7));
+        refresh();
+        window.showSlot(0);
+        refresh();
+        CHECK(window.slot() == 0 && mixNow() == 0.3 && controller->userPreset() == saved && controller->model().program == geant);
+        window.showSlot(1);
+        refresh();
+        CHECK(mixNow() == 0.7 && controller->model().program == original && controller->userPreset().empty());
+        window.copyToOtherSlot();
+        window.showSlot(0);
+        refresh();
+        CHECK(window.slot() == 0 && mixNow() == 0.7 && controller->model().program == original);
+        CHECK(history.undoLabel() != lastLabel);  // les gestes faits sur B, eux, y sont
+
+        // La fiche des paramètres : « ? » l'ouvre, Échap la referme ; posée sur le tiroir, Échap la referme d'abord.
+        kbve::viz::KeyEvent question;
+        question.key = Key::Character;
+        question.character = U'?';
+        question.modifiers.shift = true;
+        CHECK(window.key(question) && window.settingsOpen());
+        CHECK(pressKey(window, Key::Escape) && !window.settingsOpen());
+        window.openLibrary(true, true);
+        window.openSettings(true);
+        CHECK(pressKey(window, Key::Escape) && !window.settingsOpen() && window.libraryOpen());
+        CHECK(pressKey(window, Key::Escape) && !window.libraryOpen());
+
+        // Préférences : écrites dans leur fichier, reprises par une autre fenêtre ; sans fichier, rien d'écrit.
+        auto& shared = kbve::vst3::SharedPreferences::instance();
+        const fs::path file = root / "preferences.ini";
+        shared.setFile(file);
+        CHECK(shared.get() == kbve::DisplayPreferences{});
+        const unsigned generation = shared.generation();
+        const kbve::DisplayPreferences dark{kbve::DisplayPreferences::Theme::Dark, false};
+        window.setPreferences(dark);
+        kbve::DisplayPreferences read;
+        CHECK(kbve::preferences::load(file, read) && read == dark && shared.generation() > generation);
+        shared.setFile(file);  // relu
+        CHECK(shared.get() == dark);
+        kbve::vst3::PluginWindow other(*controller);
+        other.setPreferences(dark);  // les mêmes : rien ne change
+        CHECK(shared.generation() == generation + 2);
+        shared.setFile({});
+        window.setPreferences({});
+        CHECK(shared.get() == kbve::DisplayPreferences{} && kbve::preferences::load(file, read) && read == dark);
+    }
+
+    // L'hôte relit un état (projet ouvert) : l'historique et les emplacements repartent de zéro.
+    CHECK(history.canUndo() || history.canRedo());
+    std::string component = kbve::vst3::writeState(controller->model());
+    MemoryStream stream(const_cast<char*>(component.data()), static_cast<TSize>(component.size()));
+    CHECK(controller->setComponentState(&stream) == kResultOk && !history.canUndo() && !history.canRedo() &&
+          controller->window.slots.current() == kbve::ABSlots<kbve::vst3::EditSnapshot>::Slot::A);
+    controller->terminate();
+    std::error_code ignored;
+    fs::remove_all(root, ignored);
+}
+
 void testLatency() {
     // Latence déclarée à l'hôte : celle du moteur, à la fréquence choisie.
     for (double rate : {44100.0, 48000.0}) {
@@ -736,6 +913,8 @@ void testBundleFonts() {
 }  // namespace
 
 int main() {
+    // Les préférences de l'ordinateur ne sont ni lues ni écrites : celles par défaut, sauf dans testHistory.
+    kbve::vst3::SharedPreferences::instance().setFile({});
     testParameters();
     testRendering();
     testState();
@@ -744,6 +923,7 @@ int main() {
     testEditorAndModel();
     testAllowedNotes();
     testLibrary();
+    testHistory();
     testLatency();
     testBundleFonts();
     if (g_failures == 0) std::printf("Tous les tests du plugin passent (%d vérifications).\n", g_checks);

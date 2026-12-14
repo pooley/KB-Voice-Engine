@@ -32,6 +32,53 @@ fs::path defaultPresetsFolder() {
     return documents / "KB Voice Engine" / "Presets";
 }
 
+fs::path defaultPreferencesFile() {
+    fs::path config;
+#ifdef _WIN32
+    PWSTR path = nullptr;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, KF_FLAG_DEFAULT, nullptr, &path)) && path != nullptr) config = fs::path(path);
+    CoTaskMemFree(path);
+#else
+    if (const char* xdg = std::getenv("XDG_CONFIG_HOME"); xdg != nullptr && *xdg != '\0') config = fs::path(xdg);
+    else if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') config = fs::path(home) / ".config";
+#endif
+    if (config.empty()) return {};
+    return config / "KB Voice Engine" / "preferences.ini";
+}
+
+SharedPreferences& SharedPreferences::instance() {
+    static SharedPreferences shared;
+    return shared;
+}
+
+const kbve::DisplayPreferences& SharedPreferences::get() {
+    if (!loaded_) {
+        if (!fileChosen_) {
+            file_ = defaultPreferencesFile();
+            fileChosen_ = true;
+        }
+        prefs_ = kbve::DisplayPreferences{};
+        if (!file_.empty()) kbve::preferences::load(file_, prefs_);  // absent ou illisible : les valeurs par défaut
+        loaded_ = true;
+    }
+    return prefs_;
+}
+
+void SharedPreferences::set(const kbve::DisplayPreferences& prefs) {
+    get();
+    if (prefs == prefs_) return;
+    prefs_ = prefs;
+    ++generation_;
+    if (!file_.empty()) kbve::preferences::save(file_, prefs_);
+}
+
+void SharedPreferences::setFile(fs::path file) {
+    file_ = std::move(file);
+    fileChosen_ = true;
+    loaded_ = false;
+    ++generation_;
+}
+
 fs::path pathOf(const std::string& utf8) { return fs::u8path(utf8); }
 std::string utf8Of(const fs::path& path) { return path.u8string(); }
 

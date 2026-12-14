@@ -5,6 +5,8 @@
 
 #include "Measures.h"
 #include "State.h"
+#include "kbve/EditHistory.h"
+#include "kbve/Parameters.h"
 #include "pluginterfaces/vst/ivstdataexchange.h"
 #include "public.sdk/source/vst/utility/dataexchange.h"
 #include "public.sdk/source/vst/vsteditcontroller.h"
@@ -63,10 +65,14 @@ public:
     const std::filesystem::path& presetsFolder() const noexcept { return presetsFolder_; }
     void setPresetsFolder(std::filesystem::path folder) { presetsFolder_ = std::move(folder); }
 
-    /// Ce que la fenêtre retrouve quand on la rouvre (le temps de vie du plugin) : module ouvert, mode avancé.
+    /// Ce que la fenêtre retrouve quand on la rouvre (le temps de vie du plugin) : module ouvert, mode avancé, historique
+    /// annuler / rétablir et emplacements A et B. Un état relu par l'hôte (projet ouvert) oublie l'historique et les
+    /// emplacements.
     struct WindowState {
         int module = 3;  ///< Ring Modulator, le module étalon
         bool advanced = false;
+        kbve::EditHistory<EditSnapshot, SameEdit> history;
+        kbve::ABSlots<EditSnapshot> slots;
     } window;
 
     DEFINE_INTERFACES

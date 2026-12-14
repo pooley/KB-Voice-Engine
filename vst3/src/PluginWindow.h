@@ -4,11 +4,13 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "State.h"
 #include "kbve/Modules.h"
+#include "kbve/Preferences.h"
 #include "kbve/PresetLibrary.h"
 #include "kbve/ParameterValues.h"
 #include "kbve/Telemetry.h"
@@ -21,6 +23,7 @@
 #include "kbve/viz/ResponseScreen.h"
 #include "kbve/viz/RingScope.h"
 #include "kbve/viz/ShadowChain.h"
+#include "kbve/viz/Sheet.h"
 #include "kbve/viz/ShapeScreen.h"
 #include "kbve/viz/TailScreen.h"
 
@@ -31,8 +34,13 @@ class Controller;
 /// La fenêtre du plugin, celle de la maquette validée (jalon 4, lot 4), dessinée par le kit (kbve/viz).
 ///
 /// - Barre du haut : bibliothèque, logo, preset précédent et suivant autour de l'afficheur (famille, nom, retouches),
-///   enregistrer, rétablir le preset ; annuler, rétablir, A/B, paramètres. Annuler et rétablir, A/B et paramètres
-///   arrivent avec le jalon 5 : leurs touches sont là, grisées.
+///   enregistrer, rétablir le preset ; annuler, rétablir, A/B, paramètres.
+/// - Historique : chaque geste terminé dans la fenêtre (un potard lâché, un preset chargé, « Rétablir »…) est gardé
+///   avec son libellé (« Porteuse 70 Hz → 120 Hz ») ; Annuler et Rétablir (touches, Ctrl+Z, Ctrl+Y) le défont et le
+///   refont, en un geste pour l'hôte. A/B : deux emplacements, la première fois B reçoit une copie de A ; « A → B »
+///   copie l'emplacement affiché dans l'autre. L'historique et les emplacements vivent dans le contrôleur.
+/// - Fiche des paramètres (touche engrenage, touche ?) : thème du panneau du module, bulles d'aide au survol (mémorisés
+///   sur l'ordinateur, pour toutes les fenêtres du plugin), raccourcis clavier.
 /// - Bibliothèque : un tiroir sombre sur toute la hauteur, à gauche (il glisse en 0,22 s ; Échap ou un clic à côté le
 ///   referme). Recherche, onglets Usine et Mes presets, liste par famille (le preset chargé a son voyant), puis les
 ///   actions : enregistrer (un preset d'usine ne s'écrase jamais : il devient un preset personnel, nommé), dupliquer,
@@ -81,8 +89,31 @@ public:
 
     /// Panneau du module sur le thème clair (par défaut) ou sombre.
     void setLight(bool light);
-    /// Clavier : d'abord aux commandes ; Échap referme ensuite le tiroir de la bibliothèque. Vrai si la touche est prise.
+    /// Clavier : une saisie ouverte d'abord ; puis Ctrl+Z (annuler), Ctrl+Y ou Ctrl+Maj+Z (rétablir), ? (la fiche des
+    /// paramètres) ; puis les commandes ; Échap referme enfin la fiche ou le tiroir. Vrai si la touche est prise.
     bool key(const kbve::viz::KeyEvent& e);
+
+    /// Un réglage (son numéro pour l'hôte, valeur normalisée) changé depuis la fenêtre, comme un potard lâché : un geste
+    /// pour l'hôte et pour l'historique.
+    void edit(unsigned id, double normalized);
+
+    // Historique et A/B.
+    /// Annuler et Rétablir : le dernier geste de la fenêtre, défait ou refait en un geste pour l'hôte.
+    void undo();
+    void redo();
+    /// A/B : l'emplacement affiché (0 : A, 1 : B). En changer garde l'état affiché dans l'emplacement quitté ; la
+    /// première fois, B reçoit une copie de A.
+    void showSlot(int slot);
+    int slot() const;
+    /// « A → B » : copie l'état affiché dans l'autre emplacement.
+    void copyToOtherSlot();
+
+    // Fiche des paramètres.
+    void openSettings(bool open);
+    bool settingsOpen() const { return sheetOpen_; }
+    /// Préférences d'affichage (thème du module, bulles au survol) : mémorisées sur l'ordinateur, communes à toutes les
+    /// fenêtres du plugin.
+    void setPreferences(const kbve::DisplayPreferences& prefs);
 
     // Bibliothèque.
     /// Ouvre ou referme le tiroir (`instant` : sans glisser, pour une image).
@@ -148,7 +179,6 @@ private:
     void begin(unsigned id);
     void perform(unsigned id, double normalized);
     void end(unsigned id);
-    void edit(unsigned id, double normalized);
     void stepPreset(int direction);
     void select(int module);
     void setModuleOn(int module, bool on);
@@ -157,6 +187,19 @@ private:
     /// Donne aux réglages (ceux d'un module, nullptr : tous) les valeurs de `target` : un seul geste pour l'hôte, notes
     /// permises comprises.
     void applyValues(const kbve::EngineParams& target, const kbve::ModuleInfo* module);
+    /// Un geste de la fenêtre commence ou finit (ils s'emboîtent : seul le plus extérieur compte). À la fin, l'historique
+    /// garde l'état d'avant et celui d'après, avec `label` (celui du geste le plus extérieur qui en donne un), sinon un
+    /// libellé tiré de ce qui a changé.
+    void beginGesture(std::string label = {});
+    void endGesture();
+    EditSnapshot snapshot() const;
+    /// Rend un état (annuler, rétablir, A/B) en un geste pour l'hôte, sans l'ajouter à l'historique.
+    void applySnapshot(const EditSnapshot& s);
+    std::string describe(const EditSnapshot& before, const EditSnapshot& after) const;
+    std::string presetNameOf(const EditSnapshot& s) const;
+    void syncHistory();
+    void applyPreferences();
+    void layoutSheet(kbve::viz::Canvas& c, float width, float height);
 
     // Bibliothèque.
     enum class Naming { None, Save, Duplicate, Rename };
@@ -237,6 +280,24 @@ private:
 
     // Barre du haut.
     kbve::viz::Keycap library_, previous_, next_, save_, revert_, undo_, redo_, slotA_, slotB_, copy_, settings_;
+    // Historique (dans le contrôleur) : le geste en cours.
+    int gestureDepth_ = 0;
+    std::optional<EditSnapshot> gestureBefore_;
+    std::string gestureLabel_;
+    bool replaying_ = false;   ///< un état rendu (annuler, rétablir, A/B) : pas d'historique
+    double copiedAge_ = -1.0;  ///< depuis « A → B » (la touche dit « Copié » 0,9 s) ; -1 : au repos
+    // Fiche des paramètres (posée sur tout le reste).
+    std::unique_ptr<kbve::viz::SettingsSheet> sheet_;
+    kbve::viz::Keycap sheetClose_;
+    std::unique_ptr<kbve::viz::Selector> theme_;
+    kbve::viz::Switch tips_{24.0f};
+    bool sheetOpen_ = false;
+    unsigned prefsGeneration_ = 0;
+    kbve::DisplayPreferences prefs_;
+    // Textes de l'historique.
+    std::string undoTitle_, redoTitle_, undoNone_, redoNone_, slotBHelp_, copyLabel_, copyBack_, copyDone_, copyHelp_;
+    std::string historyPreset_, historyRevert_, historyRevertModule_, historyOn_, historyOff_, historyChange_, historySet_, historyNotes_,
+        historyMany_, historyQuick_, savedPattern_;
     kbve::viz::Display display_;
     // Baie.
     kbve::viz::Meter in_, out_;

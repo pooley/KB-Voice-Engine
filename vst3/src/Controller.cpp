@@ -98,6 +98,8 @@ tresult PLUGIN_API Controller::setState(IBStream* stream) {
     ControllerState s;
     if (!readStream(stream, text) || !readControllerState(text, s)) return kResultFalse;
     user_ = s;
+    window.history.clear();
+    window.slots.reset();
     return kResultOk;
 }
 
@@ -143,6 +145,8 @@ tresult PLUGIN_API Controller::setComponentState(IBStream* stream) {
     PluginState s;
     if (!readStream(stream, text) || !readState(text, s)) return kResultFalse;
     model_ = s;  // notes permises comprises (elles ne sont pas un réglage de l'hôte)
+    window.history.clear();  // un autre état : l'historique et les emplacements A et B n'y correspondent plus
+    window.slots.reset();
     EditControllerEx1::setParamNormalized(kProgramId, presetNormalized(s.program));
     EditControllerEx1::setParamNormalized(kBypassId, s.bypass ? 1.0 : 0.0);
     EditControllerEx1::setParamNormalized(kbve::kQuickIntensity.number,

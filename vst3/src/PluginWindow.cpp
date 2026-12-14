@@ -360,8 +360,7 @@ PluginWindow::PluginWindow(Controller& controller)
     const Texts& texts = Texts::instance();
     const auto get = [&texts](const char* key, const char* fallback) { return texts.get(key, fallback); };
 
-    // Barre du haut. Les touches de la suite du jalon 5 sont là, grisées.
-    const std::string later = get("Ui.Later", "Not available yet in this version.");
+    // Barre du haut.
     library_.setIcon(&v::glyph(v::Glyph::Library));
     previous_.setIcon(&v::glyph(v::Glyph::Previous));
     next_.setIcon(&v::glyph(v::Glyph::Next));
@@ -372,14 +371,36 @@ PluginWindow::PluginWindow(Controller& controller)
     settings_.setIcon(&v::glyph(v::Glyph::Settings));
     slotA_.setText("A");
     slotB_.setText("B");
-    copy_.setText("A \xE2\x86\x92 B");
-    const std::pair<v::Keycap*, const char*> deferred[] = {
-        {&undo_, "Ui.Undo"}, {&redo_, "Ui.Redo"}, {&slotA_, "Ui.SlotA"}, {&slotB_, "Ui.SlotB"}, {&copy_, "Ui.CopyAB"}, {&settings_, "Ui.Settings"},
-    };
-    for (const auto& [key, text] : deferred) {
-        key->setEnabled(false);
-        key->setTip({get(text, text), later, {}});
-    }
+    copyLabel_ = "A \xE2\x86\x92 B";
+    copyBack_ = "B \xE2\x86\x92 A";
+    copy_.setText(copyLabel_);
+    // Historique et A/B : l'état des touches et leurs bulles suivent l'historique (syncHistory).
+    undoTitle_ = get("Ui.Undo", "Undo");
+    redoTitle_ = get("Ui.Redo", "Redo");
+    undoNone_ = get("Ui.Undo.None", "Nothing to undo");
+    redoNone_ = get("Ui.Redo.None", "Nothing to redo");
+    undo_.onPress = [this] { undo(); };
+    redo_.onPress = [this] { redo(); };
+    slotA_.setTip({get("Ui.SlotA", "Setting A"), "", {}});
+    slotB_.setTip({get("Ui.SlotB", "Setting B"), get("Ui.SlotB.Help", "The first time, a copy of A"), {}});
+    slotA_.onPress = [this] { showSlot(0); };
+    slotB_.onPress = [this] { showSlot(1); };
+    copyDone_ = get("Ui.CopyAB.Done", "Copied");
+    copy_.setTip({get("Ui.CopyAB", "Copies the shown setting to the other slot"), "", {}});
+    copy_.onPress = [this] { copyToOtherSlot(); };
+    settings_.setTip({get("Ui.Settings", "Settings and keyboard shortcuts"), "", {"?"}});
+    settings_.onPress = [this] { openSettings(!sheetOpen_); };
+    historyPreset_ = get("Ui.History.Preset", "Preset: %s \xE2\x86\x92 %s");
+    historyRevert_ = get("Ui.History.Revert", "Preset values restored");
+    historyRevertModule_ = get("Ui.History.RevertModule", "%s: preset values");
+    historyOn_ = get("Ui.History.On", "%s on");
+    historyOff_ = get("Ui.History.Off", "%s off");
+    historyChange_ = get("Ui.History.Change", "%s %s \xE2\x86\x92 %s");
+    historySet_ = get("Ui.History.Set", "%s: %s");
+    historyNotes_ = get("Ui.History.Notes", "Allowed notes: %s");
+    historyMany_ = get("Ui.History.Many", "%s settings");
+    historyQuick_ = get("Ui.History.Quick", "%s (quick setting)");
+    savedPattern_ = get("Ui.Toast.Saved", "Saved: %s");
     previous_.setTip({get("Ui.PreviousPreset", "Previous preset"), "", {}});
     next_.setTip({get("Ui.NextPreset", "Next preset"), "", {}});
     previous_.onPress = [this] { stepPreset(-1); };
@@ -456,6 +477,41 @@ PluginWindow::PluginWindow(Controller& controller)
     delete_.setFace(v::Keycap::Face::Danger);
     delete_.onPress = [this] { pressDelete(); };
     setDrawerVisible(false);
+
+    // Fiche des paramètres : thème du module, bulles au survol, raccourcis clavier.
+    {
+        auto sheet = std::make_unique<v::SettingsSheet>();
+        sheet->onDismiss = [this] { openSettings(false); };
+        v::SettingsSheet::Content content;
+        content.title = get("Ui.Settings.Title", "Settings");
+        content.theme = get("Ui.Settings.Theme", "Module theme");
+        content.themeNote = get("Ui.Settings.Theme.Note", "Only the module panel changes.");
+        content.tips = get("Ui.Settings.Tips", "Tooltips on hover");
+        content.tipsNote = get("Ui.Settings.Tips.Note", "");
+        content.shortcutsTitle = upper(get("Ui.Settings.Shortcuts", "Keyboard shortcuts"));
+        content.shortcutsNote = get("Ui.Settings.Shortcuts.Note", "");
+        for (const char* key : {"Undo", "Redo", "Close", "Sheet", "Focus", "Fine", "Steps"}) {
+            const std::string base = std::string("Ui.Shortcut.") + key;
+            content.shortcuts.push_back({texts.get(base, key), texts.get(base + ".Keys", "")});
+        }
+        sheet->setContent(std::move(content));
+        sheet_ = std::move(sheet);
+    }
+    sheetClose_.setIcon(&v::glyph(v::Glyph::Close));
+    sheetClose_.setTip({get("Ui.Settings.Close", "Close"), "", {}});
+    sheetClose_.onPress = [this] { openSettings(false); };
+    theme_ = std::make_unique<v::Selector>(std::vector<std::string>{get("Ui.Settings.Light", "Light"), get("Ui.Settings.Dark", "Dark")});
+    theme_->onSelect = [this](int index) {
+        kbve::DisplayPreferences p = prefs_;
+        p.moduleTheme = index == 1 ? kbve::DisplayPreferences::Theme::Dark : kbve::DisplayPreferences::Theme::Light;
+        setPreferences(p);
+    };
+    tips_.onToggle = [this](bool on) {
+        kbve::DisplayPreferences p = prefs_;
+        p.tooltips = on;
+        setPreferences(p);
+    };
+    for (v::Control* c : std::initializer_list<v::Control*>{sheet_.get(), &sheetClose_, theme_.get(), &tips_}) c->setVisible(false);
 
     // Baie : vu-mètres, réglages rapides, chaîne.
     in_.clipOffTip = {"IN", get("Meter.Clip.In", "No clipping at the input"), {}};
@@ -632,7 +688,11 @@ PluginWindow::PluginWindow(Controller& controller)
     values_ = controller_.model().values;
     reference_ = values_;
     rebuild();
-    setLight(true);
+    // Préférences d'affichage de l'ordinateur : thème du module, bulles au survol.
+    prefs_ = SharedPreferences::instance().get();
+    prefsGeneration_ = SharedPreferences::instance().generation();
+    applyPreferences();
+    syncHistory();
 }
 
 PluginWindow::~PluginWindow() { surface_.clear(); }
@@ -825,13 +885,19 @@ std::vector<std::string> PluginWindow::dynamicsMetrics() const {
 
 // --- Gestes ------------------------------------------------------------------------------------------------------------
 
-void PluginWindow::begin(unsigned id) { controller_.beginEdit(id); }
+void PluginWindow::begin(unsigned id) {
+    beginGesture();
+    controller_.beginEdit(id);
+}
 void PluginWindow::perform(unsigned id, double normalized) {
     // Le modèle du contrôleur d'abord (l'interface le relit), puis l'hôte, qui l'envoie au traitement et l'enregistre.
     controller_.setParamNormalized(id, normalized);
     controller_.performEdit(id, normalized);
 }
-void PluginWindow::end(unsigned id) { controller_.endEdit(id); }
+void PluginWindow::end(unsigned id) {
+    controller_.endEdit(id);
+    endGesture();
+}
 void PluginWindow::edit(unsigned id, double normalized) {
     begin(id);
     perform(id, normalized);
@@ -859,10 +925,17 @@ void PluginWindow::setModuleOn(int module, bool on) {
     const kbve::Parameter* p = nullptr;
     const std::string id = std::string(kbve::kModules[module].id) + ".enabled";
     p = kbve::findParameter(id.c_str());
-    if (p != nullptr) edit(p->number, on ? 1.0 : 0.0);
+    if (p == nullptr) return;
+    beginGesture(fill(on ? historyOn_ : historyOff_, kbve::kModules[module].name));
+    edit(p->number, on ? 1.0 : 0.0);
+    endGesture();
 }
 
-void PluginWindow::restore(const kbve::ModuleInfo* module) { applyValues(reference_, module); }
+void PluginWindow::restore(const kbve::ModuleInfo* module) {
+    beginGesture(module != nullptr ? fill(historyRevertModule_, module->name) : historyRevert_);
+    applyValues(reference_, module);
+    endGesture();
+}
 
 void PluginWindow::applyValues(const kbve::EngineParams& target, const kbve::ModuleInfo* module) {
     // Un seul geste pour l'hôte : toutes les éditions commencent, prennent leur valeur, puis finissent.
@@ -870,6 +943,7 @@ void PluginWindow::applyValues(const kbve::EngineParams& target, const kbve::Mod
     std::vector<const kbve::Parameter*> changed;
     for (const kbve::Parameter& p : kbve::parameters())
         if ((module == nullptr || kbve::moduleInfoOf(p.id) == module) && p.get(now) != p.get(target)) changed.push_back(&p);
+    beginGesture();  // les notes permises aussi, qui ne sont pas un réglage de l'hôte
     for (const kbve::Parameter* p : changed)
         if (kbve::isAutomatable(*p)) begin(p->number);
     for (const kbve::Parameter* p : changed) {
@@ -878,6 +952,7 @@ void PluginWindow::applyValues(const kbve::EngineParams& target, const kbve::Mod
     }
     for (const kbve::Parameter* p : changed)
         if (kbve::isAutomatable(*p)) end(p->number);
+    endGesture();
 }
 
 // --- Contenu -----------------------------------------------------------------------------------------------------------
@@ -957,7 +1032,7 @@ void PluginWindow::rebuild() {
     for (auto& q : quick_) lasting.push_back(&q->slider);
     for (v::Tile& tile : tiles_) lasting.push_back(&tile);
     for (v::Control* c : std::initializer_list<v::Control*>{&search_, tabs_.get(), &list_, &saveAs_, &name_, &nameOk_, &duplicate_, &rename_, &export_,
-                                                            &import_, &delete_})
+                                                            &import_, &delete_, &sheetClose_, theme_.get(), &tips_})
         lasting.push_back(c);
     for (v::Control* c : lasting)
         if (surface_.hasFocus(*c)) keep = c;
@@ -985,7 +1060,10 @@ void PluginWindow::rebuild() {
     for (v::Control* c : std::initializer_list<v::Control*>{drawerBack_.get(), &search_, tabs_.get(), &list_, &listScroll_, &saveAs_, &name_,
                                                             &nameOk_, &duplicate_, &rename_, &export_, &import_, &delete_})
         surface_.add(*c);
-    if (lib_.open) surface_.setModal(drawerBack_.get());
+    // La fiche des paramètres, sur le tiroir.
+    for (v::Control* c : std::initializer_list<v::Control*>{sheet_.get(), &sheetClose_, theme_.get(), &tips_}) surface_.add(*c);
+    if (sheetOpen_) surface_.setModal(sheet_.get());
+    else if (lib_.open) surface_.setModal(drawerBack_.get());
     if (keep != nullptr) surface_.focus(*keep, shown);
 
     if (builtModule_ != controller_.window.module) scope_.prepare(shadow_.sampleRate());  // un écran ouvert repart en fondu
@@ -1065,7 +1143,11 @@ PluginWindow::Item& PluginWindow::addItem(const kbve::Parameter& p, int card, v:
         std::array<std::string, 12> names;
         for (int n = 0; n < 12; ++n) names[static_cast<std::size_t>(n)] = texts.get("Note." + std::to_string(n), std::to_string(n).c_str());
         item->notes = std::make_unique<v::NotePicker>(names);
-        item->notes->onToggle = [this](int note) { controller_.setAllowedNotes(static_cast<int>(values_.pitch.correction.allowedNotes ^ (1u << note))); };
+        item->notes->onToggle = [this](int note) {
+            beginGesture();
+            controller_.setAllowedNotes(static_cast<int>(values_.pitch.correction.allowedNotes ^ (1u << note)));
+            endGesture();
+        };
     } else if (p.kind == kbve::Parameter::Kind::Toggle) {
         item->toggle = std::make_unique<v::Switch>(kSwitchHeight);
         item->toggle->onToggle = [this, number](bool on) { edit(number, on ? 1.0 : 0.0); };
@@ -1175,6 +1257,12 @@ void PluginWindow::sync(const PluginState& model, const kbve::EngineParams& refe
     revert_.setEnabled(total > 0);
     revert_.setTip({total > 0 ? texts.get("Ui.Revert", "Revert: all the preset's values") : texts.get("Ui.RevertNothing", "Nothing to revert"), "", {}});
     syncLibrary(total);
+    syncHistory();
+    if (SharedPreferences::instance().generation() != prefsGeneration_) {  // changées dans une autre fenêtre du plugin
+        prefs_ = SharedPreferences::instance().get();
+        prefsGeneration_ = SharedPreferences::instance().generation();
+        applyPreferences();
+    }
 
     // Chaîne : état, choix, retouches de chaque module ; la bulle dit ce qu'il fait et ce qui a changé.
     for (int k = 0; k < kbve::kModuleCount; ++k) {
@@ -1364,6 +1452,15 @@ bool PluginWindow::animate(double seconds) {
         }
         moved = true;
     }
+    // « Copié » sur la touche A → B, 0,9 s.
+    if (copiedAge_ >= 0.0) {
+        copiedAge_ += seconds;
+        if (copiedAge_ >= 0.9) {
+            copiedAge_ = -1.0;
+            syncHistory();
+            moved = true;
+        }
+    }
     // Le message bref : il apparaît, reste 2,4 s, s'efface ; rien n'est redessiné entre deux.
     if (toastAge_ >= 0.0) {
         toastAge_ += seconds;
@@ -1376,7 +1473,7 @@ bool PluginWindow::animate(double seconds) {
 
 bool PluginWindow::wheel(const v::WheelEvent& e) {
     if (surface_.wheel(e)) return true;
-    if (lib_.open) return true;  // tiroir ouvert : rien ne défile dessous
+    if (lib_.open || sheetOpen_) return true;  // tiroir ou fiche ouverts : rien ne défile dessous
     if (!lay_.viewport.contains(e.at) || scroll_.maxOffset() <= 0.0f) return false;
     const float offset = std::clamp(scrollOffset_ - 48.0f * e.steps, 0.0f, scroll_.maxOffset());
     if (offset == scrollOffset_) return true;
@@ -1397,6 +1494,7 @@ void PluginWindow::layout(v::Canvas& c, float width, float height) {
     lay_.footY = height - kFootHeight;
     layoutEditor(c, width, rackBottom, lay_.footY);
     layoutLibrary(c, height);
+    layoutSheet(c, width, height);
 }
 
 void PluginWindow::layoutTopBar(v::Canvas& c, float width) {
@@ -1413,7 +1511,12 @@ void PluginWindow::layoutTopBar(v::Canvas& c, float width) {
     lay_.wordX = monogramRight + 12.0f;
     const float brandRight = lay_.word ? lay_.wordX + spacedWidth(c, word_, v::TextStyle::Body, 3.12f) : monogramRight;
 
-    const float slotW[3] = {slotA_.preferredWidth(c), slotB_.preferredWidth(c), copy_.preferredWidth(c)};
+    // La touche de copie garde la largeur de son plus long texte (« A → B », « B → A », « Copié ») : rien ne bouge
+    // quand il change.
+    float copyText = 0.0f;
+    for (const std::string* t : {&copyLabel_, &copyBack_, &copyDone_}) copyText = std::max(copyText, c.textWidth(t->c_str(), v::TextStyle::Value));
+    const float copyW = copy_.preferredWidth(c) + std::ceil(copyText) - std::ceil(c.textWidth(copy_.text().c_str(), v::TextStyle::Value));
+    const float slotW[3] = {slotA_.preferredWidth(c), slotB_.preferredWidth(c), copyW};
     const auto toolsWidth = [&slotW](bool separators, bool copy) {
         float w = 34.0f + 6.0f + 34.0f + 6.0f + slotW[0] + 4.0f + slotW[1] + 6.0f + 34.0f;
         if (copy) w += 4.0f + slotW[2];
@@ -1816,8 +1919,9 @@ void PluginWindow::draw(v::Canvas& c, float width, float height, float scale) {
 
     surface_.drawControls(c, scale, nullptr, drawerBack_.get());
     drawFades(c, scale);
-    surface_.drawControls(c, scale, drawerBack_.get(), nullptr);  // le tiroir, sur tout le reste
+    surface_.drawControls(c, scale, drawerBack_.get(), sheet_.get());  // le tiroir, sur tout le reste
     drawToast(c, width, height, scale);
+    surface_.drawControls(c, scale, sheet_.get(), nullptr);  // la fiche des paramètres, sur le tiroir
     surface_.drawOverlays(c, width, height, scale);
 }
 
@@ -2206,10 +2310,40 @@ std::string say(const char* key, const char* fallback) { return Texts::instance(
 }  // namespace
 
 bool PluginWindow::key(const v::KeyEvent& e) {
-    if (surface_.key(e)) return true;  // une saisie ouverte prend Échap avant le tiroir
-    if (e.key == v::Key::Escape && lib_.open) {
-        openLibrary(false);
-        return true;
+    if (surface_.editing()) return surface_.key(e);  // une saisie ouverte prend tout, Échap compris
+    if (e.key == v::Key::Character) {
+        // Les raccourcis de la fenêtre, les seuls (les autres restent au logiciel audio) : Ctrl+Z, Ctrl+Y, Ctrl+Maj+Z, ?.
+        char32_t ch = e.character;
+        if (ch >= U'A' && ch <= U'Z') ch = ch - U'A' + U'a';
+        if (ch == 0x1A) ch = U'z';  // Ctrl+Z, Ctrl+Y rendus en caractères de contrôle
+        if (ch == 0x19) ch = U'y';
+        if (e.modifiers.control && !e.modifiers.alt) {
+            if (ch == U'z' && !e.modifiers.shift) {
+                undo();
+                return true;
+            }
+            if (ch == U'y' || (ch == U'z' && e.modifiers.shift)) {
+                redo();
+                return true;
+            }
+            return false;
+        }
+        if (ch == U'?') {
+            openSettings(true);
+            return true;
+        }
+        return false;  // hors saisie, les autres caractères restent au logiciel audio
+    }
+    if (surface_.key(e)) return true;
+    if (e.key == v::Key::Escape) {  // la fiche d'abord, puis le tiroir
+        if (sheetOpen_) {
+            openSettings(false);
+            return true;
+        }
+        if (lib_.open) {
+            openLibrary(false);
+            return true;
+        }
     }
     return false;
 }
@@ -2340,14 +2474,17 @@ void PluginWindow::syncLibrary(int retouches) {
 void PluginWindow::loadFactoryPreset(int index) {
     index = std::clamp(index, 0, presetCount() - 1);
     lib_.armed = false;
+    const kbve::presets::FactoryPreset& f = kbve::presets::factoryPresets()[static_cast<std::size_t>(index)];
+    beginGesture(fill(historyPreset_, currentName(), Texts::instance().get(std::string("Preset.Name.") + f.id, f.name)));
     if (index != controller_.model().program) {
         edit(kProgramId, presetNormalized(index));  // le contrôleur oublie le preset personnel
-        return;
+    } else {
+        // Le même programme (un preset d'usine retouché, ou quitté pour un preset personnel) : l'hôte pourrait taire un
+        // programme qui ne change pas ; ses valeurs passent réglage par réglage.
+        controller_.clearUserPreset();
+        applyValues(f.make(), nullptr);
     }
-    // Le même programme (un preset d'usine retouché, ou quitté pour un preset personnel) : l'hôte pourrait taire un
-    // programme qui ne change pas ; ses valeurs passent réglage par réglage.
-    controller_.clearUserPreset();
-    applyValues(kbve::presets::factoryPresets()[static_cast<std::size_t>(index)].make(), nullptr);
+    endGesture();
     ++revision_;
 }
 
@@ -2355,9 +2492,11 @@ bool PluginWindow::loadUserPreset(const std::string& name) {
     readUsers();
     for (const kbve::PresetLibrary::Entry& e : lib_.users) {
         if (!sameName(e.name, name)) continue;
+        beginGesture(fill(historyPreset_, currentName(), e.name));
         applyValues(e.params, nullptr);
         // La référence : les valeurs telles que l'hôte les a prises (une valeur hors des pas d'un réglage y est ramenée).
         controller_.setUserPreset(e.name, controller_.model().values);
+        endGesture();
         lib_.armed = false;
         ++revision_;
         return true;
@@ -2373,7 +2512,9 @@ void PluginWindow::saveCurrent() {
         toast(fill(say("Ui.Toast.SaveFailed", "Could not save %s"), name));
         return;
     }
+    beginGesture(fill(savedPattern_, name));
     controller_.setUserPreset(name, values);
+    endGesture();
     readUsers();
     toast(fill(say("Ui.Toast.Saved", "Saved: %s"), name));
 }
@@ -2438,6 +2579,9 @@ void PluginWindow::confirmName() {
                 return;
             }
             controller_.setUserPreset(to, controller_.reference());
+            // L'historique et les emplacements A et B parlaient de l'ancien nom.
+            controller_.window.history.clear();
+            controller_.window.slots.reset();
             toast(fill(say("Ui.Toast.Renamed", "Renamed: %s"), to));
         }
     } else {
@@ -2448,7 +2592,9 @@ void PluginWindow::confirmName() {
             toast(fill(say("Ui.Toast.SaveFailed", "Could not save %s"), to));
             return;
         }
+        beginGesture(fill(savedPattern_, to));
         controller_.setUserPreset(to, values);
+        endGesture();
         showTab(1);
         toast(fill(say("Ui.Toast.Saved", "Saved: %s"), to));
     }
@@ -2471,6 +2617,8 @@ void PluginWindow::pressDelete() {
     }
     readUsers();
     loadFactoryPreset(std::max(0, presetIndexOf("klubbot_original")));  // le preset des filtres neufs
+    controller_.window.history.clear();  // comme la maquette : l'historique parlait du preset supprimé
+    controller_.window.slots.reset();
     toast(fill(say("Ui.Toast.Deleted", "Deleted: %s"), name));
 }
 
@@ -2610,6 +2758,188 @@ void PluginWindow::drawToast(v::Canvas& c, float width, float height, float scal
     }
     toastArt_.draw(c);
     c.text(x + 28.0f, y + 0.5f * h, text.c_str(), ink(m::kChromeText, a), v::Align::Left, v::TextStyle::Value);
+}
+
+
+// --- Historique et A/B -------------------------------------------------------------------------------------------------
+
+namespace {
+double quickOf(const kbve::QuickSettings& q, const kbve::QuickRange& r) {
+    return r.number == kbve::kQuickIntensity.number ? q.intensity : r.number == kbve::kQuickPitch.number ? q.pitch : q.volume;
+}
+constexpr const kbve::QuickRange* kQuickRanges[] = {&kbve::kQuickIntensity, &kbve::kQuickPitch, &kbve::kQuickVolume};
+}  // namespace
+
+EditSnapshot PluginWindow::snapshot() const {
+    const PluginState& m = controller_.model();
+    EditSnapshot s;
+    s.values = m.values;
+    s.quick = m.quick;
+    s.program = m.program;
+    s.userPreset = controller_.userPreset();
+    if (!s.userPreset.empty()) s.userReference = controller_.reference();
+    return s;
+}
+
+void PluginWindow::beginGesture(std::string label) {
+    if (replaying_) return;
+    if (gestureDepth_++ == 0) {
+        gestureBefore_ = snapshot();
+        gestureLabel_ = std::move(label);
+    } else if (gestureLabel_.empty()) {
+        gestureLabel_ = std::move(label);
+    }
+}
+
+void PluginWindow::endGesture() {
+    if (replaying_ || gestureDepth_ == 0 || --gestureDepth_ > 0) return;
+    EditSnapshot after = snapshot();
+    std::string label = gestureLabel_.empty() ? describe(*gestureBefore_, after) : gestureLabel_;
+    controller_.window.history.commit(std::move(label), std::move(*gestureBefore_), std::move(after));  // sans effet : oublié
+    gestureBefore_.reset();
+    gestureLabel_.clear();
+    syncHistory();
+}
+
+std::string PluginWindow::presetNameOf(const EditSnapshot& s) const {
+    if (!s.userPreset.empty()) return s.userPreset;
+    const auto& list = kbve::presets::factoryPresets();
+    const kbve::presets::FactoryPreset& f = list[static_cast<std::size_t>(std::clamp(s.program, 0, static_cast<int>(list.size()) - 1))];
+    return Texts::instance().get(std::string("Preset.Name.") + f.id, f.name);
+}
+
+std::string PluginWindow::describe(const EditSnapshot& before, const EditSnapshot& after) const {
+    // Un autre preset ; sinon le seul réglage qui a changé (« Porteuse 70 Hz → 120 Hz ») ; sinon combien ont changé.
+    if (before.program != after.program || before.userPreset != after.userPreset)
+        return fill(historyPreset_, presetNameOf(before), presetNameOf(after));
+    std::vector<const kbve::Parameter*> changed;
+    for (const kbve::Parameter& p : kbve::parameters())
+        if (p.get(before.values) != p.get(after.values)) changed.push_back(&p);
+    const kbve::QuickRange* quick = nullptr;
+    int quickChanged = 0;
+    for (const kbve::QuickRange* r : kQuickRanges)
+        if (quickOf(before.quick, *r) != quickOf(after.quick, *r)) {
+            quick = r;
+            ++quickChanged;
+        }
+    const std::size_t total = changed.size() + static_cast<std::size_t>(quickChanged);
+    if (total == 0) return fill(savedPattern_, presetNameOf(after));  // seule la référence a changé : un enregistrement
+    if (total > 1) return fill(historyMany_, std::to_string(total));
+    if (quick != nullptr)
+        return fill(historyQuick_, fill(historyChange_, Texts::instance().get(quickKey(*quick), quick->id),
+                                        kbve::formatQuickValue(*quick, quickOf(before.quick, *quick), language_),
+                                        kbve::formatQuickValue(*quick, quickOf(after.quick, *quick), language_)));
+    const kbve::Parameter& p = *changed.front();
+    const double from = p.get(before.values), to = p.get(after.values);
+    if (const char* module = kbve::moduleNameOfToggle(p.id)) return fill(to >= 0.5 ? historyOn_ : historyOff_, module);
+    if (std::strcmp(p.id, "correction.notes") == 0) {
+        int notes = 0;
+        for (unsigned mask = static_cast<unsigned>(to); mask != 0; mask &= mask - 1) ++notes;
+        return fill(historyNotes_, std::to_string(notes));
+    }
+    if (p.kind == kbve::Parameter::Kind::Toggle) return fill(historySet_, shortLabel(p), format(p, to));
+    return fill(historyChange_, shortLabel(p), format(p, from), format(p, to));
+}
+
+void PluginWindow::applySnapshot(const EditSnapshot& s) {
+    // Le preset d'usine d'abord (il donne ses valeurs à tous les réglages), puis les réglages, les réglages rapides et
+    // le preset personnel : l'état d'avant, rendu à l'hôte, sans rien ajouter à l'historique.
+    replaying_ = true;
+    const int program = std::clamp(s.program, 0, presetCount() - 1);
+    if (program != controller_.model().program) edit(kProgramId, presetNormalized(program));
+    applyValues(s.values, nullptr);
+    for (const kbve::QuickRange* r : kQuickRanges) {
+        const double target = quickOf(s.quick, *r);
+        if (quickOf(controller_.model().quick, *r) != target) edit(r->number, kbve::quickToNormalized(*r, target));
+    }
+    if (s.userPreset.empty()) controller_.clearUserPreset();
+    else controller_.setUserPreset(s.userPreset, s.userReference);
+    replaying_ = false;
+    lib_.armed = false;
+    syncHistory();
+    ++revision_;
+}
+
+void PluginWindow::undo() {
+    if (gestureDepth_ > 0) return;  // pas au milieu d'un geste
+    if (const std::optional<EditSnapshot> s = controller_.window.history.undo()) applySnapshot(*s);
+}
+
+void PluginWindow::redo() {
+    if (gestureDepth_ > 0) return;
+    if (const std::optional<EditSnapshot> s = controller_.window.history.redo()) applySnapshot(*s);
+}
+
+int PluginWindow::slot() const { return controller_.window.slots.current() == kbve::ABSlots<EditSnapshot>::Slot::B ? 1 : 0; }
+
+void PluginWindow::showSlot(int slot) {
+    using Slot = kbve::ABSlots<EditSnapshot>::Slot;
+    const Slot to = slot == 1 ? Slot::B : Slot::A;
+    auto& slots = controller_.window.slots;
+    if (gestureDepth_ > 0 || slots.current() == to) return;
+    copiedAge_ = -1.0;
+    applySnapshot(slots.switchTo(to, snapshot()));
+}
+
+void PluginWindow::copyToOtherSlot() {
+    controller_.window.slots.copyToOther(snapshot());
+    copiedAge_ = 0.0;  // la touche dit « Copié », 0,9 s
+    syncHistory();
+    ++revision_;
+}
+
+void PluginWindow::syncHistory() {
+    const auto& history = controller_.window.history;
+    undo_.setEnabled(history.canUndo());
+    redo_.setEnabled(history.canRedo());
+    undo_.setTip({undoTitle_, history.canUndo() ? history.undoLabel() : undoNone_, {"Ctrl+Z"}});
+    redo_.setTip({redoTitle_, history.canRedo() ? history.redoLabel() : redoNone_, {"Ctrl+Y"}});
+    const bool b = slot() == 1;
+    slotA_.setLatched(!b);
+    slotB_.setLatched(b);
+    copy_.setText(copiedAge_ >= 0.0 ? copyDone_ : (b ? copyBack_ : copyLabel_));
+}
+
+// --- Fiche des paramètres ----------------------------------------------------------------------------------------------
+
+void PluginWindow::openSettings(bool open) {
+    if (open == sheetOpen_) return;
+    const bool keyboard = surface_.showsFocus();
+    sheetOpen_ = open;
+    sheet_->catching = open;
+    for (v::Control* c : std::initializer_list<v::Control*>{sheet_.get(), &sheetClose_, theme_.get(), &tips_}) c->setVisible(open);
+    if (open) {
+        surface_.setModal(sheet_.get());
+        surface_.focus(sheetClose_, keyboard);  // comme la maquette : le focus sur « Fermer »
+    } else {
+        surface_.setModal(lib_.open ? drawerBack_.get() : nullptr);
+        if (keyboard) surface_.focus(settings_, true);
+    }
+    ++revision_;
+}
+
+void PluginWindow::setPreferences(const kbve::DisplayPreferences& prefs) {
+    SharedPreferences::instance().set(prefs);
+    prefs_ = SharedPreferences::instance().get();
+    prefsGeneration_ = SharedPreferences::instance().generation();
+    applyPreferences();
+}
+
+void PluginWindow::applyPreferences() {
+    const bool light = prefs_.moduleTheme == kbve::DisplayPreferences::Theme::Light;
+    setLight(light);  // toutes les commandes du panneau, même au premier appel
+    surface_.setHoverTips(prefs_.tooltips);
+    theme_->setSelected(light ? 0 : 1);
+    tips_.setOn(prefs_.tooltips);
+    ++revision_;
+}
+
+void PluginWindow::layoutSheet(v::Canvas& c, float width, float height) {
+    if (!sheetOpen_) return;
+    const v::SettingsSheet::Places places = sheet_->layout(c, width, height, theme_->preferredWidth(c));
+    sheetClose_.frame = places.close;
+    theme_->frame = places.theme;
+    tips_.frame = places.tips;
 }
 
 }  // namespace kbve::vst3

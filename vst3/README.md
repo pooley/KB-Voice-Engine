@@ -1,8 +1,8 @@
 # Plugin VST3
 
 Le moteur de KB Voice Engine en plugin VST3, pour les logiciels audio (Audacity 4 par exemple). En construction pour
-la version 0.3.0 : sa fenêtre a déjà l'écran de chaque module et la bibliothèque de presets ; annuler et rétablir,
-la comparaison A/B et les paramètres arrivent ensuite.
+la version 0.3.0 : sa fenêtre est complète (l'écran de chaque module, la bibliothèque de presets, annuler et
+rétablir, la comparaison A/B, les paramètres et les raccourcis clavier) ; reste sa publication.
 
 ## Ce que l'hôte voit
 
@@ -31,8 +31,7 @@ C'est celle de la maquette validée (`src/PluginWindow.h`) :
 
 - **barre du haut** : preset précédent et suivant autour de l'afficheur (famille, nom en points allumés, nombre de
   retouches ; sa bulle donne la description du preset et la liste des retouches), « Rétablir le preset », la
-  bibliothèque et Enregistrer (voir plus bas). Annuler et rétablir, la comparaison A/B et les paramètres arrivent
-  ensuite : leurs touches sont là, grisées ;
+  bibliothèque et Enregistrer, Annuler et Rétablir, A, B et A → B, les paramètres (voir plus bas) ;
 - **baie** : vu-mètres d'entrée et de sortie, les trois réglages rapides, les onze modules de la chaîne dans l'ordre
   du traitement (un clic ouvre le module, un clic sur son voyant le coupe ou le rallume ; flèches gauche et droite au
   clavier), et le fil du signal, qui s'éclaire avec le niveau d'entrée ;
@@ -156,6 +155,29 @@ format des exports du filtre OBS, qu'on peut donc importer ici. Un message bref,
 chaque action. Échap ou un clic hors du tiroir le referme ; ce clic ne va pas à la commande qu'il vise (sur la
 maquette, il y passait).
 
+**Annuler et Rétablir** (les deux flèches de la barre du haut, Ctrl+Z et Ctrl+Y ou Ctrl+Maj+Z) : chaque geste
+terminé dans la fenêtre est gardé, 100 au plus : un potard lâché, un module coupé ou rallumé, un preset chargé,
+« Rétablir », un preset enregistré, un réglage rapide. La bulle de chaque touche dit ce qu'elle va défaire ou refaire
+(« Dosage 50 % → 40 % », « Preset : KlubBot Original → Géant »). Défaire ou refaire rend à l'hôte tout ce que le
+geste avait changé : le preset, les réglages, les réglages rapides et le preset personnel chargé. Ce que l'hôte change
+lui-même (automatisation, sa liste de presets) n'entre pas dans l'historique. L'historique et les emplacements A et B
+restent quand on referme puis rouvre la fenêtre ; un projet rouvert les oublie, comme la suppression ou le renommage
+d'un preset personnel (ils pourraient y renvoyer).
+
+**A/B** : deux emplacements pour comparer deux réglages. La première fois qu'on passe à B, il reçoit une copie de A ;
+ensuite, chacun garde ce qu'on y a fait. A → B (B → A quand B est affiché) copie le réglage affiché dans l'autre
+emplacement, et la touche dit « Copié » un instant. Passer de A à B n'entre pas dans l'historique.
+
+**Paramètres** (la touche engrenage, ou la touche « ? ») : une fiche posée sur la fenêtre, comme sur la maquette, avec le
+thème du panneau du module (clair ou sombre : seul ce panneau change), les bulles d'aide au survol (celles qu'on ouvre
+soi-même restent : le « ? » d'un réglage sans effet, les retouches) et la liste des raccourcis clavier. Ces deux choix
+sont mémorisés sur l'ordinateur, pour tous les projets, et toutes les fenêtres du plugin ouvertes les suivent
+(fichier `%APPDATA%\KB Voice Engine\preferences.ini`). Échap, la croix ou un clic hors de la fiche la referme.
+
+Les raccourcis sont le minimum, et n'agissent que si la fenêtre du plugin a le clavier : Ctrl+Z, Ctrl+Y (ou
+Ctrl+Maj+Z), « ? » et Échap. Les autres (Ctrl+S, Ctrl+D…) restent au logiciel audio, qui s'en sert pour le projet ;
+enregistrer, dupliquer, exporter et importer un preset passent par leurs touches.
+
 Les commandes (`viz/include/kbve/viz/Controls.h`) répondent comme sur la maquette :
 
 - **potard** : glisser vers le haut ou le bas (Maj : réglage fin, sans saut), molette, flèches, Page haut et bas,
@@ -198,11 +220,16 @@ démonstration de la maquette passée dans le moteur), `voix=<fichier.wav>` (le 
 plus, canaux mélangés), `ralenti=<secondes>` (l'écran a défilé autant de secondes), et pour la bibliothèque
 `dossier=<dossier>` (ses presets personnels), `bibliotheque` (tiroir ouvert), `onglet=usine` ou `onglet=perso`,
 `perso=<nom>` (un preset personnel chargé), `nommer` (Enregistrer depuis un preset d'usine), `dupliquer`,
-`renommer`, `armer` (Supprimer appuyé une fois) et `toast=<texte>` (un message bref) :
+`renommer`, `armer` (Supprimer appuyé une fois) et `toast=<texte>` (un message bref), et enfin, dans l'ordre donné,
+`geste=<réglage>=<valeur>` (une retouche faite dans la fenêtre, qu'Annuler peut défaire), `parametres` (la fiche des
+paramètres ouverte), `b` (l'emplacement B affiché) et `copie` (A → B vient d'être appuyé). L'outil ne lit ni n'écrit
+les préférences de l'ordinateur : thème clair et bulles au survol, sauf avec `sombre` :
 
 ```
 kbve_vst3_snapshot "build/vst3/VST3/Release/KB Voice Engine.vst3" fenetre.png 1120 780 2 geant module=ringmod avance
 kbve_vst3_snapshot "build/vst3/VST3/Release/KB Voice Engine.vst3" tiroir.png 1120 780 2 geant pitch.shift=-3 nommer
+kbve_vst3_snapshot "build/vst3/VST3/Release/KB Voice Engine.vst3" ab.png 1120 780 2 geant geste=ringmod.mix=0.4 b copie
+kbve_vst3_snapshot "build/vst3/VST3/Release/KB Voice Engine.vst3" fiche.png 1120 780 2 geant parametres
 kbve_vst3_snapshot "build/vst3/VST3/Release/KB Voice Engine.vst3" planche.png planche 2
 kbve_vst3_snapshot "build/vst3/VST3/Release/KB Voice Engine.vst3" commandes.png commandes 2
 ```

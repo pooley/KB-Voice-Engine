@@ -43,6 +43,21 @@ std::string writeControllerState(const ControllerState& state);
 /// alors inchangé.
 bool readControllerState(std::string_view text, ControllerState& state);
 
+/// Ce que la fenêtre rend en annulant un geste ou en passant de A à B : les réglages, les réglages rapides, le preset
+/// d'usine choisi, le preset personnel chargé et sa référence. Pas le contournement, ni ce qui n'est qu'affichage.
+struct EditSnapshot {
+    kbve::EngineParams values = kbve::presets::klubbotOriginal();
+    kbve::QuickSettings quick;
+    int program = 0;
+    std::string userPreset;  ///< vide : aucun preset personnel chargé
+    kbve::EngineParams userReference = kbve::presets::klubbotOriginal();
+};
+/// Même état affiché : mêmes réglages, réglages rapides, preset (et même référence pour un preset personnel).
+bool sameEdit(const EditSnapshot& a, const EditSnapshot& b);
+struct SameEdit {
+    bool operator()(const EditSnapshot& a, const EditSnapshot& b) const { return sameEdit(a, b); }
+};
+
 /// Lit tout un flux de l'hôte (au plus kbve::presetfile::kMaxBytes octets).
 bool readStream(Steinberg::IBStream* stream, std::string& text);
 /// Écrit tout le texte dans un flux de l'hôte.

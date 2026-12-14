@@ -90,6 +90,12 @@ constexpr std::string_view kControllerFormat = "kb-voice-engine.vst3-controller"
 constexpr int kControllerVersion = 1;
 }  // namespace
 
+bool sameEdit(const EditSnapshot& a, const EditSnapshot& b) {
+    return kbve::sameParameters(a.values, b.values) && a.quick.intensity == b.quick.intensity && a.quick.pitch == b.quick.pitch &&
+           a.quick.volume == b.quick.volume && a.program == b.program && a.userPreset == b.userPreset &&
+           (a.userPreset.empty() || kbve::sameParameters(a.userReference, b.userReference));
+}
+
 std::string writeControllerState(const ControllerState& state) {
     std::string out = std::string(kControllerFormat) + " " + std::to_string(kControllerVersion) + "\n";
     if (!state.userPreset.empty()) out += "\n" + kbve::presetfile::write({kbve::NamedPreset{state.userPreset, state.reference}});

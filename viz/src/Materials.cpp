@@ -411,4 +411,14 @@ Box toast(float x, float y, float w, float h) {
                 {in(0, 1, 0, 0, white(0.08f)), out(0, 0, 0, 1, black(0.6f)), out(0, 8, 20, 0, black(0.4f))});
 }
 
+Box sheet(float x, float y, float w, float h) {
+    return make(x, y, w, h, 12, downward(hex(0x2A2F37), hex(0x16191D)), true,
+                {out(0, 0, 0, 1, black(0.6f)), in(0, 1, 0, 0, white(0.08f)), out(0, 20, 50, 0, black(0.5f))});
+}
+
+Box keyLabel(float x, float y, float w, float h) {
+    return make(x, y, w, h, 4, downward(hex(0x3A404A), hex(0x22262C)), false,
+                {in(0, 1, 0, 0, white(0.12f)), out(0, 0, 0, 1, black(0.5f)), out(0, 1, 0, 1, black(0.3f))});
+}
+
 }  // namespace kbve::viz::material

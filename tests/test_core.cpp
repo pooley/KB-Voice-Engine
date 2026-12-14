@@ -1447,6 +1447,14 @@ void testLocaleFiles() {
     CHECK(gone("Ui.Screen.Todo") && gone("Ui.Screen.TodoTitle") && gone("Ui.Screen.TodoBody"));
     // La bibliothèque de presets : son tiroir, ses actions, ses messages ; l'ancienne bulle de la touche Enregistrer.
     CHECK(gone("Ui.Save"));
+    // Historique, A/B, fiche des paramètres et raccourcis : plus rien n'est « pas encore disponible ».
+    CHECK(gone("Ui.Later"));
+    for (const char* key : {"Ui.Undo.None", "Ui.Redo.None", "Ui.SlotB.Help", "Ui.CopyAB.Done", "Ui.History.Revert", "Ui.Settings.Title",
+                            "Ui.Settings.Close", "Ui.Settings.Theme", "Ui.Settings.Theme.Note", "Ui.Settings.Light", "Ui.Settings.Dark",
+                            "Ui.Settings.Tips", "Ui.Settings.Tips.Note", "Ui.Settings.Shortcuts", "Ui.Settings.Shortcuts.Note"})
+        CHECK(has(key));
+    for (const char* shortcut : {"Undo", "Redo", "Close", "Sheet", "Focus", "Fine", "Steps"})
+        CHECK(has(std::string("Ui.Shortcut.") + shortcut) && has(std::string("Ui.Shortcut.") + shortcut + ".Keys"));
     for (const char* key : {"Ui.Save.User", "Ui.Save.UpToDate", "Ui.Save.Factory", "Ui.Library.Search", "Ui.Library.Factory", "Ui.Library.User",
                             "Ui.Library.NoMatch", "Ui.Library.NoUser", "Ui.Library.Save", "Ui.Library.Save.Help", "Ui.Library.SaveAs",
                             "Ui.Library.SaveAs.Help", "Ui.Library.Name", "Ui.Library.Ok", "Ui.Library.Duplicate", "Ui.Library.Duplicate.Help",
@@ -1492,7 +1500,9 @@ void testLocaleFiles() {
                             "Viz.Explain.Reverb.Decay", "Viz.Explain.Reverb.Tone", "Viz.Explain.Reverb.PreDelay",
                             "Viz.Explain.Reverb.Mix", "Ui.Library.Perso", "Ui.Library.Copy", "Ui.Toast.Saved", "Ui.Toast.UpToDate",
                             "Ui.Toast.SaveFailed", "Ui.Toast.Renamed", "Ui.Toast.RenameFailed", "Ui.Toast.Deleted", "Ui.Toast.DeleteFailed",
-                            "Ui.Toast.Exported", "Ui.Toast.Imported.One", "Ui.Toast.Imported.Many"}) {
+                            "Ui.Toast.Exported", "Ui.Toast.Imported.One", "Ui.Toast.Imported.Many", "Ui.History.Preset",
+                            "Ui.History.RevertModule", "Ui.History.On", "Ui.History.Off", "Ui.History.Change", "Ui.History.Set",
+                            "Ui.History.Notes", "Ui.History.Many", "Ui.History.Quick"}) {
         const auto holes = [](const std::string& s) {
             int n = 0;
             for (std::size_t at = s.find("%s"); at != std::string::npos; at = s.find("%s", at + 2)) ++n;
