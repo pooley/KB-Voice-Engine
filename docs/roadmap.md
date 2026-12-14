@@ -24,7 +24,7 @@ Ce qui ne change pas d'une version à l'autre :
 | 0.2.1 | quatre voix « Voix et parole » : Warm Voice, Broadcast, Soft Spoken, Clear & Present | publiée ; bases de travail |
 | 0.2.2 | fiabilité, après l'audit du code (voir plus bas) | publiée |
 | 0.2.3 | performance et tests, suite de l'audit : modules coupés sans calcul, panneau qui ne fige plus OBS | publiée |
-| 0.3.0 | plugin VST3 | prochaine |
+| 0.3.0 | plugin VST3 (un écran par module, bibliothèque, historique, A/B) ; son corrigé, aussi dans OBS | publiée |
 
 ## Ce que l'audit a trouvé
 
@@ -298,9 +298,10 @@ empreintes des 30 presets d'usine, à 44,1 et 48 kHz, sont identiques à celles 
   qu'il ne change pas : avec 300 presets personnels, changer de preset prend 0,2 ms au lieu de 31 ms.
 
 Problème connu : Alien sort environ 1,1 dB plus bas à 48 kHz qu'à 44,1 kHz. L'écart vient du module de hauteur
-(formants décalés et intonation amplifiée) ; il sera repris avec le travail sur ce module.
+(formants décalés et intonation amplifiée) ; il sera repris avec le travail sur ce module. Corrigé dans la
+version 0.3.0.
 
-## Version 0.3.0 — plugin VST3 (prochaine)
+## Version 0.3.0 — plugin VST3 (publiée)
 
 - **D'abord, dans le cœur** : identifiants numériques stables des réglages (un hôte VST3 enregistre ses
   automatisations par numéro) et table d'alias pour les renommages ; version des réglages enregistrés ; logique de la
@@ -318,7 +319,8 @@ Problème connu : Alien sort environ 1,1 dB plus bas à 48 kHz qu'à 44,1 kHz. 
   réverbération), puis la bibliothèque de presets (tiroir de la maquette, presets personnels en fichiers `.kbvoice`,
   preset personnel chargé gardé dans le projet), annuler / rétablir (100 gestes, gardés quand la fenêtre se ferme),
   la comparaison A/B, la fiche des paramètres (thème du module, bulles d'aide, mémorisés sur l'ordinateur) et les
-  raccourcis clavier. Reste la publication (jalon 6).
+  raccourcis clavier. Fait (jalon 6) : la publication, un zip pour le plugin (dossier au monogramme KB, licences du
+  SDK et de VSTGUI jointes) et un pour le filtre OBS, qui reçoit les corrections du son ci-dessous.
 
 - **Son, déjà corrigé pour cette version** :
   - quand les formants descendent (Alien, Géant, Démon), le niveau ne dépend plus de l'instant où la voix commence :
@@ -343,8 +345,8 @@ Problème connu : Alien sort environ 1,1 dB plus bas à 48 kHz qu'à 44,1 kHz. 
   - latence déclarée à l'hôte ;
   - mêmes fichiers de presets ;
   - les vues du panneau dans l'interface du plugin.
-- **Risques et décision à prendre** : le choix de la bibliothèque d'interface. Qt est lourd dans un plugin ; les
-  autres options sont une bibliothèque d'interface de plugins ou un dessin natif.
+- **Décision prise** : VSTGUI, livré avec le SDK, pour la vue et les événements de l'hôte, et un kit d'interface
+  propre au projet (`viz/`), dessiné sans bibliothèque graphique ; Qt aurait été lourd dans un plugin.
 
 ## Plus tard (prévu, sans version)
 

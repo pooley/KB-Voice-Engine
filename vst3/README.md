@@ -1,8 +1,10 @@
 # Plugin VST3
 
-Le moteur de KB Voice Engine en plugin VST3, pour les logiciels audio (Audacity 4 par exemple). En construction pour
-la version 0.3.0 : sa fenêtre est complète (l'écran de chaque module, la bibliothèque de presets, annuler et
-rétablir, la comparaison A/B, les paramètres et les raccourcis clavier) ; reste sa publication.
+Le moteur de KB Voice Engine en plugin VST3, pour les logiciels audio (Audacity 4 par exemple). Publié depuis la
+version 0.3.0 pour Windows 64 bits : le zip `kb-voice-engine-vst3-…-windows-x64.zip` de la page
+[Releases](https://github.com/pooley/KB-Voice-Engine/releases), à installer comme le dit le
+[README](../README.md#installer-dans-un-logiciel-audio-vst3). Linux et macOS sont compilés par l'intégration continue,
+sans être distribués.
 
 ## Ce que l'hôte voit
 
@@ -269,5 +271,9 @@ Le plugin se présente comme « KB Voice Engine » (fabricant « KB Voice Eng
 identifiants de classe (`src/Ids.h`) sont fixés pour toujours : un logiciel audio retrouve par eux le plugin d'un
 projet enregistré.
 
-Licence MIT, comme le cœur ; polices sous licence OFL. VST est une marque déposée de Steinberg Media Technologies
-GmbH.
+Sous Windows, le dossier du plugin porte le monogramme KB (`resource/PlugIn.ico`) : sans cette icône, le SDK y
+mettrait le logo VST, que seule une licence de la marque permet d'utiliser.
+
+Licence MIT, comme le cœur ; polices sous licence OFL. Le plugin intègre le code du SDK VST3 (licence MIT) et de
+VSTGUI (licence BSD à trois clauses) : le zip publié reproduit leurs licences (`LICENCES-TIERS.txt`). VST est une
+marque déposée de Steinberg Media Technologies GmbH.

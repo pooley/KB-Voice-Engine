@@ -93,6 +93,9 @@ if(WIN32)
 endif()
 target_compile_options(kbve_vst3_impl PRIVATE ${_kbve_strict})
 
+# Icône du dossier du paquet sous Windows : le monogramme KB sur le boîtier de la fenêtre. Sans elle, le SDK y mettrait
+# le logo VST de Steinberg, que seule une licence de la marque permet de diffuser.
+set(SMTG_PACKAGE_ICON_PATH "${CMAKE_CURRENT_SOURCE_DIR}/resource/PlugIn.ico")
 smtg_add_vst3plugin(kbve_vst3
   PACKAGE_NAME "KB Voice Engine"
   SOURCES_LIST src/Factory.cpp

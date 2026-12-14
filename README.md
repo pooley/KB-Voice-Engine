@@ -1,8 +1,8 @@
 # KB Voice Engine
 
-Moteur de voix pour le stream : un seul filtre qui transforme une source audio (micro, TTS…) en voix de robot, en
-vieille radio, en créature ou en annonceur de stade, ou qui nettoie simplement une voix pour la diffusion. Chaque
-effet se voit en direct dans un panneau, pour comprendre ce que change un réglage.
+Moteur de voix pour le stream : un seul filtre OBS ou plugin VST3 qui transforme une source audio (micro, TTS…) en
+voix de robot, en vieille radio, en créature ou en annonceur de stade, ou qui nettoie simplement une voix pour la
+diffusion. Chaque effet se voit en direct, pour comprendre ce que change un réglage.
 
 ![Le panneau d'OBS : la vue Preset](docs/images/panneau/preset.png)
 
@@ -11,7 +11,8 @@ effet se voit en direct dans un panneau, pour comprendre ce que change un régla
 - **Un panneau qui montre chaque effet** sur votre voix, calculé par le moteur lui-même.
 - **Un cœur C++ portable**, sans dépendance, conçu pour le temps réel.
 
-Disponible : le filtre pour OBS Studio, sous Windows. En développement : le plugin VST3 (version 0.3.0).
+Disponible sous Windows : le filtre pour OBS Studio, et depuis la version 0.3.0 le plugin VST3 pour les logiciels
+audio.
 
 ## Installer dans OBS
 
@@ -25,6 +26,27 @@ Pour Windows 64 bits, avec OBS Studio 31 ou plus récent.
 
 Pour désinstaller, supprimez ce dossier `kb-voice-engine`. Le mode simple, le mode avancé et le panneau sont décrits
 dans [obs/README.md](obs/README.md).
+
+## Installer dans un logiciel audio (VST3)
+
+Pour Windows 64 bits, dans un logiciel audio qui accepte les plugins VST3 (Audacity 4, par exemple).
+
+1. Téléchargez `kb-voice-engine-vst3-…-windows-x64.zip` sur la page
+   [Releases](https://github.com/pooley/KB-Voice-Engine/releases).
+2. Logiciel audio fermé, copiez le dossier `KB Voice Engine.vst3` du zip dans `C:\Program Files\Common Files\VST3\`
+   (Windows demande l'autorisation d'administrateur).
+3. Relancez le logiciel audio (au besoin, faites-lui rechercher les nouveaux plugins), puis ajoutez l'effet
+   **KB Voice Engine** sur une piste.
+
+![La fenêtre du plugin VST3 : le modulateur en anneau](docs/images/plugin/fenetre.jpg)
+
+Le même moteur, les mêmes presets et, à réglages égaux, le même son que le filtre OBS ; le logiciel audio compense la
+latence (24 ms). La fenêtre montre chaque effet sur votre voix, garde un historique (annuler, rétablir) et compare
+deux réglages (A/B). Les presets personnels sont des fichiers `.kbvoice`, comme les exports du filtre OBS, dans
+`Documents\KB Voice Engine\Presets` : ils restent si vous supprimez le dossier du plugin pour le désinstaller. Le
+détail est dans [vst3/README.md](vst3/README.md).
+
+VST est une marque déposée de Steinberg Media Technologies GmbH.
 
 ## Pourquoi ce plugin
 
@@ -100,8 +122,8 @@ qui résume le preset en un coup d'œil. Toutes les vues, et comment les lire :
 
 ## Roadmap
 
-- **Disponible** : le filtre OBS pour Windows ([dernière version](https://github.com/pooley/KB-Voice-Engine/releases/latest)).
-- **En cours** : le plugin **VST3** autonome (version 0.3.0), sur le même cœur, avec les mêmes fichiers de presets.
+- **Disponible** : le filtre OBS et le plugin **VST3**, pour Windows
+  ([dernière version](https://github.com/pooley/KB-Voice-Engine/releases/latest)).
 - **Prévu** : faire évoluer les voix « Voix et parole » avec la communauté ; le filtre OBS pour macOS et Linux.
 
 Le contenu de chaque version est sur la page [Releases](https://github.com/pooley/KB-Voice-Engine/releases). Les
@@ -115,7 +137,8 @@ bienvenues.
 
 Vous avez réglé une voix qui vous plaît, ou amélioré l'un des presets ? Proposez-la : je peux l'inclure
 dans le plugin, comme nouveau preset ou comme évolution d'un preset existant. Dans la fenêtre du filtre, en mode
-avancé, **Exporter ce preset…** l'enregistre dans un fichier `.kbvoice` : joignez-le à une issue, avec le nom du
+avancé, **Exporter ce preset…** l'enregistre dans un fichier `.kbvoice` (dans le plugin VST3 : **Exporter**, dans la
+bibliothèque de presets) : joignez-le à une issue, avec le nom du
 preset, la voix qu'il doit évoquer et, pour une voix naturelle, le micro utilisé.
 
 ## Développement
@@ -133,7 +156,7 @@ les tests et la compilation sont décrits dans **[docs/architecture.md](docs/arc
 | [`locale/`](locale/) | textes affichés, communs à tous les hôtes (français, anglais) | MIT |
 | [`docs/`](docs/) | les presets, les effets, l'architecture, la roadmap, images du panneau | MIT |
 | [`obs/`](obs/) | filtre audio OBS natif et son panneau d'affichage | GPL v2 ou ultérieure |
-| [`vst3/`](vst3/) | plugin VST3 (en construction pour la version 0.3.0) | MIT |
+| [`vst3/`](vst3/) | plugin VST3 et sa fenêtre | MIT |
 
 Tout le dépôt est sous licence MIT ([LICENSE](LICENSE)), sauf `obs/`, sous GPL v2 ou ultérieure
 ([obs/LICENSE](obs/LICENSE)) parce qu'il s'appuie sur libobs.

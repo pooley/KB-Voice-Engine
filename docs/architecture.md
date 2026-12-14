@@ -13,7 +13,7 @@ autour de ce cœur : le filtre OBS aujourd'hui, le plugin VST3 demain.
 | [`core/`](../core/) | le moteur : les onze modules, la chaîne, la table des réglages, les presets d'usine, le format `.kbvoice`, les files de mesures | MIT |
 | [`viz/`](../viz/) | les vues des modules et les commandes de l'interface, dessinées sur une surface abstraite (chaque hôte fournit la sienne), et la chaîne d'ombre qui alimente les vues | MIT |
 | [`obs/`](../obs/) | le filtre OBS : fenêtre des réglages, presets personnels, panneau d'affichage (Qt) | GPL v2 ou ultérieure |
-| [`vst3/`](../vst3/) | le plugin VST3 (en construction, version 0.3.0) | MIT |
+| [`vst3/`](../vst3/) | le plugin VST3 et sa fenêtre (depuis la version 0.3.0) | MIT |
 | [`cli/`](../cli/) | `kbve-render` : traite un fichier WAV avec le moteur | MIT |
 | [`tests/`](../tests/) | tests du cœur et des vues | MIT |
 | [`locale/`](../locale/) | les textes affichés, communs à tous les hôtes, en français et en anglais | MIT |
