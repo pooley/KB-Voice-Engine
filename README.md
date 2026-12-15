@@ -1,8 +1,39 @@
-# KB Voice Engine
+<p align="center">
+  <img src="docs/images/logo.svg" width="112" height="112" alt="Logo de KB Voice Engine">
+</p>
 
-Moteur de voix pour le stream : un seul filtre OBS ou plugin VST3 qui transforme une source audio (micro, TTS…) en
-voix de robot, en vieille radio, en créature ou en annonceur de stade, ou qui nettoie simplement une voix pour la
-diffusion. Chaque effet se voit en direct, pour comprendre ce que change un réglage.
+<h1 align="center">KB Voice Engine</h1>
+
+<p align="center">
+  <strong>Moteur de voix pour le stream</strong>
+</p>
+
+<p align="center">
+  Un seul filtre OBS ou plugin VST3 qui transforme une source audio (micro, TTS…) en voix de robot, en vieille radio,
+  en créature ou en annonceur de stade, ou qui nettoie simplement une voix pour la diffusion. Chaque effet se voit en
+  direct, pour comprendre ce que change un réglage.
+</p>
+
+<p align="center">
+  <a href="https://github.com/pooley/KB-Voice-Engine/releases/latest"><img src="https://img.shields.io/github/v/release/pooley/KB-Voice-Engine?label=version&labelColor=252B29&color=A6F000" alt="Dernière version"></a>
+  <a href="https://github.com/pooley/KB-Voice-Engine/releases"><img src="https://img.shields.io/github/downloads/pooley/KB-Voice-Engine/total?label=t%C3%A9l%C3%A9chargements&labelColor=252B29&color=A6F000" alt="Téléchargements"></a>
+  <a href="#installer-dans-obs"><img src="https://img.shields.io/badge/Windows-OBS%20%C2%B7%20VST3-A6F000?labelColor=252B29" alt="Windows : filtre OBS et plugin VST3"></a>
+  <a href="#linux-et-macos"><img src="https://img.shields.io/badge/Linux-%C3%A0%20faire-red?labelColor=252B29" alt="Linux : à faire"></a>
+  <a href="#linux-et-macos"><img src="https://img.shields.io/badge/macOS-%C3%A0%20faire-red?labelColor=252B29" alt="macOS : à faire"></a>
+  <a href="https://github.com/pooley/KB-Voice-Engine/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/pooley/KB-Voice-Engine/ci.yml?branch=main&label=tests&labelColor=252B29" alt="Tests de l'intégration continue"></a>
+  <a href="#développement"><img src="https://img.shields.io/badge/licence-MIT%20%C2%B7%20GPL%20v2%2B%20(OBS)-A6F000?labelColor=252B29" alt="Licence MIT, et GPL v2 ou ultérieure pour le filtre OBS"></a>
+  <a href="https://streamelements.com/pooley45/tip"><img src="https://img.shields.io/badge/%E2%99%A5-soutenir%20le%20projet-A6F000?labelColor=252B29" alt="Soutenir le projet"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/pooley/KB-Voice-Engine/releases/latest"><strong>Télécharger</strong></a> •
+  <a href="#installer-dans-obs">Installer dans OBS</a> •
+  <a href="#installer-dans-un-logiciel-audio-vst3">Le plugin VST3</a> •
+  <a href="#les-voix">Les voix</a> •
+  <a href="docs/effets.md">Les effets</a> •
+  <a href="https://github.com/pooley/KB-Voice-Engine/issues/new">Signaler un bug</a> •
+  <a href="#soutenir-le-projet">Soutenir le projet</a>
+</p>
 
 ![Le panneau d'OBS : la vue Preset](docs/images/panneau/preset.png)
 
@@ -124,10 +155,20 @@ qui résume le preset en un coup d'œil. Toutes les vues, et comment les lire :
 
 - **Disponible** : le filtre OBS et le plugin **VST3**, pour Windows
   ([dernière version](https://github.com/pooley/KB-Voice-Engine/releases/latest)).
-- **Prévu** : faire évoluer les voix « Voix et parole » avec la communauté ; le filtre OBS pour macOS et Linux.
+- **Prévu** : faire évoluer les voix « Voix et parole » avec la communauté ; Linux et macOS (ci-dessous).
 
 Le contenu de chaque version est sur la page [Releases](https://github.com/pooley/KB-Voice-Engine/releases). Les
 raisons, les dépendances et les risques de chaque étape sont dans **[docs/roadmap.md](docs/roadmap.md)**.
+
+### Linux et macOS
+
+Pas encore faits : le filtre OBS et le plugin VST3 ne sont compilés, testés et publiés que pour Windows. Le cœur, les
+vues et l'outil en ligne de commande, eux, compilent et passent leurs tests sous Linux et macOS à chaque push : le
+code est écrit pour être portable. Il reste à compiler le filtre OBS et le plugin VST3 sur ces systèmes, à les essayer
+dans OBS et dans un logiciel audio, puis à en faire des paquets.
+
+Vous utilisez l'un de ces systèmes et voulez vous en charger ? Ouvrez une issue ou proposez une pull request : l'aide
+est bienvenue.
 
 ## Vos retours
 

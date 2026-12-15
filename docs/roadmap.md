@@ -359,7 +359,8 @@ version 0.3.0.
   3 s ; la mesure irait dans le cœur, l'affichage dans les vues.
 - **Ordre des modules réglable**, par exemple le coupe-bas avant le compresseur pour la parole. C'est une refonte du
   moteur, pas justifiée tant que la compression légère suffit.
-- **Compilation automatique des versions** (GitHub Actions) ; **filtre OBS pour macOS et Linux**.
+- **Compilation automatique des versions** (GitHub Actions) ; **le filtre OBS et le plugin VST3 pour Linux et macOS**,
+  à faire : contributions bienvenues (voir le [README](../README.md#linux-et-macos)).
 
 ## Décisions en attente
 

@@ -3,8 +3,8 @@
 Le moteur de KB Voice Engine en plugin VST3, pour les logiciels audio (Audacity 4 par exemple). Publié depuis la
 version 0.3.0 pour Windows 64 bits : le zip `kb-voice-engine-vst3-…-windows-x64.zip` de la page
 [Releases](https://github.com/pooley/KB-Voice-Engine/releases), à installer comme le dit le
-[README](../README.md#installer-dans-un-logiciel-audio-vst3). Linux et macOS sont compilés par l'intégration continue,
-sans être distribués.
+[README](../README.md#installer-dans-un-logiciel-audio-vst3). Linux et macOS restent à faire : le plugin n'est compilé et testé que sous Windows
+([contributions bienvenues](../README.md#linux-et-macos)).
 
 ## Ce que l'hôte voit
 

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="KB Voice Engine">
+  <!-- Le logo du projet : le monogramme KB sur le boîtier sombre de la fenêtre, comme l'icône du plugin
+       (vst3/resource/PlugIn.ico). Le tracé, en blanc à 62 % de la hauteur, est celui de
+       viz/src/Icons.cpp : si l'icône ou le monogramme change, ce logo doit suivre. -->
+  <defs>
+    <linearGradient id="fond" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#323843"/>
+      <stop offset="1" stop-color="#0F1114"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="url(#fond)"/>
+  <!-- Liseré discret : le bas du carré reste lisible sur le fond sombre de GitHub. -->
+  <rect x="1" y="1" width="254" height="254" rx="55" fill="none" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="2"/>
+  <path transform="translate(66 48.64) scale(0.992)" fill="#FFFFFF" d="M125 51.9863L92.9346 83L124.913 115L79.9453 159.998V129.998L94.9336 115L62.9551 83L94.8457 51.9863L42.9697 0H72.9492L125 51.9863ZM64.9551 115L42.9697 137V93L64.9551 115ZM20.9863 115L0 94V21L20.9854 0L20.9863 115ZM64.9551 52L42.9697 74V30L64.9551 52Z"/>
+</svg>
