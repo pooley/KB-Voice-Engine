@@ -27,6 +27,7 @@
 
 <p align="center">
   <a href="https://github.com/pooley/KB-Voice-Engine/releases/latest"><strong>Télécharger</strong></a> •
+  <a href="https://youtu.be/sW5h7MLkLNE">Voir la démo</a> •
   <a href="#installer-dans-obs">Installer dans OBS</a> •
   <a href="#installer-dans-un-logiciel-audio-vst3">Le plugin VST3</a> •
   <a href="#les-voix">Les voix</a> •
@@ -35,7 +36,9 @@
   <a href="#soutenir-le-projet">Soutenir le projet</a>
 </p>
 
-![Le panneau d'OBS : la vue Preset](docs/images/panneau/preset.png)
+<p align="center">
+  <a href="https://youtu.be/sW5h7MLkLNE"><img src="docs/images/plugin/demo.jpg" width="720" alt="Vidéo de démonstration sur YouTube, 1 min, en anglais : 13 presets sur une voix de synthèse, dans la fenêtre du plugin VST3"></a>
+</p>
 
 - **30 presets d'usine** en six familles, à retoucher, enregistrer, exporter et importer.
 - **11 effets** enchaînés, de la hauteur à la réverbération ; un preset n'allume que ceux dont il a besoin.
@@ -136,6 +139,8 @@ régler en voyant plutôt qu'à l'aveugle. Rien n'y est décoratif : chaque mou
 le code même du moteur sur les dernières secondes de votre voix. La courbe du preset enregistré reste en trace large
 sous celle du réglage en cours ; quand un réglage bouge, une phrase donne son effet mesuré (« Fréquence 900 Hz :
 graves −28 dB, médiums −13 dB »).
+
+![Le panneau d'OBS : la vue Preset](docs/images/panneau/preset.png)
 
 <table>
 <tr>
