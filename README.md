@@ -141,6 +141,16 @@ avancé, **Exporter ce preset…** l'enregistre dans un fichier `.kbvoice` (dans
 bibliothèque de presets) : joignez-le à une issue, avec le nom du
 preset, la voix qu'il doit évoquer et, pour une voix naturelle, le micro utilisé.
 
+## Soutenir le projet
+
+Ce plugin est gratuit, au téléchargement comme à l'utilisation.
+
+S'il vous est utile et que vous souhaitez soutenir son développement, vous pouvez faire un don libre.
+
+**[♥ Soutenir le développement](https://streamelements.com/pooley45/tip)**
+
+Toute contribution est appréciée, mais jamais obligatoire. Aucune fonctionnalité n'est réservée aux donateurs.
+
 ## Développement
 
 Le son, les presets et les mesures sont dans un cœur C++ portable, sans dépendance et utilisable en temps réel dans
