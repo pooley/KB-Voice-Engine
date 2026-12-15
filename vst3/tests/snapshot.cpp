@@ -11,8 +11,9 @@
 //               chargé), nommer (Enregistrer depuis un preset d'usine), dupliquer, renommer, armer (Supprimer appuyé une
 //               fois), toast=<texte> (message bref) ; geste=<réglage>=<valeur> (une retouche faite dans la fenêtre :
 //               elle s'annule), parametres (la fiche des paramètres ouverte), b (l'emplacement B affiché), copie (« A → B »
-//               vient d'être appuyé), dans l'ordre donné. Les préférences de l'ordinateur ne sont ni lues ni
-//               écrites : thème clair et bulles au survol, sauf sombre.
+//               vient d'être appuyé), dans l'ordre donné ; anglais (les textes en anglais, quelle que soit la langue
+//               du système). Les préférences de l'ordinateur ne sont ni lues ni écrites : thème clair et bulles au
+//               survol, sauf sombre.
 //   kbve_vst3_snapshot "<paquet .vst3>" "<image.png>" planche [échelle] [sans-grain]      la planche des matières
 //   kbve_vst3_snapshot "<paquet .vst3>" "<image.png>" commandes [échelle] [sans-grain]    la planche des commandes
 #include <algorithm>
@@ -133,6 +134,8 @@ bool windowSnapshot(const char* path, int width, int height, double scale, const
             controller->window.advanced = true;
         } else if (option == "sombre") {
             dark = true;
+        } else if (option == "anglais") {
+            // déjà appliquée par main, avant le premier texte lu
         } else if (option == "muet") {
             voice = false;
         } else if (option.rfind("voix=", 0) == 0) {
@@ -471,13 +474,16 @@ int main(int argc, char** argv) {
                      "Usage : kbve_vst3_snapshot <paquet .vst3> <image.png> [largeur hauteur échelle preset [options]]\n"
                      "        options : module=<identifiant> avance sombre <réglage>=<valeur> muet voix=<fichier.wav> ralenti=<secondes>\n"
                      "                  dossier=<dossier> bibliotheque onglet=usine|perso perso=<nom> nommer dupliquer renommer armer\n"
-                     "                  toast=<texte> geste=<réglage>=<valeur> parametres b copie\n"
+                     "                  toast=<texte> geste=<réglage>=<valeur> parametres b copie anglais\n"
                      "        kbve_vst3_snapshot <paquet .vst3> <image.png> planche [échelle] [sans-grain]\n"
                      "        kbve_vst3_snapshot <paquet .vst3> <image.png> commandes [échelle] [sans-grain]\n");
         return 2;
     }
     const bool board = argc > 3 && std::strcmp(argv[3], "planche") == 0;
     const bool controls = argc > 3 && std::strcmp(argv[3], "commandes") == 0;
+    // La langue, avant tout texte lu (elle ne se change plus ensuite).
+    for (int i = 7; i < argc; ++i)
+        if (std::strcmp(argv[i], "anglais") == 0) kbve::vst3::Texts::chooseLanguage(false);
 
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);  // comme chez un hôte : les images de Windows (WIC) en ont besoin
     VSTGUI::init(GetModuleHandleW(nullptr));

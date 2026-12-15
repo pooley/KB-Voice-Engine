@@ -224,8 +224,9 @@ plus, canaux mélangés), `ralenti=<secondes>` (l'écran a défilé autant de se
 `perso=<nom>` (un preset personnel chargé), `nommer` (Enregistrer depuis un preset d'usine), `dupliquer`,
 `renommer`, `armer` (Supprimer appuyé une fois) et `toast=<texte>` (un message bref), et enfin, dans l'ordre donné,
 `geste=<réglage>=<valeur>` (une retouche faite dans la fenêtre, qu'Annuler peut défaire), `parametres` (la fiche des
-paramètres ouverte), `b` (l'emplacement B affiché) et `copie` (A → B vient d'être appuyé). L'outil ne lit ni n'écrit
-les préférences de l'ordinateur : thème clair et bulles au survol, sauf avec `sombre` :
+paramètres ouverte), `b` (l'emplacement B affiché) et `copie` (A → B vient d'être appuyé). `anglais` met les textes
+en anglais, quelle que soit la langue de Windows (le plugin, lui, suit toujours celle du système). L'outil ne lit ni
+n'écrit les préférences de l'ordinateur : thème clair et bulles au survol, sauf avec `sombre` :
 
 ```
 kbve_vst3_snapshot "build/vst3/VST3/Release/KB Voice Engine.vst3" fenetre.png 1120 780 2 geant module=ringmod avance

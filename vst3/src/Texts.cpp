@@ -36,10 +36,16 @@ std::string_view bytesOf(const unsigned char (&data)[N]) {
     return {reinterpret_cast<const char*>(data), N};
 }
 
+int imposedLanguage = -1;  // -1 : la langue du système ; 0 : anglais ; 1 : français (chooseLanguage)
+
 }  // namespace
 
+void Texts::chooseLanguage(bool french) {
+    imposedLanguage = french ? 1 : 0;
+}
+
 const Texts& Texts::instance() {
-    static const Texts texts(systemIsFrench());
+    static const Texts texts(imposedLanguage >= 0 ? imposedLanguage == 1 : systemIsFrench());
     return texts;
 }
 

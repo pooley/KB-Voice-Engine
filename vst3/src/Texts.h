@@ -13,6 +13,9 @@ namespace kbve::vst3 {
 class Texts {
 public:
     static const Texts& instance();
+    /// Impose la langue au lieu de celle du système, pour les outils (des captures en anglais sur un Windows en
+    /// français). Sans effet après le premier instance() ; le plugin ne l'appelle jamais.
+    static void chooseLanguage(bool french);
 
     kbve::Language language() const noexcept { return language_; }
     /// Texte de la clé, ou `fallback` si elle manque dans les deux langues.
